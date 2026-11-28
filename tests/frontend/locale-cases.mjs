@@ -70,7 +70,7 @@ export async function runLocaleCases({ page, test, reportRoot }) {
         notificationTasks: [] };
       await window.testMount('game-checkin', { readState: async () => state,
         openEditor: async () => ({ editorSessionId: 'en-editor', fields: { test: { configured: false, fieldGeneration: 1 } } }),
-        leaseEditor: async () => {}, closeEditor: async () => {} }, 'route', 'en-US');
+        closeEditor: async () => {} }, 'route', 'en-US');
     });
     await page.getByRole('heading',{name:'Check-in',level:1,exact:true}).waitFor();
     await page.getByText('Add check-in task').click();
@@ -78,7 +78,6 @@ export async function runLocaleCases({ page, test, reportRoot }) {
     await page.getByText('+ Add schedule').click();
     if (!await page.locator('.checkin-schedule-card').evaluate(element => element.open)) throw Error('New schedule must start expanded');
     await page.getByText('Run time',{exact:true}).waitFor();
-    await page.getByText('Enable notifications').waitFor();
     const name = page.getByRole('textbox', { name: 'Task name', exact: true });
     await name.fill('Locale draft');
     await page.evaluate(() => window.fixture.setLocale('zh-CN'));
@@ -88,8 +87,12 @@ export async function runLocaleCases({ page, test, reportRoot }) {
     if (!(await translatedName.evaluate(node => node.getRootNode().activeElement === node)))
       throw new Error('Locale switch lost task editing focus');
     await page.evaluate(() => window.fixture.setLocale('en-US'));
-    await page.getByText('Automatic game check-in', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Automatic game check-in', exact: true }).click();
+    await page.getByRole('link', { name: 'New check-in task', exact: true }).waitFor();
+    await page.getByText('Enable notifications').waitFor();
     await page.screenshot({ path: path.join(reportRoot, 'locale-checkin-1280.png'), fullPage: true });
+    await page.getByRole('button', { name: 'Back to task', exact: true }).click();
+    await page.getByRole('textbox', { name: 'Task name', exact: true }).waitFor();
   });
   await test('English Maa schema editor', async () => {
     await page.evaluate(async () => {

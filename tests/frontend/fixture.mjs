@@ -1,6 +1,7 @@
 import { installFixture } from './fixture-bootstrap.mjs';
 import { screenshotLifecycle } from './screenshot-lifecycle.mjs';
 import { choose, confirm, fieldHelp } from './controls.mjs';
+import { enterCheckinSettings, leaveCheckinSettings } from './checkin-editor-cases.mjs';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import http from 'node:http';
@@ -40,6 +41,8 @@ function sourceFiles(directory) {
 }
 const hostUiInputs = ['apps/web/src/ui','apps/web/src/extensions','sdk/frontend/src','apps/web/src/app/editor-drafts.ts']
   .flatMap(name => sourceFiles(path.join(hostRoot,name)));
+if (extension === 'game-checkin') for (const file of ['theme.css', 'workspace.css'])
+  hostUiInputs.push(...sourceFiles(path.join(hostRoot, 'apps/web/src/styles', file)));
 const esbuild = await import(pathToFileURL(path.join(workRoot, 'node_modules/esbuild/lib/main.js')).href);
 await esbuild.build({ entryPoints: [path.join(hostRoot, 'apps/web/src/ui/register-elements.ts')],
   outfile: path.join(reportRoot, 'ui.js'), bundle: true, format: 'esm', platform: 'browser', target: 'es2022',
@@ -102,7 +105,7 @@ async function test(name, action) {
     failures.push({ name, error: String(error), visibleText:text.slice(-3000) });
     checks.push({ name, status: 'FAIL', milliseconds: Date.now() - started });
   }
-  finally { await page.evaluate(() => { window.fixture?.dispose?.(); window.restoreCheckinTimeout?.(); delete window.fixture; }); }
+  finally { await page.evaluate(() => { window.fixture?.dispose?.(); delete window.fixture; }); }
 }
 async function captureViewports(name) {
   for (const width of [360, 768, 1280]) {
@@ -337,7 +340,7 @@ await test('checkin task editor and secret draft', async () => {
         cn: { configured: true, fieldGeneration: 1 }, tajiduo: { configured: false, fieldGeneration: 1 } } }),
       readEditor: async () => ({ editorSessionId: 'edit', fields: {
         cn: { configured: true, fieldGeneration: 1 }, tajiduo: { configured: false, fieldGeneration: 1 } } }),
-      leaseEditor: async () => {}, closeEditor: async () => {},
+      closeEditor: async () => {},
       confirmReveal: async () => { window.revealGranted = true; },
       cancelBrowserLogin: async () => {},
       saveTask: async (_operationId, draft, session, secrets) => { window.savedSecrets = structuredClone(secrets); state = { ...state, revision: state.revision + 1,
@@ -354,11 +357,12 @@ await test('checkin task editor and secret draft', async () => {
   });
   await page.getByText('添加签到任务').click();
   await page.locator('.checkin-editor').waitFor();
-  await fieldHelp(page, page.locator('.checkin-credential-input nexus-text-input').first(), '留空保留已保存凭据');
   await page.locator('.checkin-editor nexus-text-input').first().locator('input').fill('每日签到');
+  await page.getByText('+ 添加定时').click();
+  await enterCheckinSettings(page);
+  await fieldHelp(page, page.locator('.checkin-credential-input nexus-text-input').first(), '留空保留已保存凭据');
   await choose(page.locator('nexus-select[aria-label="米游社 签到游戏"]'), 'game');
   await page.keyboard.press('Escape');
-  await page.getByText('+ 添加定时').click();
   await page.getByRole('button',{name:'显示凭据',exact:true}).click();
   await confirm(page);
   await page.waitForFunction(() => [...document.querySelectorAll('.checkin-editor nexus-text-input')]
@@ -372,6 +376,7 @@ await test('checkin task editor and secret draft', async () => {
   await page.locator('.checkin-login-modal').getByText('登录', { exact: true }).click();
   await page.locator('.checkin-login-modal').getByRole('textbox',{name:'手机号',exact:true}).waitFor({ state: 'detached' });
   await page.getByRole('switch',{name:'启用通知',exact:true}).click();
+  await leaveCheckinSettings(page);
   await page.locator('.checkin-editor').getByText('保存', { exact: true }).click();
   await page.getByText('每日签到').waitFor();
   const secrets = await page.evaluate(() => window.savedSecrets);
@@ -456,7 +461,7 @@ await test('checkin repeated row updates release only their own locale listeners
 
 if (extension === 'game-checkin') {
   const { checkinLayoutCases } = await import('./checkin-layout-cases.mjs');
-  await checkinLayoutCases({ page, test });
+  await checkinLayoutCases({ page, test, hostRoot, reportRoot });
   const { checkinPublicationCases } = await import('./checkin-publication-cases.mjs');
   await checkinPublicationCases({ page, test });
 }

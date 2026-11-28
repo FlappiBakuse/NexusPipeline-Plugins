@@ -37,6 +37,8 @@ internal sealed class SdkCheckInBrowser(IExtensionDesktop? desktop) : ICheckInBr
                 return mapping.Read(captured);
             }
             catch (NotSupportedException) { throw new CheckInFailure("client_not_supported"); }
+            catch (IOException error) when (error.Message == "browser_login_canceled")
+            { throw new CheckInFailure("credential_login_canceled"); }
         }
         finally
         {

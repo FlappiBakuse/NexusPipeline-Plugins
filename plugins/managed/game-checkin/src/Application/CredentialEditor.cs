@@ -76,13 +76,6 @@ internal sealed class CredentialEditor : IDisposable
             }, StringComparer.Ordinal));
         }
     }
-    internal void Lease(CheckInClient client)
-    {
-        lock (fields)
-        {
-            Require(client);
-        }
-    }
     internal CredentialLoginBinding Prepare(CheckInClient client, string platform, long generation)
     {
         lock (fields)

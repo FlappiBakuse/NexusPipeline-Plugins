@@ -41,7 +41,7 @@ internal sealed class SdkCheckInLoginPolicy
         else throw new CheckInFailure("credential_capture_policy_invalid");
         checks.AddRange(json.Select(rule => new LoginValueCheck(rule.Id, "token", [], 16384)));
         Policy = new("checkin-" + source.Platform + "-v1", source.StartUrl, source.Origins, source.PopupOrigins,
-            cookies, storage, json, ready, checks, equal);
+            cookies, storage, json, ready, checks, equal) { PageActions = SdkCheckInPageActions.For(source.Platform) };
     }
     internal static SdkCheckInLoginPolicy For(CheckInLoginPolicy source)
     {

@@ -34,9 +34,8 @@ export class CredentialFields {
   private readonly revisions = new Map<string, number>();
   private readonly jobs = new Map<string, SecretJob>();
   private readonly children = new Set<() => void>();
+  private readonly loginState;
   private epoch = 0;
-  private pendingMetadata = 0;
-  private metadataIdle: Promise<void> = Promise.resolve();
   constructor(
     private readonly panel: Panel,
     private readonly ports: CheckInPorts,
@@ -47,6 +46,9 @@ export class CredentialFields {
     const draft = credentialDraft(panel.drafts);
     this.inputs = draft.inputs;
     this.actions = draft.actions;
+    this.loginState = panel.drafts.retain('credential-login', () => ({
+      pending: 0, idle: Promise.resolve(), refresh: new Map<string, { session: string }>()
+    }));
   }
 
   mount(parent: HTMLElement, platform: CheckInPlatform): void {
@@ -57,9 +59,10 @@ export class CredentialFields {
     this.draw(platform.id);
   }
   private current(id: string, epoch: number, revision: number): boolean {
-    return (
-      this.panel.alive() && !this.panel.drafts.signal.aborted && this.visible && epoch === this.epoch && revision === (this.revisions.get(id) || 0)
-    );
+    return this.panel.alive() && this.visible && epoch === this.epoch && this.ownsField(id, revision);
+  }
+  private ownsField(id: string, revision: number): boolean {
+    return !this.panel.signal.aborted && !this.panel.drafts.signal.aborted && revision === (this.revisions.get(id) || 0);
   }
   private applyEditor(next: CredentialEditor): void {
     if (typeof next.revision === 'number' && typeof this.editor.revision === 'number' && next.revision < this.editor.revision) return;
@@ -74,7 +77,15 @@ export class CredentialFields {
       else if (field) this.actions.set(id, { ...action, fieldGeneration: field.fieldGeneration });
     }
   }
-  waitForPending(): Promise<void> { return this.metadataIdle; }
+  async waitForPending(): Promise<void> {
+    while (this.loginState.pending) await this.loginState.idle;
+  }
+  private trackMetadata<T>(work: Promise<T>): Promise<T> {
+    this.loginState.pending++;
+    const pending = work.finally(() => { this.loginState.pending--; });
+    this.loginState.idle = Promise.allSettled([this.loginState.idle, pending]).then(() => {});
+    return pending;
+  }
   private change(id: string): void {
     this.revisions.set(id, (this.revisions.get(id) || 0) + 1);
     const job = this.jobs.get(id);
@@ -82,21 +93,27 @@ export class CredentialFields {
     this.jobs.delete(id);
     if (job?.browser) void this.cancelLogin(id);
   }
-  private async cancelLogin(id: string): Promise<void> {
-    this.pendingMetadata++;
-    let release!: () => void;
-    const pending = new Promise<void>(resolve => { release = resolve; });
-    this.metadataIdle = Promise.all([this.metadataIdle, pending]).then(() => {});
-    const epoch = this.epoch;
-    try {
-      await this.ports.cancelBrowserLogin(id, this.editor.editorSessionId);
-      const next = await this.ports.readEditor(this.editor.editorSessionId, this.panel.signal);
-      if (this.panel.signal.aborted || epoch !== this.epoch) return;
-      this.synchronize(next);
-      if (this.visible) this.draw(id);
-    } catch {
-      if (this.panel.alive()) this.panel.say('凭据状态读取失败，请重新打开编辑器。', true);
-    } finally { this.pendingMetadata--; release(); }
+  private cancelLogin(id: string, cancel = () => this.ports.cancelBrowserLogin(id, this.editor.editorSessionId)): Promise<void> {
+    const active = () => !this.panel.signal.aborted && !this.panel.drafts.signal.aborted;
+    const session = this.editor.editorSessionId;
+    this.loginState.refresh.set(id, { session });
+    return this.trackMetadata((async () => {
+      try {
+        await cancel();
+        await this.refreshLogin(id, session, this.panel.signal, active);
+        if (active() && this.visible) this.draw(id);
+      } catch {
+        if (active()) this.panel.say('凭据状态读取失败，请重新打开编辑器。', true);
+      }
+    })());
+  }
+  private async refreshLogin(id: string, session: string, signal: AbortSignal, active: () => boolean): Promise<void> {
+    const refresh = this.loginState.refresh.get(id);
+    if (refresh?.session !== session || !active()) return;
+    const next = await this.ports.readEditor(session, signal);
+    if (!active() || this.loginState.refresh.get(id) !== refresh) return;
+    this.synchronize(next);
+    this.loginState.refresh.delete(id);
   }
   private draw(id: string): void {
     const row = this.rows.get(id);
@@ -209,7 +226,7 @@ export class CredentialFields {
     this.jobs.set(id, { owner, browser: false });
     const signal = AbortSignal.any([this.panel.signal, owner.signal]);
     try {
-      if (!(await confirm(this.panel,
+      if (!(await confirm({ ...this.panel, signal },
         this.panel.t('凭据可用于访问账号。确认后仅当前客户端可在24小时内显示，关闭编辑器会清除已显示内容。')))) return;
       if (!this.current(id, epoch, revision)) return;
       await this.ports.confirmReveal(this.editor.editorSessionId, signal);
@@ -264,51 +281,58 @@ export class CredentialFields {
   }
   private async login(id: string): Promise<void> {
     this.change(id);
-    if (this.ports.prepareSave && this.pendingMetadata) throw new Error('请等待登录窗口关闭。');
     const epoch = this.epoch,
-      revision = this.revisions.get(id) || 0,
-      generation = this.editor.fields[id]?.fieldGeneration || 0;
+      revision = this.revisions.get(id) || 0;
+    if (this.loginState.pending) await this.waitForPending();
+    if (!this.current(id, epoch, revision)) return;
+    const session = this.editor.editorSessionId;
     if (id === 'tajiduo') {
+      const current = () => this.current(id, epoch, revision);
       let close: (() => void) | undefined;
-      close = await openTajiduo(this.panel, this.ports, this.editor, generation, {
-        current: () => this.current(id, epoch, revision),
-        accept: (candidate, platform, current) => this.accept(platform, candidate, current),
-        closed: () => {
-          if (close) this.children.delete(close);
-        }
-      });
-      if (this.current(id, epoch, revision)) this.children.add(close);
-      else close();
+      close = await this.trackMetadata((async () => {
+        await this.refreshLogin(id, session, this.panel.signal, current);
+        if (!current()) return;
+        return openTajiduo(this.panel, this.ports, session, this.editor.fields[id]?.fieldGeneration ?? 0, {
+          current,
+          accept: (candidate, platform, current) => this.accept(platform, candidate, current),
+          cancel: operationId => this.cancelLogin(id, () => this.ports.cancelTajiduo(operationId, session)),
+          closed: () => {
+            if (close) this.children.delete(close);
+          }
+        });
+      })());
+      if (close) {
+        if (current()) this.children.add(close);
+        else close();
+      }
       return;
     }
     const owner = new AbortController();
+    const current = () => !owner.signal.aborted && this.ownsField(id, revision);
+    const signal = AbortSignal.any([this.panel.signal, owner.signal]);
     this.jobs.set(id, { owner, browser: true });
     try {
-      const result = await this.ports.beginBrowserLogin(
-        id,
-        this.editor.editorSessionId,
-        generation,
-        AbortSignal.any([this.panel.signal, owner.signal])
-      );
-      if (!this.current(id, epoch, revision)) {
-        await this.ports.cancelBrowserLogin(id, this.editor.editorSessionId);
+      await this.refreshLogin(id, session, signal, current);
+      if (!current()) return;
+      const result = await this.ports.beginBrowserLogin(id, session, this.editor.fields[id]?.fieldGeneration ?? 0, signal);
+      if (!current()) return;
+      if ('canceled' in result) {
+        this.synchronize(result.editor);
+        this.draw(id);
         return;
       }
-      if (
-        !(await this.accept(
-          id,
-          result.candidateId,
-          () => this.current(id, epoch, revision),
-          result.fieldGeneration
-        ))
-      )
-        await this.ports.cancelBrowserLogin(id, this.editor.editorSessionId);
+      if (!(await this.accept(id, result.candidateId, current, result.fieldGeneration)) && current())
+        await this.cancelLogin(id);
+    } catch (error) {
+      if (!current()) return;
+      this.loginState.refresh.set(id, { session });
+      throw error;
     } finally {
       if (this.jobs.get(id)?.owner === owner) this.jobs.delete(id);
     }
   }
   prepare(): Record<string, SecretAction> {
-    if (this.ports.prepareSave && (this.pendingMetadata || [...this.jobs.values()].some(job => job.browser))) throw new Error('请等待登录窗口关闭。');
+    if (this.ports.prepareSave && (this.loginState.pending || [...this.jobs.values()].some(job => job.browser))) throw new Error('请等待登录窗口关闭。');
     return credentialActions(this.inputs, this.actions, this.editor);
   }
   private forgetValues(): void {
@@ -328,10 +352,11 @@ export class CredentialFields {
     if (!visible) {
       this.forgetValues();
       for (const [id, job] of this.jobs) {
+        // The native login window can cover the editor while it is still active.
+        if (job.browser) continue;
         job.owner.abort();
-        if (job.browser) void this.cancelLogin(id);
+        this.jobs.delete(id);
       }
-      this.jobs.clear();
       for (const close of this.children) close();
       this.children.clear();
     }
@@ -339,6 +364,11 @@ export class CredentialFields {
   }
   dispose(): void {
     this.visibility(false);
+    for (const [id, job] of this.jobs) {
+      job.owner.abort();
+      void this.cancelLogin(id);
+    }
+    this.jobs.clear();
     for (const row of this.rows.values()) row.owner.abort();
     this.rows.clear();
   }

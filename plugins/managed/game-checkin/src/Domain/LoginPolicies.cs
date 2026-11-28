@@ -8,7 +8,7 @@ internal sealed record CheckInLoginPolicy(string Platform, string StartUrl, stri
 internal static class LoginPolicies
 {
     internal static readonly CheckInLoginPolicy[] Browser = [
-        new("cn", "https://www.miyoushe.com/ys/", ["https://www.miyoushe.com", "https://user.mihoyo.com"], ["https://user.mihoyo.com"],
+        new("cn", "https://www.miyoushe.com/ys/", ["https://www.miyoushe.com", "https://user.mihoyo.com", "https://user.miyoushe.com"], ["https://user.mihoyo.com"],
             new[] { ".mihoyo.com", ".miyoushe.com" }.SelectMany(domain => new[] { "cookie_token_v2", "account_id_v2", "account_mid_v2", "cookie_token", "account_id" }
                 .Select(name => new LoginCookieRule(domain, "/", name))).ToArray(), [], []),
         new("os", "https://www.hoyolab.com/", ["https://www.hoyolab.com", "https://account.hoyoverse.com", "https://account.hoyolab.com"], [],

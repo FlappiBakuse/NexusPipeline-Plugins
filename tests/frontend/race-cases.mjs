@@ -1,4 +1,5 @@
 import { choose, confirm } from './controls.mjs';
+import { enterCheckinSettings, leaveCheckinSettings } from './checkin-editor-cases.mjs';
 
 async function mountMaa(page) {
   await page.evaluate(async () => {
@@ -31,33 +32,40 @@ async function mountMaa(page) {
 async function mountCheckin(page, delayed = false, withTasks = false, deferredSms = false) {
   await page.evaluate(async ({delayed,withTasks,deferredSms}) => {
     window.sessionRequests=[]; window.closedSessions=[]; window.canceledLogins=[]; window.loginRequests=[]; window.savedSecrets=undefined;
+    let generation = 0, active;
+    const metadata = () => ({ editorSessionId: 'editor-a', revision: generation,
+      fields: { tajiduo: { configured: false, fieldGeneration: generation } } });
     const state = {revision:1,timeZoneId:'UTC',notificationTasks:[],tasks:[],
       platforms:[{id:'tajiduo',name:'塔吉多',games:[],browserLogin:{ready:true,status:'ready'}}]};
     if(withTasks)state.tasks=['one','two'].map(id=>({id,name:id,remark:'',enabled:true,games:{},schedules:[],
       notification:{enabled:false,notificationTaskIds:[]},isRunning:false,nextRunAt:null,
       recentRun:{status:'completed',startedAt:'2026-10-24T00:00:00Z',results:[],diagnostics:[{code:'fixture'}]}}));
     window.checkinState=state;
-    if(withTasks){
-      const original=window.setTimeout;
-      window.restoreCheckinTimeout=()=>{window.setTimeout=original;delete window.restoreCheckinTimeout;};
-      window.setTimeout=(callback,delay,...args)=>{
-        const handle=original(callback,delay,...args);
-        if(delay===5000)window.triggerCheckinPoll=()=>{clearTimeout(handle);callback(...args);};
-        return handle;
-      };
-    }
     const ports = {
       readState:async()=>window.checkinState,
-      openEditor:()=>delayed?new Promise(resolve=>window.sessionRequests.push(resolve)):Promise.resolve({editorSessionId:'editor-a',fields:{}}),
-      closeEditor:async id=>{window.closedSessions.push(id);},leaseEditor:async()=>{},
-      readEditor:async()=>({editorSessionId:'editor-a',fields:{}}),
-      prepareTajiduo:async()=>({operationId:'login-a'}),
+      subscribe: listener => {
+        window.publishCheckinState = listener;
+        return () => { delete window.publishCheckinState; };
+      },
+      openEditor:()=>delayed?new Promise(resolve=>window.sessionRequests.push(resolve)):Promise.resolve(metadata()),
+      closeEditor:async id=>{window.closedSessions.push(id);},
+      readEditor:async()=>metadata(), prepareSave:async()=>metadata(),
+      prepareTajiduo:async(_session, expected)=>{
+        if (expected !== generation || active) throw Error('credential_field_stale');
+        active = `login-${++generation}`;
+        return { operationId: active };
+      },
       sendTajiduoCode: deferredSms ? () => {
         window.smsCalls++;
         return new Promise((resolve, reject) => { window.smsResolve = resolve; window.smsReject = reject; });
       } : async () => {},
       loginTajiduo:()=>new Promise(resolve=>window.loginRequests.push(resolve)),
-      cancelTajiduo:async id=>{window.canceledLogins.push(id);},cancelBrowserLogin:async()=>{},
+      cancelTajiduo:async id=>{
+        if (id !== active) return;
+        window.canceledLogins.push(id);
+        active = undefined;
+        generation++;
+      },cancelBrowserLogin:async()=>{},
       saveTask:async (_operationId,_draft,_session,secrets)=>{window.savedSecrets=structuredClone(secrets);return {...state,revision:2};},
     };
     window.smsCalls = 0;
@@ -67,8 +75,9 @@ async function mountCheckin(page, delayed = false, withTasks = false, deferredSm
 }
 
 export async function runRaceCases({page,test}) {
-  await test('checkin login mode clears secrets and preserves legacy field and footer order',async()=>{
+  await test('checkin login keeps mode drafts separate and preserves field and footer order',async()=>{
     await mountCheckin(page);await page.getByText('添加签到任务',{exact:true}).click();
+    await enterCheckinSettings(page);
     await page.getByText('塔吉多登录',{exact:true}).click();
     const login=page.locator('nexus-modal.checkin-login-modal');
     await login.getByRole('textbox',{name:'手机号',exact:true}).fill('12345678901');
@@ -78,7 +87,7 @@ export async function runRaceCases({page,test}) {
     if(await login.getByText('发送验证码',{exact:true}).isVisible())throw Error('Password mode kept the SMS action');
     await login.getByRole('textbox',{name:'密码',exact:true}).fill('fixture-private-password');
     await choose(login.locator('nexus-select'),'sms');
-    if(await login.getByRole('textbox',{name:'短信验证码',exact:true}).inputValue()!=='')throw Error('SMS mode kept the password');
+    if(await login.getByRole('textbox',{name:'短信验证码',exact:true}).inputValue()!=='fixture-private-code')throw Error('SMS mode restored a different draft');
     const cancelBox=await login.getByRole('button',{name:'取消',exact:true}).boundingBox();
     const submitBox=await login.getByRole('button',{name:'登录',exact:true}).boundingBox();
     if(!cancelBox||!submitBox||cancelBox.x+cancelBox.width>submitBox.x)throw Error('Login actions are not visible in cancel then submit order');
@@ -86,6 +95,7 @@ export async function runRaceCases({page,test}) {
   });
   await test('checkin SMS pending locks fields, refuses duplicate sends and retains retryable errors',async()=>{
     await mountCheckin(page, false, false, true);await page.getByText('添加签到任务',{exact:true}).click();
+    await enterCheckinSettings(page);
     await page.getByText('塔吉多登录',{exact:true}).click();
     const login=page.locator('nexus-modal.checkin-login-modal');
     await login.getByRole('textbox',{name:'手机号',exact:true}).fill('12345678901');
@@ -166,6 +176,7 @@ export async function runRaceCases({page,test}) {
     await mountCheckin(page);await page.getByText('添加签到任务',{exact:true}).click();
     await page.getByRole('textbox',{name:'任务名称',exact:true}).fill('Fixture task');
     await page.getByRole('switch',{name:'启用此任务',exact:true}).click();
+    await enterCheckinSettings(page);
     await page.getByText('塔吉多登录',{exact:true}).click();
     const login=page.locator('nexus-modal.checkin-login-modal');
     await login.getByRole('textbox',{name:'手机号',exact:true}).fill('12345678901');
@@ -177,26 +188,29 @@ export async function runRaceCases({page,test}) {
       window.loginRequests[0]({candidateId:'late-candidate',platformId:'tajiduo'});
       await new Promise(resolve=>setTimeout(resolve,0));
     });
+    await leaveCheckinSettings(page);
     await page.locator('.checkin-editor').getByText('保存',{exact:true}).click();
     await page.waitForFunction(()=>window.savedSecrets!==undefined);
     if(await page.evaluate(()=>Object.values(window.savedSecrets).some(value=>value.candidateId==='late-candidate')))
       throw Error('Canceled login candidate reached save');
-    if(!await page.evaluate(()=>window.canceledLogins.includes('login-a')))throw Error('Canceled login was not released');
+    if(!await page.evaluate(()=>window.canceledLogins.join(',')==='login-1' && window.savedSecrets.tajiduo.fieldGeneration===2))
+      throw Error('Canceled login was not released or save used its stale field generation');
   });
-  await test('checkin replaces pending editor and closes late sessions',async()=>{
+  await test('checkin shares a pending editor for the same draft and releases it on close',async()=>{
     await mountCheckin(page,true);
     await page.getByText('添加签到任务',{exact:true}).click();await page.getByText('添加签到任务',{exact:true}).click();
-    await page.waitForFunction(()=>window.sessionRequests.length===2);
-    await page.evaluate(()=>window.sessionRequests[1]({editorSessionId:'editor-b',fields:{}}));
+    await page.evaluate(()=>{
+      if (window.sessionRequests.length !== 1) throw Error('Repeated entry opened another session for the same draft');
+      window.sessionRequests[0]({editorSessionId:'editor-a',fields:{}});
+    });
     await page.locator('.checkin-editor').waitFor();
-    await page.evaluate(()=>window.sessionRequests[0]({editorSessionId:'editor-a',fields:{}}));
-    await page.waitForFunction(()=>window.closedSessions.includes('editor-a'));
     if(await page.locator('.checkin-editor').count()!==1)throw Error('Multiple editors survived replacement');
-    await page.evaluate(()=>window.fixture.dispose());
-    if(!await page.evaluate(()=>window.closedSessions.includes('editor-b')))throw Error('Current editor session was not closed');
+    await page.locator('.checkin-editor').getByRole('button', { name: '关闭', exact: true }).click();
+    await page.waitForFunction(()=>window.closedSessions.join(',')==='editor-a');
   });
   await test('checkin parent close cancels login and clears its secret inputs',async()=>{
     await mountCheckin(page);await page.getByText('添加签到任务',{exact:true}).click();
+    await enterCheckinSettings(page);
     await page.getByText('塔吉多登录',{exact:true}).click();
     const login=page.locator('nexus-modal.checkin-login-modal');
     await login.getByRole('textbox',{name:'短信验证码',exact:true}).fill('fixture-login-secret');
@@ -205,36 +219,35 @@ export async function runRaceCases({page,test}) {
     await page.evaluate(()=>window.fixture.cleanup());
     await page.evaluate(async()=>{window.loginRequests[0]({candidateId:'parent-late',platformId:'tajiduo'});await new Promise(resolve=>setTimeout(resolve,0));});
     if(await page.locator('.checkin-editor').count()||!await page.evaluate(()=>window.closedSessions.includes('editor-a')
-      &&window.canceledLogins.includes('login-a')&&window.loginInput.value===''))throw Error('Parent close kept its login owner or secret');
+      &&window.canceledLogins.join(',')==='login-1'&&window.loginInput.value===''))throw Error('Parent close kept its login owner or secret');
   });
-  await test('checkin polling and changed rows preserve focus and expansion',async()=>{
+  await test('checkin state updates preserve row focus and expansion',async()=>{
     await mountCheckin(page,false,true);
     await page.locator('li[data-item-id="one"]').waitFor();
     await page.evaluate(()=>{
       const row=document.querySelector('li[data-item-id="one"]');
       row.querySelector('details').open=true;
-      [...row.querySelectorAll('nexus-button')].find(button=>button.textContent==='编辑签到').focus();
+      row.querySelector('nexus-icon-button[data-action=edit]').focus();
       window.rowState=()=>{
         const current=document.querySelector('li[data-item-id="one"]');
-        const edit=[...current.querySelectorAll('nexus-button')].find(button=>button.textContent==='编辑签到');
+        const edit=current.querySelector('nexus-icon-button[data-action=edit]');
         return current.querySelector('details').open&&document.activeElement===edit;
       };
     });
-    await page.waitForTimeout(5200);
-    if(!await page.evaluate(()=>window.rowState()))throw Error('Unchanged poll reset the row');
+    await page.evaluate(() => window.publishCheckinState());
+    if(!await page.evaluate(()=>window.rowState()))throw Error('Unchanged state reset the row');
     await page.evaluate(()=>{
       window.checkinState={...window.checkinState,revision:2,tasks:window.checkinState.tasks.map(task=>task.id==='two'?{...task,name:'changed-two'}:task)};
-      window.triggerCheckinPoll();
+      window.publishCheckinState();
     });
     await page.getByText(/changed-two/).waitFor();
     if(!await page.evaluate(()=>window.rowState()))throw Error('Another row update reset selection');
     await page.evaluate(()=>{
       document.querySelector('li[data-item-id="one"]').dispatchEvent(new Event('dragstart',{bubbles:true}));
       window.checkinState={...window.checkinState,revision:3,tasks:window.checkinState.tasks.map(task=>task.id==='one'?{...task,name:'changed-one'}:task)};
-      window.triggerCheckinPoll();
+      window.publishCheckinState();
     });
-    await page.waitForTimeout(100);
-    if(await page.getByText(/changed-one/).count())throw Error('Polling replaced an active drag row');
+    if(await page.getByText(/changed-one/).count())throw Error('State update replaced an active drag row');
     await page.evaluate(()=>document.querySelector('li[data-item-id="one"]').dispatchEvent(new Event('dragend',{bubbles:true})));
     await page.getByText(/changed-one/).waitFor();
     if(!await page.evaluate(()=>window.rowState()))throw Error('Changed row lost focus or expansion');

@@ -4,17 +4,18 @@ import { button, choice, field, type Panel } from '../../../frontend-ui/src/elem
 import { createModal } from '../../../frontend-ui/src/modal.js';
 import { fieldHelp } from '../../../frontend-ui/src/field-help.js';
 import { surfaceToast } from '../../../frontend-ui/src/toast.js';
-import type { CheckInPorts, CredentialEditor } from './ports.js';
+import type { CheckInPorts } from './ports.js';
 import type { UiElement } from '@nexuspipeline/extension-sdk';
 
 export async function openTajiduo(
   panel: Panel,
   ports: CheckInPorts,
-  editor: CredentialEditor,
+  editorSessionId: string,
   generation: number,
   callbacks: {
     current: () => boolean;
     accept: (candidateId: string, platformId: string, current: () => boolean) => Promise<boolean>;
+    cancel: (operationId: string) => Promise<void>;
     closed: () => void;
   }
 ) {
@@ -25,9 +26,11 @@ export async function openTajiduo(
     value.phone = ''; value.values.sms = ''; value.values.password = ''; value.sentAt = null;
   });
   presentation.edited = () => !!draft.phone || !!draft.values.sms || !!draft.values.password || draft.mode !== 'sms';
-  const prepared = await ports.prepareTajiduo(editor.editorSessionId, generation, panel.signal);
+  const prepared = await ports.prepareTajiduo(editorSessionId, generation, panel.signal);
+  let cancellation: Promise<void> | undefined;
+  const cancel = () => cancellation ??= callbacks.cancel(prepared.operationId);
   if (!panel.alive() || !callbacks.current()) {
-    await ports.cancelTajiduo(prepared.operationId, editor.editorSessionId);
+    await cancel();
     return () => {};
   }
   let closed = false,
@@ -38,13 +41,15 @@ export async function openTajiduo(
     closed = true;
     if (phone) phone.value = '';
     if (value) value.value = '';
-    if (!accepted) void ports.cancelTajiduo(prepared.operationId, editor.editorSessionId).catch(() => {});
-    callbacks.closed();
+    if (!accepted) void cancel();
   };
   const modal = createModal(panel, '塔吉多登录', false, reason => {
     if (reason === 'cancel') scope.settle('cancel');
     cleanup();
-  }, cleanup);
+  }, () => {
+    cleanup();
+    callbacks.closed();
+  });
   modal.element.className = 'checkin-login-modal';
   modal.element.size = 'normal';
   modal.body.className = 'checkin-login';
@@ -139,11 +144,11 @@ export async function openTajiduo(
         phone!.value.trim(),
         value!.value,
         mode.value as 'sms' | 'password',
-        editor.editorSessionId,
+        editorSessionId,
         modal.signal
       );
       if (closed || !child.alive() || !callbacks.current()) {
-        await ports.cancelTajiduo(prepared.operationId, editor.editorSessionId);
+        await cancel();
         return;
       }
       if (
@@ -153,7 +158,7 @@ export async function openTajiduo(
           () => !closed && child.alive() && callbacks.current()
         ))
       ) {
-        await ports.cancelTajiduo(prepared.operationId, editor.editorSessionId);
+        await cancel();
         return;
       }
       accepted = true;
@@ -165,5 +170,5 @@ export async function openTajiduo(
   });
   (submit as UiElement<'nexus-button'>).tone = 'info';
   modal.element.append(modal.footer);
-  return modal.close;
+  return modal.dispose;
 }

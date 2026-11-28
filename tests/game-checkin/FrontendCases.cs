@@ -93,6 +93,25 @@ internal static class FrontendCases
             var field = editor.View(fixture.Client).Fields["cn"];
             Assert(field.CandidateId == current.CandidateId && field.FieldGeneration == current.FieldGeneration && fixture.Persistence.Writes == 0);
         });
+        run("browser-native-dismissal-returns-restored-editor-and-can-be-reopened", () =>
+        {
+            using var fixture = new FrontendFixture(native: true);
+            var editor = fixture.Editors.Add(fixture.Client, null, 0, new Dictionary<string, SavedCredentialField>());
+            fixture.Capture.Reply = FrontendFixture.CaptureCn();
+            var accepted = fixture.Browser.BeginAsync(fixture.Client, editor.Id, "cn", 0, default).Result;
+            fixture.Capture.Pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            var payload = CheckInJson.Bytes(new { editorSessionId = editor.Id, platformId = "cn", fieldGeneration = accepted.FieldGeneration });
+            var pending = fixture.Frontend.InvokeAsync("begin-browser-login", Guid.NewGuid(), fixture.Client, payload, default).AsTask();
+            fixture.Capture.Pending.SetException(new CheckInFailure("credential_login_canceled"));
+            using var reply = CheckInJson.Parse(CheckInJson.Bytes(pending.GetAwaiter().GetResult()));
+            var result = reply.RootElement;
+            var field = result.GetProperty("editor").GetProperty("fields").GetProperty("cn");
+            Assert(result.GetProperty("canceled").GetBoolean() && field.GetProperty("candidateId").GetString() == accepted.CandidateId);
+            var current = field.GetProperty("fieldGeneration").GetInt64();
+            Assert(current > accepted.FieldGeneration && fixture.Persistence.Writes == 0);
+            fixture.Capture.Pending = null;
+            Assert(fixture.Browser.BeginAsync(fixture.Client, editor.Id, "cn", current, default).Result.FieldGeneration > current);
+        });
         run("reveal-candidate-requires-same-client-confirmation-and-no-document-write", () =>
         {
             using var fixture = new FrontendFixture(); var editor = fixture.Editors.Add(fixture.Client, null, 0, new Dictionary<string, SavedCredentialField>());

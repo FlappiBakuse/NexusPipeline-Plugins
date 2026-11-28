@@ -17,7 +17,7 @@
 
 森空岛会话设备 ID、库街区 distinct_id 与秘密值一起编码给加密 owner；普通状态不返回这些字段。敏感材料、捕获与秘密变更禁止普通 JSON 序列化，释放时清除自有字符缓冲。候选还须经过固定官方当前账号响应核验，不能仅靠捕获到 Cookie 保存。
 
-`LoginPolicies.cs` 提供固定起始页、允许 origin、popup、cookie domain/path/name、localStorage 与只读 JSON 捕获规则。五个平台沿原生 WebView 桥；塔吉多使用短信/密码与原生 JSON。浏览器/远程仅手填。HoYoLAB 当前账号验证使用无 uid 参数的固定当前用户接口，要求响应 UID 与 Cookie UID 一致；空角色列表不影响已认证身份。公共用户资料查询不能作为登录有效证明。
+`LoginPolicies.cs` 提供固定起始页、允许 origin、popup、cookie domain/path/name、localStorage 与只读 JSON 捕获规则。五个平台沿原生 WebView 桥；塔吉多使用短信/密码与原生 JSON。浏览器/远程仅手填。米游社、库街区、森空岛和 SKPORT 通过 `SdkCheckInPageActions.cs` 声明打开登录界面的入口，SKPORT 依次打开头像菜单和唯一登录项。HoYoLAB 由官网展示登录界面。HoYoLAB 当前账号验证使用无 uid 参数的固定当前用户接口，要求响应 UID 与 Cookie UID 一致；空角色列表不影响已认证身份。公共用户资料查询不能作为登录有效证明。
 
 各平台按官方接口的状态和回执处理签到。状态查询型接口在宿主授予新效果且状态明确未签时请求提交许可。未知效果只读核对，Busy 状态拦截平台 HTTP 请求。多角色均确认后才算整游戏成功。塔吉多在获得新的活动 claim 后刷新凭据，原子保存成功后才查角色与今日状态。未知活动用已有 access token 只读查询。刷新取消或保存结果未知时保留 unknown 并停止。多角色需要明确选择，提交后须经正向复核才确认成功。签到范围限于常规每日签到。
 
@@ -35,10 +35,12 @@
 
 副作用按真实角色/服务器各自去重：同一凭据 family 和游戏保持排他协调，一个任务完成角色 A 不能把另一个任务明确选择的角色 B 当成已签。已确认角色保留 confirmed，未知角色只能只读对账。Taji 的 roleId 不属于 family，但自动凭据轮换也不得改变 roleId。
 
-正式入口已注册 checkin 业务 provider，并接入同一 scope 服务与独立页面。五平台官方隔离捕获已接正式 Desktop SDK，独立声明 12 个 loginOrigins 与 interactive-login 权限；完整同域条件组、精确字符/相等约束、当前账号验证后才接受候选。SDK 草稿转换后销毁，未知选择器拒绝；取消、客户端退休和 scope 停止等待真实捕获任务的 cleanup 返回。无实际捕获能力时保持手填。分钟调度使用派生计划的 OwnerTaskId 关联业务任务，通知经过现役队列，只投递明确选择的有效目标。
+正式入口已注册 checkin 业务 provider，并接入同一 scope 服务与独立页面。五平台官方隔离捕获已接正式 Desktop SDK，独立声明 13 个 loginOrigins 与 interactive-login 权限；完整同域条件组、精确字符/相等约束、当前账号验证后才接受候选。SDK 草稿转换后销毁，未知选择器拒绝；取消、客户端退休和 scope 停止等待真实捕获任务的 cleanup 返回。无实际捕获能力时保持手填。分钟调度使用派生计划的 OwnerTaskId 关联业务任务，通知经过现役队列，只投递明确选择的有效目标。
 
 
 
 已保存凭据默认 keep 和空草稿，不在 mount 时读取。只有支持揭示的本地 transport、用户点击眼睛并明确确认后，才依次调用 confirm-reveal/reveal-credential。取消确认零请求，远程编辑禁用保存凭据的揭示，仍可明确清除或输入新值。Host 的当前 client/activation、24 小时且不延长的确认期限保持，单次 UI 明文最长 60 秒并在编辑器关闭/失去可见性时清除。
 
 编辑器显式代理 ExtensionSurface 的 element/context/scope/drafts/signal/visible/onVisibilityChanged/setAppearance，保留实时 getter 与原接收者。输入及操作归草稿作用域；视图取消信号只释放显示和临时登录资源。Edge 夹具使用原型方法和私有字段 getter，覆盖关闭重开、秘密默认遮罩、取消清理、未知保存沿原操作核对及订阅释放。
+
+任务编辑器在同一个弹窗内提供基本字段、定时列表和“游戏自动签到”详情。游戏、凭据与通知共用任务草稿和凭据编辑会话。历史记录仅追加当前弹窗的导航身份，浏览器后退和前进限定在仍存活的编辑器内。离开详情时清除可见明文并保留原生网页登录，回到主表单时恢复入口焦点和滚动位置。

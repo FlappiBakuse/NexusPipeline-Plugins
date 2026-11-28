@@ -27,6 +27,15 @@ internal static class CaptureCases
                 }
                 foreach (var draft in desktop.Drafts) Cleared(draft);
                 Assert(policy.JsonRequests.All(rule => rule.Method == (platform == "skland" ? "POST" : "GET")));
+                Assert(policy.PageActions.Clicks.Count == (platform == "os" ? 0 : platform == "skport" ? 2 : 1));
+                if (platform == "cn") Assert(policy.Origins.Contains("https://user.miyoushe.com") && !policy.PopupOrigins.Contains("https://user.miyoushe.com"));
+                if (platform == "skport")
+                {
+                    var clicks = policy.PageActions.Clicks;
+                    Assert(clicks[0].Unique && clicks[0].Target.Labels.Contains("登入") && clicks[0].RequiresSelector == clicks[1].Target.Selector &&
+                        clicks[1].UnlessSelector == clicks[0].Target.Selector);
+                    Assert(policy.PageActions.StopWhen.Any(rule => rule.Selector == clicks[0].Target.Selector && rule.Labels.Contains("登出")));
+                }
             });
         await run("actual-capture-sdk-unknown-selector-rejected-and-every-draft-cleared", async () => {
             var desktop = new Desktop { Platform = "kuro", Foreign = true }; await using var capture = new SdkCheckInBrowser(desktop);
@@ -41,6 +50,16 @@ internal static class CaptureCases
         await run("actual-capture-sdk-null-desktop-preserves-manual-only", async () => {
             await using var capture = new SdkCheckInBrowser(null);
             await RejectAsync(() => capture.CaptureAsync(Client(), LoginPolicies.For("cn"), Guid.NewGuid(), (_, _) => ValueTask.FromResult(true), default).AsTask(), "client_not_supported");
+        });
+        await run("actual-capture-sdk-distinguishes-native-dismissal-from-failure", async () => {
+            static async Task Start(string failure)
+            {
+                await using var capture = new SdkCheckInBrowser(new Desktop { Failure = failure });
+                await capture.CaptureAsync(Client(), LoginPolicies.For("cn"), Guid.NewGuid(), (_, _) => ValueTask.FromResult(true), default);
+            }
+            await RejectAsync(() => Start("browser_login_canceled"), "credential_login_canceled");
+            try { await Start("browser_login_failed"); throw new InvalidOperationException("expected_browser_login_failed"); }
+            catch (IOException error) when (error.Message == "browser_login_failed") { }
         });
         await run("actual-capture-sdk-cancel-waits-host-cleanup-before-completing", async () => {
             var desktop = new Desktop { Hold = true }; await using var capture = new SdkCheckInBrowser(desktop); var client = Client(); var nonce = Guid.NewGuid();
@@ -81,6 +100,7 @@ internal static class CaptureCases
     {
         internal string Platform = "cn";
         internal bool Hold, Foreign;
+        internal string? Failure;
         internal int Calls;
         internal BrowserLoginPolicy? Policy;
         internal readonly List<SecretDraft> Drafts = [];
@@ -91,6 +111,7 @@ internal static class CaptureCases
             Func<BrowserLoginCapture, CancellationToken, ValueTask<bool>> validate, CancellationToken cancellationToken)
         {
             Calls++; Policy = policy; Entered.SetResult();
+            if (Failure is { } failure) throw new IOException(failure);
             if (Hold)
             {
                 try { await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken); }

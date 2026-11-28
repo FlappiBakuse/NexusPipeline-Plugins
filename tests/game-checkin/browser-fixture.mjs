@@ -1,5 +1,6 @@
 import { registerElements } from '/ui.js';
 import { ExtensionScope } from '/sdk.js';
+import { EditorDraftStore } from '/drafts.js';
 import { createFrontend } from '/plugin.js';
 
 registerElements();
@@ -20,14 +21,15 @@ const requireEditor = id => {
   return editor;
 };
 class FixtureSurface {
-  #element; #context; #scope; #visible = true; #listeners;
-  constructor(element, scope, listeners) {
-    this.#element = element; this.#scope = scope; this.#listeners = listeners;
-    this.#context = Object.freeze({ surfaceId: 'overview.cards', instanceId: 'fixture' });
+  #element; #context; #scope; #drafts; #visible = true; #listeners;
+  constructor(element, scope, drafts, listeners) {
+    this.#element = element; this.#scope = scope; this.#drafts = drafts; this.#listeners = listeners;
+    this.#context = Object.freeze({ surfaceId: 'application.navigation', instanceId: 'fixture' });
   }
   get element() { return this.#element; }
   get context() { return this.#context; }
   get scope() { return this.#scope; }
+  get drafts() { return this.#drafts; }
   get signal() { return this.#scope.signal; }
   get visible() { return this.#visible; }
   onVisibilityChanged(callback) {
@@ -60,7 +62,6 @@ const transport = {
       window.editors.set(editor.editorSessionId, editor); return ok(structuredClone(editor));
     }
     if (operation === 'read-editor') return ok(structuredClone(requireEditor(input.editorSessionId)));
-    if (operation === 'lease-editor') { requireEditor(input.editorSessionId); return ok({}); }
     if (operation === 'close-editor') { window.editors.delete(input.editorSessionId); return ok({}); }
     if (operation === 'confirm-reveal') { requireEditor(input.editorSessionId); window.confirmed = true; return ok({}); }
     if (operation === 'reveal-credential') {
@@ -118,9 +119,12 @@ window.mountFixture = async (withTask = false) => {
     window.configured.set(id, { kuro: true });
   }
   window.scope = new ExtensionScope(); const routes = [];
+  const drafts = new EditorDraftStore(error => { throw error; });
+  await window.scope.own(() => drafts.dispose());
   await createFrontend(transport).activate({ extensionId: 'game-checkin', scope: window.scope, locale: 'zh-CN', appearance: 'dark', translate: key => key,
     registerRoute(route) { routes.push(route); }, registerSurface() {}, registerStyle() {}, onLocaleChanged: () => () => {} });
-  window.fixtureSurface = new FixtureSurface(document.querySelector('#app'), window.scope, window.visibility);
+  window.fixtureSurface = new FixtureSurface(document.querySelector('#app'), window.scope,
+    drafts.target('fixture', 'application.navigation', '').child('extension/game-checkin'), window.visibility);
   window.cleanup = await routes.find(route => route.id === 'game-checkin.tasks').mount(window.fixtureSurface);
 };
 await window.mountFixture();

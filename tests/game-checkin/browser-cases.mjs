@@ -22,15 +22,19 @@ export async function browserCases(page, checks, output, limit) {
     await page.locator('.checkin-editor').waitFor(); await fill('任务名称', 'browser-task');
   };
   const choose = async () => {
-    await page.locator('nexus-select[aria-label="库街区 签到游戏"]').evaluate(element => {
-      element.value = ['ww', 'pgr']; element.dispatchEvent(new CustomEvent('nexus-change', { detail: { value: ['ww', 'pgr'] }, bubbles: true }));
-    });
+    const games = editor.locator('nexus-select[aria-label="库街区 签到游戏"]');
+    await games.getByRole('combobox').click();
+    await games.locator('[role=option][data-id=ww]').click();
+    await games.locator('[role=option][data-id=pgr]').click();
+    await page.keyboard.press('Escape');
   };
   const editor = page.locator('.checkin-editor');
   const editorButton = name => editor.getByRole('button', { name, exact: true });
+  const enterSettings = () => editorButton('游戏自动签到').click();
+  const leaveSettings = () => editorButton('返回上级').click();
   const save = () => editorButton('保存').click();
   await check('empty default and the actual read-state game choices on the remote manual page', async () => {
-    await reset(); await openNew();
+    await reset(); await openNew(); await enterSettings();
     const expected = await page.evaluate(() => window.state.platforms.map(platform => [platform.name + ' 签到游戏',
       platform.games.map(game => [game.id, game.name])]));
     assert.deepEqual(await editor.locator('nexus-select[aria-label$=" 签到游戏"]').evaluateAll(selects =>
@@ -39,19 +43,21 @@ export async function browserCases(page, checks, output, limit) {
     if (!await page.evaluate(() => window.state.tasks.length === 0 && window.saves.length === 0)) throw Error('Created a default task');
   });
   await check('cancelled task editor clears visible credential and never saves', async () => {
-    await reset(); await openNew(); await choose(); await fill('库街区 凭据', 'synthetic-sensitive-canary');
+    await reset(); await openNew(); await enterSettings(); await choose(); await fill('库街区 凭据', 'synthetic-sensitive-canary');
     await page.evaluate(() => window.fixtureSurface.setVisible(false));
     await page.locator('.checkin-editor').waitFor({ state: 'hidden' });
     if (await page.locator('nexus-text-input[aria-label="库街区 凭据"] input').inputValue() !== '') throw Error('Hidden editor retained a private draft');
     await page.evaluate(() => window.fixtureSurface.setVisible(true));
     await page.locator('.checkin-editor').waitFor({ state: 'visible' });
+    await leaveSettings();
     await editorButton('取消').click();
     await editor.waitFor({ state: 'detached' });
     await page.waitForFunction(() => window.editors.size === 0);
     if (!await page.evaluate(() => window.saves.length === 0 && window.state.tasks.length === 0)) throw Error('Cancel published a task');
   });
   await check('multi-game multi-schedule save uses null new identity and explicit secret actions', async () => {
-    await reset(); await openNew(); await choose(); await fill('库街区 凭据', 'synthetic-token');
+    await reset(); await openNew(); await enterSettings(); await choose(); await fill('库街区 凭据', 'synthetic-token');
+    await leaveSettings();
     await page.getByRole('button', { name: '+ 添加定时', exact: true }).click();
     const time = page.locator('nexus-time-picker'); await time.scrollIntoViewIfNeeded();
     await time.getByRole('button', { name: '执行时间', exact: true }).click();
@@ -70,7 +76,7 @@ export async function browserCases(page, checks, output, limit) {
   });
   await check('credential reveal confirms current-client duration then clears on close', async () => {
     await reset(true); await page.evaluate(() => { window.isLocal = true; window.credentialSource = 'manual'; }); await page.getByRole('button', { name: '编辑签到', exact: true }).click();
-    await page.locator('.checkin-editor').waitFor();
+    await editor.waitFor(); await enterSettings();
     if (await page.locator('nexus-text-input[aria-label="库街区 凭据"] input').inputValue()) throw Error('Plaintext returned in ordinary state');
     await page.locator('.checkin-credential').filter({ has: page.locator('nexus-text-input[aria-label="库街区 凭据"]') }).getByRole('button', { name: '显示凭据', exact: true }).click();
     await page.locator('nexus-confirm-dialog dialog').waitFor();
@@ -82,15 +88,15 @@ export async function browserCases(page, checks, output, limit) {
     await page.locator('nexus-confirm-dialog').getByRole('button', { name: '确认', exact: true }).click();
     await page.waitForFunction(() => document.querySelector('nexus-text-input[aria-label="库街区 凭据"]').value === 'synthetic-sensitive-canary');
     await page.locator('nexus-confirm-dialog').waitFor({ state: 'detached' });
-    await page.locator('.checkin-editor').getByRole('button', { name: '取消', exact: true }).click(); await page.locator('.checkin-editor').waitFor({ state: 'detached' });
+    await leaveSettings(); await editorButton('取消').click(); await editor.waitFor({ state: 'detached' });
     if (!await page.evaluate(() => window.calls.filter(call => ['confirm-reveal', 'reveal-credential'].includes(call.operation)).map(call => call.operation).join(',') === 'confirm-reveal,reveal-credential' && window.calls.filter(call => call.operation === 'reveal-credential').every(call => !!call.operationId) && window.saves.length === 0 &&
       [...document.querySelectorAll('input')].every(input => input.value !== 'synthetic-sensitive-canary'))) throw Error('Reveal leaked after editor cleanup');
   });
   await check('remote editing never requests disclosure and explicit clear still permits manual replacement', async () => {
     await reset(true); await page.evaluate(() => { window.credentialSource = 'manual'; }); await page.getByRole('button', { name: '编辑签到', exact: true }).click();
+    await enterSettings();
     const eye = page.locator('.checkin-credential').filter({ has: page.locator('nexus-text-input[aria-label="库街区 凭据"]') }).getByRole('button', { name: '显示凭据', exact: true });
     if (!await eye.isDisabled()) throw Error('Remote saved-secret reveal remained enabled');
-    await eye.evaluate(element => element.dispatchEvent(new MouseEvent('click', { bubbles: true })));
     if (!await page.evaluate(() => window.calls.every(call => !['confirm-reveal', 'reveal-credential'].includes(call.operation)) && !window.confirmed && window.saves.length === 0 && [...document.querySelectorAll('input')].every(input => input.value !== 'synthetic-sensitive-canary'))) throw Error('Remote editing requested or revealed a secret');
     await page.getByRole('button', { name: '库街区 · 清除已保存凭据', exact: true }).click();
     await fill('库街区 凭据', 'synthetic-new-manual-token');
@@ -98,26 +104,31 @@ export async function browserCases(page, checks, output, limit) {
   });
   await check('explicit clear preserves other platforms keep actions', async () => {
     await reset(true); await page.getByRole('button', { name: '编辑签到', exact: true }).click();
-    await page.getByRole('button', { name: '库街区 · 清除已保存凭据', exact: true }).click(); await save();
+    await enterSettings();
+    await page.getByRole('button', { name: '库街区 · 清除已保存凭据', exact: true }).click();
+    await leaveSettings(); await save();
     await page.locator('.checkin-editor').waitFor({ state: 'detached' });
     if (!await page.evaluate(() => window.saves[0].actions.kuro.action === 'clear' && !window.saves[0].actions.kuro.hasValue &&
       Object.entries(window.saves[0].actions).filter(([id]) => id !== 'kuro').every(([, action]) => action.action === 'keep'))) throw Error('Clear was inferred from an empty value');
   });
   await check('credential conflict keeps editor and prevents silent replacement', async () => {
-    await reset(); await openNew(); await choose(); await page.evaluate(() => { window.saveFailure = 'conflict'; }); await save();
+    await reset(); await openNew(); await enterSettings(); await choose(); await leaveSettings();
+    await page.evaluate(() => { window.saveFailure = 'conflict'; }); await save();
     await editor.getByText('任务或凭据已更新，请重新读取。', { exact: true }).waitFor();
     assert.equal(await editorButton('保存').isEnabled(), true);
     if (!await page.evaluate(() => window.saves.length === 0 && window.state.tasks.length === 0)) throw Error('Conflict published a task');
   });
   await check('lost saved reply reads only original publication and never repeats write', async () => {
-    await reset(); await openNew(); await choose(); await page.evaluate(() => { window.saveFailure = 'committedReplyLost'; }); await save();
+    await reset(); await openNew(); await enterSettings(); await choose(); await leaveSettings();
+    await page.evaluate(() => { window.saveFailure = 'committedReplyLost'; }); await save();
     await editorButton('检查保存结果').click();
     await page.locator('.checkin-editor').waitFor({ state: 'detached' });
     if (!await page.evaluate(() => { const writes = window.calls.filter(call => call.operation === 'save-task'), reads = window.calls.filter(call => call.operation === 'read-publication');
       return writes.length === 1 && reads.length === 1 && writes[0].operationId === reads[0].publicationOperationId && window.state.tasks.length === 1; })) throw Error('Publication recovery changed operation identity');
   });
   await check('unresolved publication remains unknown and disables new save', async () => {
-    await reset(); await openNew(); await choose(); await page.evaluate(() => { window.saveFailure = 'unknown'; }); await save();
+    await reset(); await openNew(); await enterSettings(); await choose(); await leaveSettings();
+    await page.evaluate(() => { window.saveFailure = 'unknown'; }); await save();
     await editorButton('检查保存结果').click();
     await editor.getByText('保存结果仍待确认，请保留草稿并稍后检查。', { exact: true }).waitFor();
     assert.equal(await editorButton('保存').isDisabled(), true);
@@ -132,7 +143,7 @@ export async function browserCases(page, checks, output, limit) {
     if (!await page.evaluate(() => window.calls.filter(call => call.operation === 'delete-task').length === 1)) throw Error('Delete was hidden while running');
   });
   await check('narrow editor stays within viewport', async () => {
-    await reset(); await page.setViewportSize({ width: 360, height: 800 }); await openNew(); await choose();
+    await reset(); await page.setViewportSize({ width: 360, height: 800 }); await openNew(); await enterSettings(); await choose();
     if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 2)) throw Error('Narrow viewport overflow');
     await page.screenshot({ path: path.join(output, 'production-360.png'), fullPage: true });
   });

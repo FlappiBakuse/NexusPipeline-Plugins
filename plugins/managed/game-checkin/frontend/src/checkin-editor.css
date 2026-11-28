@@ -4,11 +4,16 @@
 .checkin-editor > [slot='footer'] {
   gap: 12px;
 }
-.checkin-editor > [slot='footer'] > nexus-button:last-child {
+.checkin-editor > [slot='footer'] > nexus-button {
+  min-width: 80px;
+}
+.checkin-editor .checkin-secondary-action {
   --nx-button-fill: var(--content-control);
   --nx-color-border: var(--border);
   --nx-color-text: var(--nx-color-muted);
-}.checkin-edit-body,
+}
+.checkin-edit-body,
+.checkin-editor-page:not([hidden]),
 .checkin-main-fields {
   display: grid;
   gap: 16px;
@@ -50,55 +55,55 @@
 .checkin-main-fields > .checkin-setting {
   margin-top: -4px;
 }
-.checkin-game-section {
-  overflow: visible;
-  border: 1px solid var(--nx-color-border);
-  border-radius: var(--nx-radius-md);
-  box-shadow: var(--nx-surface-shadow);
-}
-.checkin-game-section > summary {
+.checkin-game-entry {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 16px;
-  list-style: none;
+  min-width: 0;
   padding: 16px 24px;
+  border: 1px solid var(--nx-color-border);
+  border-radius: 10px;
+  background: var(--content-control);
+  box-shadow: var(--nx-surface-shadow);
+  font: inherit;
+  text-align: start;
   cursor: pointer;
 }
-.checkin-game-section > summary::-webkit-details-marker {
-  display: none;
+.checkin-game-entry:is(:hover, :focus-visible) {
+  border-color: var(--nx-color-accent);
 }
-.checkin-game-section > summary::before {
-  display: none;
+.checkin-game-entry:focus-visible {
+  outline: 2px solid var(--nx-color-accent);
+  outline-offset: 2px;
 }
-.checkin-game-section > summary > span {
+.checkin-game-entry > span {
   display: grid;
   gap: 4px;
   min-width: 0;
 }
-.checkin-game-section > summary strong {
+.checkin-game-entry strong {
   font-size: 14px;
   color: var(--nx-color-text);
 }
-.checkin-game-section > summary small {
+.checkin-game-entry small {
   font-size: 12px;
   line-height: 1.55;
   color: var(--nx-color-muted);
 }
-.checkin-game-section > summary nexus-icon {
+.checkin-game-entry nexus-icon {
+  flex: none;
   width: 18px;
   height: 18px;
   color: var(--nx-color-accent);
-  transform: rotate(-90deg);
 }
-.checkin-game-section[open] > summary nexus-icon {
-  transform: none;
+.checkin-game-error {
+  margin: -8px 0 0;
+  color: var(--nx-color-danger);
+  font-size: 12px;
 }
-.checkin-game-body {
-  display: grid;
-  gap: 16px;
-  padding: 24px;
-  border-top: 1px solid var(--nx-color-border);
+@media (forced-colors: active) {
+  .checkin-game-entry:focus-visible { outline-color: Highlight; }
 }
 .checkin-game-grid {
   display: grid;
@@ -279,11 +284,5 @@
   .checkin-game-grid,
   .checkin-schedule-grid {
     grid-template-columns: minmax(0, 1fr);
-  }
-  .checkin-game-section > summary {
-    flex-direction: column;
-    align-items: start;
-    gap: 16px;
-    padding: 16px 24px;
   }
 }

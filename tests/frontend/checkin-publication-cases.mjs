@@ -1,4 +1,5 @@
 import { choose } from './controls.mjs';
+import { enterCheckinSettings, leaveCheckinSettings } from './checkin-editor-cases.mjs';
 
 async function mount(page, reject) {
   await page.evaluate(async reject => {
@@ -30,6 +31,7 @@ async function mount(page, reject) {
   }, reject);
   await page.getByRole('button', { name: '添加签到任务', exact: true }).click();
   await page.getByRole('textbox', { name: '任务名称', exact: true }).fill('Publication probe');
+  await enterCheckinSettings(page);
   await choose(page.locator('nexus-select[aria-label="cn 签到游戏"]'), 'game');
   await page.keyboard.press('Escape');
 }
@@ -42,6 +44,7 @@ export async function checkinPublicationCases({ page, test }) {
     const check = editor.getByRole('button', { name: '检查保存结果', exact: true });
     const secret = editor.locator('nexus-text-input[aria-label="cn 凭据"] input');
     await secret.fill('synthetic-publication-input');
+    await leaveCheckinSettings(page);
     await save.click(); await check.waitFor();
     if (!await save.isDisabled()) throw Error('Unknown save was not frozen');
     if (await secret.inputValue()) throw Error('Unknown save retained submitted credential plaintext');
@@ -65,6 +68,7 @@ export async function checkinPublicationCases({ page, test }) {
 
   await test('checkin production transport leaves explicit business rejection editable', async () => {
     await mount(page, true);
+    await leaveCheckinSettings(page);
     const editor = page.locator('.checkin-editor');
     const save = editor.getByRole('button', { name: '保存', exact: true });
     await save.click(); await page.getByText('凭据草稿已更新，请重新打开编辑器。', { exact: true }).waitFor();

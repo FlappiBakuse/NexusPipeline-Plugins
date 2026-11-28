@@ -29,8 +29,6 @@ internal sealed class CheckInFrontend(CheckInTaskEditing editing, CheckInViews v
                 catch { editors.Close(client, opened.Editor.EditorSessionId); throw; }
             case "read-editor":
                 var read = CheckInJson.Read<CheckInFrontendInputs.Editor>(payload); return editors.Get(client, read.EditorSessionId).View(client);
-            case "lease-editor":
-                var lease = CheckInJson.Read<CheckInFrontendInputs.Editor>(payload); editors.Get(client, lease.EditorSessionId).Lease(client); return new { };
             case "close-editor":
                 var close = CheckInJson.Read<CheckInFrontendInputs.Editor>(payload);
                 try { _ = editors.Get(client, close.EditorSessionId); }
@@ -45,7 +43,9 @@ internal sealed class CheckInFrontend(CheckInTaskEditing editing, CheckInViews v
                 return await credentials.RevealAsync(client, reveal.EditorSessionId, reveal.PlatformId, cancellationToken);
             case "begin-browser-login":
                 var login = CheckInJson.Read<CheckInFrontendInputs.Browser>(payload);
-                return await browser.BeginAsync(client, login.EditorSessionId, login.PlatformId, login.FieldGeneration, cancellationToken);
+                try { return await browser.BeginAsync(client, login.EditorSessionId, login.PlatformId, login.FieldGeneration, cancellationToken); }
+                catch (CheckInFailure failure) when (failure.Code == "credential_login_canceled")
+                { return new { canceled = true, editor = editors.Get(client, login.EditorSessionId).View(client) }; }
             case "cancel-browser-login":
                 var cancel = CheckInJson.Read<CheckInFrontendInputs.Field>(payload);
                 await browser.CancelAsync(client, cancel.EditorSessionId, cancel.PlatformId, cancellationToken); return new { };

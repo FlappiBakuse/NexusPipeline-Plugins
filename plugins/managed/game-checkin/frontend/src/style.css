@@ -10,6 +10,9 @@
 .checkin-page > .plugin-body {
   display: block;
 }
+.checkin-empty {
+  background: var(--content-card);
+}
 .checkin-heading {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;

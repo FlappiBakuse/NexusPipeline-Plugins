@@ -37,12 +37,11 @@ function selection(
   return control;
 }
 
-export function taskFields(
+export function taskBasicFields(
   panel: Panel,
   parent: HTMLElement,
-  state: CheckInState,
   draft: TaskDraft,
-  credentials: CredentialFields
+  enabledChanged: () => void
 ): void {
   const main = document.createElement('div');
   main.className = 'checkin-main-fields';
@@ -71,33 +70,48 @@ export function taskFields(
   label(panel, main, '备注').append(note);
   setting(panel, main, '启用此任务', '停用后不会按计划自动签到。', draft.enabled, (value) => {
     draft.enabled = value;
+    enabledChanged();
   });
-  const group = document.createElement('details');
-  group.className = 'checkin-game-section';
-  group.dataset.surface = 'collapsible';
-  group.open = true;
-  const summary = document.createElement('summary'),
+}
+
+export function gameSettingsEntry(panel: Panel, parent: HTMLElement) {
+  const entry = document.createElement('button'),
     heading = document.createElement('strong'),
     description = document.createElement('small');
+  entry.type = 'button';
+  entry.className = 'checkin-game-entry';
+  heading.id = 'checkin-games-label-' + createIdentity();
+  description.id = 'checkin-games-description-' + createIdentity();
+  entry.setAttribute('aria-labelledby', heading.id);
+  entry.setAttribute('aria-describedby', description.id);
   bindLocale(panel.t, panel.signal, heading, 'textContent', () => {
     heading.textContent = panel.t('游戏自动签到');
   });
   bindLocale(panel.t, panel.signal, description, 'textContent', () => {
-    description.textContent = panel.t('按需配置各平台的游戏和凭据，本任务触发时将对所选游戏执行签到。');
+    description.textContent = panel.t('按平台配置签到游戏、凭据与通知。');
   });
   const copy = document.createElement('span'),
     icon = document.createElement('nexus-icon') as UiElement<'nexus-icon'>;
-  icon.name = 'chevronDown';
+  icon.name = 'chevronRight';
+  icon.setAttribute('aria-hidden', 'true');
   copy.append(heading, description);
-  summary.append(copy, icon);
-  group.append(summary);
-  const body = document.createElement('div');
-  body.className = 'checkin-game-body';
-  group.append(body);
-  parent.append(group);
+  entry.append(copy, icon);
+  parent.append(entry);
+  return entry;
+}
+
+export function taskGameFields(
+  panel: Panel,
+  body: HTMLElement,
+  state: CheckInState,
+  draft: TaskDraft,
+  credentials: CredentialFields,
+  gamesChanged: () => void
+) {
   const games = document.createElement('div');
   games.className = 'checkin-game-grid';
   body.append(games);
+  let firstGame: HTMLElement | undefined;
   for (const platform of state.platforms) {
     const control = selection(
       panel,
@@ -108,8 +122,10 @@ export function taskFields(
       (values) => {
         if (values.length) draft.games[platform.id] = values;
         else delete draft.games[platform.id];
+        gamesChanged();
       }
     );
+    if (platform.games.length) firstGame ??= control;
     fieldHelp(panel, control, '本任务触发时，仅对所选平台游戏执行签到。');
   }
   for (const platform of state.platforms) credentials.mount(body, platform);
@@ -148,10 +164,10 @@ export function taskFields(
       draft.notification.notificationTaskIds = values;
     }
   );
-  schedules(panel, parent, state, draft);
+  return firstGame;
 }
 
-function schedules(panel: Panel, parent: HTMLElement, state: CheckInState, draft: TaskDraft): void {
+export function taskSchedules(panel: Panel, parent: HTMLElement, state: CheckInState, draft: TaskDraft): void {
   const section = document.createElement('div');
   section.className = 'checkin-schedules';
   const heading = document.createElement('h3');

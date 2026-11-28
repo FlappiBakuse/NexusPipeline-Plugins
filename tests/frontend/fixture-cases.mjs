@@ -177,7 +177,7 @@ export async function runAdditionalCases({ page, test, reportRoot }) {
     if (!result.cacheVisible || result.created) throw new Error(`Cache/late cover mismatch: ${JSON.stringify(result)}`);
   });
 
-  await test('checkin reorder run delete and editor lease', async () => {
+  await test('checkin reorder run delete and editor cleanup', async () => {
     await page.evaluate(async () => {
       const task = id => ({ id, name: id, remark: '', enabled: true, games: {}, schedules: [],
         notification: { enabled: false, notificationTaskIds: [] }, isRunning: false,
@@ -185,11 +185,6 @@ export async function runAdditionalCases({ page, test, reportRoot }) {
       let state = { revision: 1, timeZoneId: 'Asia/Shanghai', tasks: [task('First'), task('Second')],
         platforms: [], notificationTasks: [] };
       window.checkinOperations = [];
-      window.originalInterval = window.setInterval;
-      window.setInterval = (callback, delay, ...args) => {
-        if (delay === 60_000) window.triggerLease = callback;
-        return window.originalInterval(callback, delay, ...args);
-      };
       const update = () => ({ ...state, revision: ++state.revision });
       await window.testMount('game-checkin', {
         readState: async () => state,
@@ -198,9 +193,8 @@ export async function runAdditionalCases({ page, test, reportRoot }) {
         runTask: async id => { window.checkinOperations.push(['run', id]); return update(); },
         deleteTask: async id => { window.checkinOperations.push(['delete', id]);
           state = { ...update(), tasks: state.tasks.filter(item => item.id !== id) }; return state; },
-        openEditor: async () => ({ editorSessionId: 'lease', fields: {} }),
-        readEditor: async () => ({ editorSessionId: 'lease', fields: {} }),
-        leaseEditor: async id => { window.checkinOperations.push(['lease', id]); },
+        openEditor: async () => ({ editorSessionId: 'editor', fields: {} }),
+        readEditor: async () => ({ editorSessionId: 'editor', fields: {} }),
         closeEditor: async id => { window.checkinOperations.push(['close', id]); },
         saveTask: async () => state, revealCredential: async () => ({ value: '', remainingSeconds: 1 }),
         confirmReveal: async () => {}, beginBrowserLogin: async () => ({ candidateId: '' }),
@@ -211,18 +205,15 @@ export async function runAdditionalCases({ page, test, reportRoot }) {
     });
     await page.getByText('First', { exact: false }).first().waitFor();
     await page.locator('nexus-sortable-list nexus-drag-handle').last().press('ArrowUp');
-    await page.getByText('立即签到').first().click();
-    await page.getByText('删除签到').first().click();
+    await page.getByRole('button', { name: '立即签到', exact: true }).first().click();
+    await page.getByRole('button', { name: '删除签到', exact: true }).first().click();
     await confirm(page);
     await page.getByText('添加签到任务').click();
     await page.locator('.checkin-editor').waitFor();
-    await page.evaluate(() => {
-      window.setInterval = window.originalInterval;
-      window.triggerLease();
-    });
-    await page.locator('.checkin-editor').getByText('取消').click();
+    await page.locator('.checkin-editor').getByRole('button', { name: '取消', exact: true }).click();
+    await page.waitForFunction(() => window.checkinOperations.some(([operation]) => operation === 'close'));
     const operations = await page.evaluate(() => window.checkinOperations);
-    if (!['reorder', 'run', 'delete', 'lease', 'close'].every(name => operations.some(item => item[0] === name)))
+    if (!['reorder', 'run', 'delete', 'close'].every(name => operations.some(item => item[0] === name)))
       throw new Error(`Missing checkin operation: ${JSON.stringify(operations)}`);
   });
 
@@ -300,7 +291,7 @@ export async function runAdditionalCases({ page, test, reportRoot }) {
       await window.testMount('game-checkin', { readState: async () => { window.checkinReads++; return state; },
         openEditor: async () => ({ editorSessionId: 'draft', fields: {} }),
         readEditor: async () => ({ editorSessionId: 'draft', fields: {} }),
-        leaseEditor: async () => {}, closeEditor: async () => {},
+        closeEditor: async () => {},
         saveTask: async (_operationId, draft) => { if (++window.checkinSaves === 1) throw Error('fixture conflict');
           state = { ...state, revision: 2, tasks: [{ ...draft, id: 'saved', isRunning: false }] }; return state; },
         deleteTask: async () => state, reorderTasks: async () => state, runTask: async () => state,

@@ -24,12 +24,15 @@ for (const input of receipt.sdkSourceRecords)
 for (const artifact of receipt.artifacts.filter(item => item.path.startsWith('game-checkin/')))
   if (sha(fs.readFileSync(path.join(args.get('--bundles'), artifact.path))) !== artifact.sha256) throw Error('CheckIn bundle identity differs');
 const { build } = await import(pathToFileURL(path.join(args.get('--work-root'), 'node_modules/esbuild/lib/main.js')).href);
-for (const [source, target] of [['apps/web/src/ui/register-elements.ts', 'ui.js'], ['sdk/frontend/src/index.ts', 'sdk.js']])
+const draftSource = 'apps/web/src/app/editor-drafts.ts';
+for (const [source, target] of [['apps/web/src/ui/register-elements.ts', 'ui.js'], ['sdk/frontend/src/index.ts', 'sdk.js'],
+  [draftSource, 'drafts.js']])
   await build({ entryPoints: [path.join(args.get('--host-root'), source)], outfile: path.join(output, target), bundle: true,
     format: 'esm', platform: 'browser', target: 'es2022', plugins: [{ name: 'sdk', setup(plugin) {
       plugin.onResolve({ filter: /^@nexuspipeline\/extension-sdk$/ }, () => ({ path: path.join(args.get('--host-root'), 'sdk/frontend/src/index.ts') }));
     } }] });
 const routes = new Map([['/ui.js', path.join(output, 'ui.js')], ['/sdk.js', path.join(output, 'sdk.js')],
+  ['/drafts.js', path.join(output, 'drafts.js')],
   ['/plugin.js', path.join(args.get('--bundles'), 'game-checkin/main.js')], ['/plugin.css', path.join(args.get('--bundles'), 'game-checkin/main.css')],
   ['/fixture.js', path.join(root, 'tests/game-checkin/browser-fixture.mjs')], ['/model.json', args.get('--view-model')]]);
 const server = http.createServer((request, response) => {
@@ -64,6 +67,8 @@ const result = { status, scope: 'Production createFrontend + real SDK ExtensionS
   viewModelSha256: sha(fs.readFileSync(args.get('--view-model'))), caseLimit: limit ?? null, milliseconds: Date.now() - started, checks, errors };
 result.compiledUiSha256 = sha(fs.readFileSync(path.join(output, 'ui.js')));
 result.compiledSdkSha256 = sha(fs.readFileSync(path.join(output, 'sdk.js')));
+result.compiledDraftsSha256 = sha(fs.readFileSync(path.join(output, 'drafts.js')));
+result.draftSource = { path: draftSource, sha256: sha(fs.readFileSync(path.join(args.get('--host-root'), draftSource))) };
 result.sdkSourceRecords = receipt.sdkSourceRecords;
 fs.writeFileSync(path.join(output, 'receipt.json'), JSON.stringify(result, null, 2) + '\n'); console.log(JSON.stringify(result));
 process.exitCode = status === 'PASS' ? 0 : 1;

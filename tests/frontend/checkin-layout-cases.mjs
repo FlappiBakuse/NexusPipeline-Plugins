@@ -1,31 +1,104 @@
-export async function checkinLayoutCases({ page, test }) {
-  await test('checkin empty card shares Host dimensions and typography', async () => {
+import path from 'node:path';
+import { leaveCheckinSettings } from './checkin-editor-cases.mjs';
+
+export async function checkinLayoutCases({ page, test, hostRoot, reportRoot }) {
+  await test('checkin edit breadcrumb fits at narrow and wide modal sizes', async () => {
+    const viewport = page.viewportSize();
+    const styles = [];
+    try {
+      for (const file of ['styles/theme.css', 'ui/theme.css', 'styles/workspace.css'])
+        styles.push(await page.addStyleTag({ path: path.join(hostRoot, 'apps/web/src', file) }));
+      await page.evaluate(async () => {
+        const task = { id: 'fixture', name: 'Fixture', remark: '', enabled: true, games: { cn: ['game'] },
+          schedules: [{ id: 'fixture-time', time: '09:00', days: [1], enabled: true }],
+          notification: { enabled: false, notificationTaskIds: [] }, isRunning: false };
+        const platforms = [{ id: 'cn', name: '米游社', games: [{ id: 'game', name: '原神' }] }];
+        const state = { revision: 1, timeZoneId: 'UTC', platforms, notificationTasks: [], tasks: [task] };
+        await window.testMount('game-checkin', { readState: async () => state,
+          openEditor: async () => ({ editorSessionId: 'existing-task', fields: {}, task }), closeEditor: async () => {} },
+        'route', 'en-US');
+      });
+      await page.setViewportSize({ width: 360, height: 460 });
+      await page.getByRole('button', { name: 'Edit check-in', exact: true }).click();
+      const editor = page.locator('.checkin-editor');
+      const entry = editor.getByRole('button', { name: 'Automatic game check-in', exact: true });
+      await entry.focus();
+      const parentScroll = await editor.evaluate(element => {
+        element.scrollTop = 48;
+        return element.scrollTop;
+      });
+      if (parentScroll !== 48) throw Error('The test viewport did not produce a scrollable parent editor');
+      await page.keyboard.press('Enter');
+      const dialog = page.getByRole('dialog', { name: 'Automatic game check-in', exact: true });
+      await dialog.waitFor();
+      const ancestor = editor.getByRole('link', { name: 'Edit check-in task', exact: true });
+      const current = editor.getByRole('heading', { name: 'Automatic game check-in', exact: true });
+      if (!await current.evaluate(element => document.activeElement === element)) throw Error('The current page title did not receive keyboard focus');
+      await page.keyboard.press('Tab');
+      if (!await ancestor.evaluate(element => document.activeElement === element)) throw Error('The ancestor link was skipped in keyboard navigation');
+      await page.emulateMedia({ forcedColors: 'active' });
+      const ring = await ancestor.evaluate(element => getComputedStyle(element).outlineWidth);
+      if (ring !== '2px') throw Error('Forced colors hid the ancestor focus ring');
+      await page.emulateMedia({ forcedColors: 'none' });
+      for (const width of [360, 768, 1280]) {
+        await page.setViewportSize({ width, height: 460 });
+        const [title, close, modal] = await Promise.all([current.boundingBox(),
+          dialog.getByRole('button', { name: 'Close', exact: true }).boundingBox(), dialog.boundingBox()]);
+        if (!title || !close || !modal || title.x < modal.x - 1 || title.x + title.width > close.x + 1
+          || modal.x + modal.width > width + 1) throw Error(`The edit breadcrumb overflows at ${width}px`);
+        await page.screenshot({ path: path.join(reportRoot, `checkin-details-${width}.png`), fullPage: true, animations: 'disabled' });
+      }
+      await page.setViewportSize({ width: 360, height: 460 });
+      await page.evaluate(() => window.fixture.setLocale('zh-CN'));
+      await leaveCheckinSettings(page);
+      const restoredEntry = editor.getByRole('button', { name: '游戏自动签到', exact: true });
+      await restoredEntry.waitFor();
+      if (!await restoredEntry.evaluate(element => document.activeElement === element)
+        || await editor.evaluate(element => element.scrollTop) !== parentScroll) throw Error('Return did not restore the parent entry and scroll position');
+    } finally {
+      await Promise.all(styles.map(style => style.evaluate(element => element.remove())));
+      await page.emulateMedia({ forcedColors: 'none' });
+      await page.setViewportSize(viewport);
+    }
+  });
+
+  await test('checkin empty card shares Host background, dimensions and typography', async () => {
     await page.evaluate(async () => {
       const state = { revision: 1, timeZoneId: 'UTC', platforms: [], notificationTasks: [], tasks: [] };
       await window.testMount('game-checkin', { readState: async () => state }, 'route');
     });
     await page.getByText('还没有签到任务', { exact: true }).waitFor();
-    for (const width of [360, 768, 1280]) {
-      await page.setViewportSize({ width, height: 900 });
-      const dimensions = await page.locator('.checkin-empty').evaluate(empty => {
-        const reference = document.createElement('nexus-empty-state');
-        reference.title = empty.title; reference.description = empty.description;
-        reference.style.width = empty.getBoundingClientRect().width + 'px';
-        document.body.append(reference);
-        const measure = element => {
-          const title = getComputedStyle(element.shadowRoot.querySelector('h3'));
-          const description = getComputedStyle(element.shadowRoot.querySelector('p'));
-          return { height: element.getBoundingClientRect().height, titleSize: title.fontSize, titleWeight: title.fontWeight,
-            descriptionSize: description.fontSize, descriptionWeight: description.fontWeight };
-        };
-        const result = { actual: measure(empty), reference: measure(reference) };
-        reference.remove();
-        return result;
-      });
-      if (JSON.stringify(dimensions.actual) !== JSON.stringify(dimensions.reference) || dimensions.actual.height !== 147 ||
-        dimensions.actual.titleSize !== '15px' || dimensions.actual.titleWeight !== '700' ||
-        dimensions.actual.descriptionSize !== '13px' || dimensions.actual.descriptionWeight !== '400')
-        throw Error('Check-in empty card differs from Host empty states: ' + JSON.stringify({ width, ...dimensions }));
+    // The console treats controls inside the plugin panel as embedded surfaces.
+    const style = await page.addStyleTag({ content: 'nexus-card > .plugin-body { --content-embedded-fill: transparent; }' });
+    try {
+      for (const [width, fill] of [[360, 'rgb(251, 252, 254)'], [768, 'rgb(25, 34, 51)'], [1280, 'rgba(25, 34, 51, 0.8)']]) {
+        await page.setViewportSize({ width, height: 900 });
+        const dimensions = await page.locator('.checkin-empty').evaluate((empty, fill) => {
+          document.body.style.setProperty('--content-card', fill);
+          const reference = document.createElement('nexus-empty-state');
+          reference.title = empty.title; reference.description = empty.description;
+          reference.style.width = empty.getBoundingClientRect().width + 'px';
+          document.body.append(reference);
+          const measure = element => {
+            const title = getComputedStyle(element.shadowRoot.querySelector('h3'));
+            const description = getComputedStyle(element.shadowRoot.querySelector('p'));
+            return { background: getComputedStyle(element).backgroundColor,
+              height: element.getBoundingClientRect().height, titleSize: title.fontSize, titleWeight: title.fontWeight,
+              descriptionSize: description.fontSize, descriptionWeight: description.fontWeight };
+          };
+          const result = { actual: measure(empty), reference: measure(reference) };
+          reference.remove();
+          return result;
+        }, fill);
+        if (JSON.stringify(dimensions.actual) !== JSON.stringify(dimensions.reference) || dimensions.actual.background !== fill ||
+          dimensions.actual.height !== 147 ||
+          dimensions.actual.titleSize !== '15px' || dimensions.actual.titleWeight !== '700' ||
+          dimensions.actual.descriptionSize !== '13px' || dimensions.actual.descriptionWeight !== '400')
+          throw Error('Check-in empty card differs from Host empty states: ' + JSON.stringify({ width, ...dimensions }));
+      }
+    } finally {
+      await style.evaluate(element => element.remove());
+      await page.evaluate(() => document.body.style.removeProperty('--content-card'));
     }
   });
   await test('checkin unchanged page waits for events and resumes current state after hiding', async () => {

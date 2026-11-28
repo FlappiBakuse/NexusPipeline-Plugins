@@ -17,8 +17,9 @@ export const english: Readonly<Record<string, string>> = {
   启用此任务: 'Enable this task',
   '停用后不会按计划自动签到。': 'Disabled tasks will not check in automatically on schedule.',
   游戏自动签到: 'Automatic game check-in',
-  '按需配置各平台的游戏和凭据，本任务触发时将对所选游戏执行签到。':
-    'Configure games and credentials for each platform. This task checks in to the selected games when triggered.',
+  '按平台配置签到游戏、凭据与通知。': 'Configure check-in games, credentials, and notifications by platform.',
+  任务编辑路径: 'Task editor breadcrumb',
+  返回上级: 'Back to task',
   签到游戏: 'Check-in games',
   启用通知: 'Enable notifications',
   '选择通知任务；不选则不发送。': 'Choose notification tasks; leave empty to send none.',

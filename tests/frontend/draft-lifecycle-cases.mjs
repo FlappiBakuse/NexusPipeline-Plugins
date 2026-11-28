@@ -1,4 +1,4 @@
-import { mountEditor as mountCheckin } from './checkin-editor-cases.mjs';
+import { mountEditor as mountCheckin, enterCheckinSettings, leaveCheckinSettings } from './checkin-editor-cases.mjs';
 import { mountEditor as mountMaa } from './maa-editor-cases.mjs';
 import { choose, confirm } from './controls.mjs';
 
@@ -54,24 +54,32 @@ export async function draftLifecycleCases({ page, test }) {
     const secret = await page.evaluate(() => crypto.randomUUID());
     const input = () => page.locator('nexus-text-input[aria-label="cn 凭据"]').locator('input');
     await page.getByRole('textbox', { name: '任务名称', exact: true }).fill('Retained task');
+    await enterCheckinSettings(page);
     await input().fill(secret);
     await page.locator('.checkin-editor').getByRole('button', { name: '关闭', exact: true }).click();
     await page.locator('.checkin-editor').waitFor({ state: 'detached' });
     await page.getByRole('button', { name: '添加签到任务', exact: true }).click();
-    if (await input().inputValue() !== secret || await input().getAttribute('type') !== 'password'
-      || await page.getByRole('textbox', { name: '任务名称', exact: true }).inputValue() !== 'Retained task')
+    if (await page.getByRole('textbox', { name: '任务名称', exact: true }).inputValue() !== 'Retained task')
+      throw Error('Closed checkin editor lost its ordinary draft');
+    await enterCheckinSettings(page);
+    if (await input().inputValue() !== secret || await input().getAttribute('type') !== 'password')
       throw Error('Closed checkin editor lost ordinary or protected input');
     await page.evaluate(() => window.fixture.remount());
     await page.getByRole('button', { name: '添加签到任务', exact: true }).click();
+    await enterCheckinSettings(page);
     if (await input().inputValue() !== secret) throw Error('Checkin page remount lost the protected draft');
+    await leaveCheckinSettings(page);
     await page.locator('.checkin-editor').getByRole('button', { name: '取消', exact: true }).click();
     await page.locator('.checkin-editor').waitFor({ state: 'detached' });
     await page.getByRole('button', { name: '添加签到任务', exact: true }).click();
-    if (await input().inputValue() || await page.getByRole('textbox', { name: '任务名称', exact: true }).inputValue())
+    if (await page.getByRole('textbox', { name: '任务名称', exact: true }).inputValue())
       throw Error('Checkin cancellation did not start a fresh draft');
     await page.getByRole('textbox', { name: '任务名称', exact: true }).fill('Unknown operation');
+    await enterCheckinSettings(page);
+    if (await input().inputValue()) throw Error('Checkin cancellation retained the protected draft');
     await input().fill(secret);
     await choose(page.locator('nexus-select[aria-label="cn 签到游戏"]'), 'game'); await page.keyboard.press('Escape');
+    await leaveCheckinSettings(page);
     await page.evaluate(() => {
       const save = window.fixture.ports.saveTask;
       window.fixture.ports.saveTask = async (...args) => { await save(...args); throw Object.assign(Error('lost reply'), { uncertain: true }); };
@@ -80,13 +88,14 @@ export async function draftLifecycleCases({ page, test }) {
     await page.getByRole('button', { name: '检查保存结果', exact: true }).waitFor();
     await page.evaluate(() => window.fixture.remount());
     await page.getByRole('button', { name: '添加签到任务', exact: true }).click();
-    if (await input().inputValue() !== secret || !await page.locator('.checkin-editor').getByRole('button', { name: '保存', exact: true }).isDisabled())
-      throw Error('Unknown checkin save lost its secret or write lock');
-    await page.evaluate(() => { window.fixture.ports.readPublication = async () => true; });
+    if (await input().inputValue() || !await page.locator('.checkin-editor').getByRole('button', { name: '保存', exact: true }).isDisabled())
+      throw Error('An unknown checkin save retained plaintext or lost its write lock');
+    await page.evaluate(() => { window.fixture.ports.readPublication = async id => id === window.editorWrites[0].operationId; });
     await page.getByRole('button', { name: '检查保存结果', exact: true }).click();
     await page.locator('.checkin-editor').waitFor({ state: 'detached' });
     if (await page.evaluate(() => window.editorWrites.length) !== 1) throw Error('Checkin result inspection replayed a save');
     await page.getByRole('button', { name: '添加签到任务', exact: true }).click();
+    await enterCheckinSettings(page);
     if (await input().inputValue()) throw Error('Confirmed checkin publication retained the submitted secret');
   });
 
@@ -125,23 +134,52 @@ export async function draftLifecycleCases({ page, test }) {
 
   await test('checkin login draft lifecycle preserves input while closing authentication resources', async () => {
     await page.evaluate(async () => {
-      const metadata = { editorSessionId: 'login-draft', fields: { tajiduo: { configured: false, fieldGeneration: 0 } } };
+      let generation = 0, active;
+      const metadata = () => ({ editorSessionId: 'login-draft', revision: generation,
+        fields: { tajiduo: { configured: false, fieldGeneration: generation } } });
       const state = { revision: 1, configurationRevision: 1, timeZoneId: 'Asia/Tokyo', tasks: [], notificationTasks: [],
         platforms: [{ id: 'tajiduo', name: 'tajiduo', games: [{ id: 'nte', name: 'nte' }], browserLogin: { ready: true, status: 'ready' } }] };
-      window.loginDraftCancels = 0; window.loginDraftSubmits = 0;
+      window.loginDraftCancels = 0; window.loginDraftSubmits = 0; window.loginDraftGenerations = [];
       await window.testMount('game-checkin', { canReveal: true, readState: async () => state, subscribe: () => () => {},
-        openEditor: async () => metadata, readEditor: async () => metadata, closeEditor: async () => {},
-        prepareTajiduo: async () => ({ operationId: crypto.randomUUID() }),
-        cancelTajiduo: async () => { window.loginDraftCancels++; },
+        openEditor: async () => metadata(), readEditor: async () => metadata(), closeEditor: async () => {},
+        prepareTajiduo: async (_session, expected) => {
+          window.loginDraftGenerations.push(expected);
+          if (expected !== generation || active) throw Error('credential_field_stale');
+          generation++;
+          active = crypto.randomUUID();
+          return { operationId: active };
+        },
+        cancelTajiduo: async operationId => {
+          if (operationId !== active) return;
+          window.loginDraftCancels++;
+          if (window.loginDraftCancels === 1)
+            await new Promise(resolve => { window.releaseLoginDraftCancel = resolve; });
+          active = undefined;
+          generation++;
+        },
         loginTajiduo: async () => { window.loginDraftSubmits++; throw Error('unexpected login'); } }, 'route');
     });
     await page.getByRole('button', { name: '添加签到任务', exact: true }).click();
+    await enterCheckinSettings(page);
     const open = () => page.getByRole('button', { name: '塔吉多登录', exact: true }).click();
     const modal = () => page.locator('.checkin-login-modal');
     const secret = await page.evaluate(() => crypto.randomUUID());
     await open();
     await modal().getByRole('textbox', { name: '手机号', exact: true }).fill('12345678901');
     await modal().getByRole('textbox', { name: '短信验证码', exact: true }).fill(secret);
+    await page.goBack();
+    await modal().waitFor({ state: 'detached' });
+    const settings = page.getByRole('button', { name: '游戏自动签到', exact: true });
+    if (!await settings.evaluate(button => document.activeElement === button)) throw Error('Back from the authentication form lost the parent entry focus');
+    await enterCheckinSettings(page); await open();
+    const attemptedEarly = await page.evaluate(() => {
+      const attempted = window.loginDraftGenerations.length !== 1;
+      window.releaseLoginDraftCancel();
+      return attempted;
+    });
+    if (attemptedEarly) throw Error('Authentication reopened before releasing the old operation');
+    if (await modal().getByRole('textbox', { name: '短信验证码', exact: true }).inputValue() !== secret)
+      throw Error('Back from the authentication form discarded its protected draft');
     await modal().getByRole('button', { name: '关闭', exact: true }).click();
     await modal().waitFor({ state: 'detached' }); await open();
     if (await modal().getByRole('textbox', { name: '手机号', exact: true }).inputValue() !== '12345678901'
@@ -151,7 +189,8 @@ export async function draftLifecycleCases({ page, test }) {
     await modal().waitFor({ state: 'detached' }); await open();
     if (await modal().getByRole('textbox', { name: '手机号', exact: true }).inputValue()
       || await modal().getByRole('textbox', { name: '短信验证码', exact: true }).inputValue()
-      || !await page.evaluate(() => window.loginDraftCancels >= 2 && window.loginDraftSubmits === 0))
+      || !await page.evaluate(() => window.loginDraftCancels === 3 && window.loginDraftSubmits === 0
+        && JSON.stringify(window.loginDraftGenerations) === '[0,2,4,6]'))
       throw Error('Authentication cancel did not clear drafts or closing retained an active authentication operation');
   });
 

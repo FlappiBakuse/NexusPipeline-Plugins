@@ -94,7 +94,6 @@ export interface CheckInPorts {
   openEditor(taskId: string | undefined, signal: AbortSignal, expectedConfigurationRevision?: number): Promise<CredentialEditor>;
   readEditor(editorSessionId: string, signal: AbortSignal): Promise<CredentialEditor>;
   prepareSave?(editorSessionId: string, signal: AbortSignal): Promise<CredentialEditor>;
-  leaseEditor(editorSessionId: string, signal: AbortSignal): Promise<void>;
   closeEditor(editorSessionId: string): Promise<void>;
   confirmReveal(editorSessionId: string, signal: AbortSignal): Promise<void>;
   revealCredential(
@@ -107,7 +106,7 @@ export interface CheckInPorts {
     editorSessionId: string,
     fieldGeneration: number,
     signal: AbortSignal
-  ): Promise<{ candidateId: string; fieldGeneration?: number }>;
+  ): Promise<{ candidateId: string; fieldGeneration?: number } | { canceled: true; editor: CredentialEditor }>;
   cancelBrowserLogin(platformId: string, editorSessionId: string): Promise<void>;
   prepareTajiduo(
     editorSessionId: string,

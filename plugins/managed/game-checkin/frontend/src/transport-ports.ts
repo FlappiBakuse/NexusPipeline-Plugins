@@ -83,7 +83,6 @@ export function transportPorts(transport: FrontendTransport): CheckInPorts {
     openEditor: (taskId, signal, expected) => editor('open-editor', { taskId: taskId ?? null, expectedRevision: revision(expected) }, signal, true),
     readEditor: currentEditor,
     prepareSave: currentEditor,
-    async leaseEditor(editorSessionId, signal) { await call('lease-editor', { editorSessionId }, signal, true); },
     async closeEditor(editorSessionId) { await call('close-editor', { editorSessionId }, AbortSignal.timeout(5000), true); },
     async confirmReveal(editorSessionId, signal) { await call('confirm-reveal', { editorSessionId }, signal, true); },
     revealCredential: (platformId, editorSessionId, signal) => call('reveal-credential', { platformId, editorSessionId }, signal, true),

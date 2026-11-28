@@ -1,10 +1,10 @@
 import type { ExtensionSurface, UiElement } from '@nexuspipeline/extension-sdk';
-import { button, createPanel } from '../../../frontend-ui/src/elements.js';
+import { button, createPanel, type Panel } from '../../../frontend-ui/src/elements.js';
 import { createModal, type PluginModal } from '../../../frontend-ui/src/modal.js';
-import type { Translate } from '../../../frontend-ui/src/localize.js';
+import { bindLocale, type Translate } from '../../../frontend-ui/src/localize.js';
 import type { CheckInPorts, CheckInState, CheckInTask, TaskDraft, SecretAction } from './ports.js';
 import { CredentialFields } from './credential-fields.js';
-import { taskFields } from './task-fields.js';
+import { gameSettingsEntry, taskBasicFields, taskGameFields, taskSchedules } from './task-fields.js';
 import { createIdentity } from '../../../frontend-ui/src/identity.js';
 import { draftPresentation } from '../../../frontend-ui/src/draft-presentation.js';
 import { credentialDraft, editorDraft, openDraft } from './editor-draft.js';
@@ -21,11 +21,13 @@ export async function openTaskEditor(
   const presentation = draftPresentation(scope, !!task, t);
   let visible = surface.visible,
     modal: PluginModal | undefined,
-    credentials: CredentialFields | undefined;
+    credentials: CredentialFields | undefined,
+    showPage: ((visible: boolean) => void) | undefined;
   const visibility = surface.onVisibilityChanged((value) => {
     visible = value;
-    credentials?.visibility(value);
+    if (!value) showPage?.(false);
     modal?.setVisible(value);
+    if (value) showPage?.(true);
     if (!value) presentation.detach(); else if (modal) presentation.attach(modal.body);
   });
   let editor;
@@ -107,14 +109,18 @@ export async function openTaskEditor(
       [...values.inputs.values()].some(value => !!value) ||
       [...values.actions.values()].some(action => action.action !== 'keep') || !!retained.pending;
   };
-  credentials = new CredentialFields(panel, ports, editor, visible, next => { retained.editor = next; });
-  taskFields(panel, dialog.body, state, draft, credentials);
-  if (!visible) credentials.visibility(false);
+  credentials = new CredentialFields(panel, ports, editor, false, next => { retained.editor = next; });
+  const pages = taskEditorPages(panel, dialog, title, state, draft, credentials, () => visible,
+    () => !retained.busy && !retained.pending, () => update());
+  showPage = pages.visibility;
   presentation.attach(dialog.body, visible);
   dialog.signal.addEventListener('abort', () => presentation.detach(), { once: true });
   const save = button(panel, dialog.footer, '保存', async () => {
     if (retained.busy || retained.pending) return;
-    validate(draft, state);
+    if (!validate(draft, state)) {
+      pages.showMissingGames();
+      return;
+    }
     const command = structuredClone(draft);
     let secrets: Record<string, SecretAction> = {};
     retained.busy = true;
@@ -190,12 +196,17 @@ export async function openTaskEditor(
   const cancel = button(panel, dialog.footer, '取消', () => {
     if (scope.canCancel()) { scope.settle('cancel'); dialog.close('cancel'); }
   }) as UiElement<'nexus-button'>;
-  save.style.minWidth = cancel.style.minWidth = '80px';
+  const back = button(panel, dialog.footer, '返回上级', pages.back);
+  cancel.classList.add('checkin-secondary-action');
+  back.classList.add('checkin-secondary-action');
   dialog.element.append(dialog.footer);
   const update = () => {
+    const settings = pages.showingGames();
+    save.hidden = cancel.hidden = settings;
+    back.hidden = !settings;
     save.disabled = retained.busy || !!retained.pending;
     cancel.disabled = !scope.canCancel();
-    check.hidden = !retained.pending;
+    check.hidden = settings || !retained.pending;
     dialog.element.locked = retained.busy;
     dialog.body.inert = retained.busy || !!retained.pending;
   };
@@ -205,7 +216,123 @@ export async function openTaskEditor(
   return dialog.close;
 }
 
-function validate(draft: TaskDraft, state: CheckInState): void {
+function taskEditorPages(panel: Panel, dialog: PluginModal, title: string, state: CheckInState, draft: TaskDraft,
+  credentials: CredentialFields, visible: () => boolean, canEdit: () => boolean, changed: () => void) {
+  const editorId = createIdentity(), url = window.location.href;
+  let inGames = false, returning = false, parentScroll = 0, restoreFocus = false, credentialVisible = false;
+  const main = document.createElement('div'), details = document.createElement('div');
+  main.className = details.className = 'checkin-editor-page';
+  details.hidden = true;
+  const missing = document.createElement('p');
+  missing.id = 'checkin-games-error-' + editorId;
+  missing.className = 'checkin-game-error';
+  missing.hidden = true;
+  missing.setAttribute('role', 'alert');
+  bindLocale(panel.t, panel.signal, missing, 'textContent', () => {
+    missing.textContent = panel.t('请选择至少一个签到游戏');
+  });
+  taskBasicFields(panel, main, draft, () => { if (!draft.enabled) clearError(); });
+  const entry = gameSettingsEntry(panel, main);
+  const description = entry.getAttribute('aria-describedby')!;
+  main.append(missing);
+  taskSchedules(panel, main, state, draft);
+  const firstGame = taskGameFields(panel, details, state, draft, credentials, () => {
+    if (hasGames(draft)) clearError();
+  });
+  dialog.body.append(main, details);
+  const { trail, ancestor, current } = gameSettingsBreadcrumb(panel, title, url);
+
+  function clearError() {
+    missing.hidden = true;
+    entry.setAttribute('aria-describedby', description);
+  }
+
+  const focusPage = () => {
+    dialog.element.scrollTop = inGames ? 0 : parentScroll;
+    (inGames ? (!missing.hidden && firstGame ? firstGame : current) : entry).focus({ preventScroll: true });
+    restoreFocus = false;
+  };
+  const visibility = (value: boolean) => {
+    const next = value && inGames;
+    if (credentialVisible !== next) {
+      credentialVisible = next;
+      credentials.visibility(next);
+    }
+    if (value && restoreFocus) focusPage();
+  };
+  const showGames = (next: boolean) => {
+    if (inGames === next) return;
+    if (next && visible()) parentScroll = dialog.element.scrollTop;
+    inGames = next;
+    restoreFocus = true;
+    details.hidden = !inGames;
+    main.hidden = inGames;
+    if (inGames) dialog.element.append(trail); else trail.remove();
+    dialog.element.title = panel.t(inGames ? '游戏自动签到' : title);
+    changed();
+    visibility(visible());
+  };
+  bindLocale(panel.t, panel.signal, dialog.element, 'title', () => {
+    dialog.element.title = panel.t(inGames ? '游戏自动签到' : title);
+  });
+  const ownsEntry = (state: { checkinEditorView?: string } | null) =>
+    window.location.href === url && state?.checkinEditorView === editorId;
+  const back = () => {
+    if (!inGames || returning || !ownsEntry(history.state)) return;
+    returning = true;
+    history.back();
+  };
+  entry.addEventListener('click', () => {
+    if (!canEdit() || window.location.href !== url) return;
+    if (!ownsEntry(history.state)) history.pushState({ ...history.state, checkinEditorView: editorId }, '');
+    showGames(true);
+  }, { signal: panel.signal });
+  ancestor.addEventListener('click', (event) => { event.preventDefault(); back(); }, { signal: panel.signal });
+  window.addEventListener('popstate', (event) => {
+    returning = false;
+    showGames(ownsEntry(event.state) && canEdit());
+  }, { signal: panel.signal });
+  panel.signal.addEventListener('abort', () => {
+    if (!returning && ownsEntry(history.state)) history.back();
+  }, { once: true });
+  return {
+    back,
+    showingGames: () => inGames,
+    visibility,
+    showMissingGames() {
+      missing.hidden = false;
+      entry.setAttribute('aria-describedby', `${description} ${missing.id}`);
+      entry.focus();
+    }
+  };
+}
+
+function gameSettingsBreadcrumb(panel: Panel, title: string, url: string) {
+  const trail = document.createElement('nav'), list = document.createElement('ol');
+  const parent = document.createElement('li'), child = document.createElement('li');
+  const ancestor = document.createElement('a'), current = document.createElement('h2');
+  trail.slot = 'title';
+  trail.className = 'editor-breadcrumb';
+  ancestor.href = url;
+  current.tabIndex = -1;
+  current.setAttribute('aria-current', 'page');
+  bindLocale(panel.t, panel.signal, trail, 'labels', () => {
+    trail.setAttribute('aria-label', panel.t('任务编辑路径'));
+    ancestor.textContent = panel.t(title);
+    current.textContent = panel.t('游戏自动签到');
+  });
+  parent.append(ancestor);
+  child.append(current);
+  list.append(parent, child);
+  trail.append(list);
+  return { trail, ancestor, current };
+}
+
+function hasGames(draft: TaskDraft): boolean {
+  return Object.values(draft.games).some(games => games.length > 0);
+}
+
+function validate(draft: TaskDraft, state: CheckInState): boolean {
   const name = draft.name.trim();
   if (!name || name.length > 100) throw new Error('请输入不超过 100 个字符的任务名称');
   if (
@@ -215,7 +342,7 @@ function validate(draft: TaskDraft, state: CheckInState): void {
   )
     throw new Error('签到任务名称已存在');
   if (new TextEncoder().encode(draft.remark).length > 512) throw new Error('备注不能超过 512 字节');
-  if (draft.enabled && !Object.values(draft.games).some(games => games.length)) throw new Error('请选择至少一个签到游戏');
+  if (draft.enabled && !hasGames(draft)) return false;
   for (const schedule of draft.schedules) {
     const parts = schedule.time.split(':').map(Number);
     if (
@@ -230,4 +357,5 @@ function validate(draft: TaskDraft, state: CheckInState): void {
   }
   draft.name = name;
   draft.remark = draft.remark.trim();
+  return true;
 }
