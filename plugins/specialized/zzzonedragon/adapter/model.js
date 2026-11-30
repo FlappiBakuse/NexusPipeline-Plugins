@@ -35,16 +35,16 @@ function zzzRead(input) {
   }
   if (!Array.isArray(apps) || apps.length > 256 || new Set(apps.map(item => item?.app_id)).size !== apps.length)
     throw new Error('zzzonedragon_application_identity_ambiguous');
-  const rows = apps.map((saved, index) => {
+  const rows = apps.map(saved => {
     if (!zzzObject(saved) || typeof saved.app_id !== 'string' || !saved.app_id || saved.app_id.length > 64 || saved.enabled !== undefined && typeof saved.enabled !== 'boolean')
       throw new Error('zzzonedragon_application_invalid');
     const definition = ZZZ_APPS.find(item => item.id === saved.app_id), known = !!definition && (modern.length > 0 || definition.default);
     const enabled = saved.enabled ?? false, runtime = known && (definition.default || enabled);
-    return { saved, index, id: saved.app_id, title: known ? definition.name : saved.app_id, known, enabled, runtime,
+    return { saved, id: saved.app_id, title: known ? definition.name : saved.app_id, known, enabled, runtime,
       role: zzzTechnical.includes(saved.app_id) ? 'technical' : 'business', taskId: 'zzzonedragon:' + id + '/' + saved.app_id };
   });
   const transient = modern.length ? defaults.filter(item => !apps.some(saved => saved.app_id === item.id)) : [];
-  const runtime = [...transient.map(item => ({ id: item.id, title: item.name, enabled: false, transient: true })), ...rows.filter(row => row.runtime)];
+  const runtime = [...transient.map(item => ({ id: item.id, title: item.name, enabled: false })), ...rows.filter(row => row.runtime)];
   return { main, id, modern: modern.length > 0, document, documents, rows, runtime };
 }
 

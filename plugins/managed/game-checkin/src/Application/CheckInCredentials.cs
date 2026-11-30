@@ -4,6 +4,8 @@ internal sealed record CheckInRevealed(string Value, double RemainingSeconds)
 { public override string ToString() => "[revealed check-in credential]"; }
 internal sealed class CheckInCredentials(ICheckInPersistence persistence, CheckInEditors editors, CredentialRevealGrants grants)
 {
+    internal bool IsConfirmed(CheckInClient client, string editorId)
+    { _ = editors.Get(client, editorId); return grants.IsConfirmed(client); }
     internal void Confirm(CheckInClient client, string editorId)
     { _ = editors.Get(client, editorId); grants.Confirm(client); }
     internal async ValueTask<CheckInRevealed> RevealAsync(CheckInClient client, string editorId, string platform, CancellationToken cancellationToken)

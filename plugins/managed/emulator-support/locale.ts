@@ -3,7 +3,7 @@ export const locales = {
     "manifest": {
       "displayName": "Emulator Support",
       "gameName": "Android emulators",
-      "summary": "Provides detection, startup, screenshots and shutdown for LDPlayer, Nox and BlueStacks emulators."
+      "summary": "Discovers and controls LDPlayer 14 and attaches to running BlueStacks Desktop 16 instances."
     },
     "tasks": {
     },
@@ -14,7 +14,7 @@ export const locales = {
     "manifest": {
       "displayName": "模拟器支持扩展",
       "gameName": "安卓模拟器",
-      "summary": "提供雷电、夜神和 BlueStacks 模拟器的识别、启动、截图与关闭支持。"
+      "summary": "发现和控制雷电 14，接入已启动的 BlueStacks Desktop 16 实例。"
     },
     "tasks": {
     },

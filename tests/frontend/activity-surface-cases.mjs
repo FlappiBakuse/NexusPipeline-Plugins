@@ -118,6 +118,10 @@ export async function activitySurfaceCases({page,test}) {
     await page.getByRole('button',{name:'查看崩坏：星穹铁道活动详情',exact:true}).click();
     await page.getByRole('heading',{name:'Beta Event',exact:true}).waitFor();
     await page.keyboard.press('Escape');
+    await page.mouse.click(2, 2);
+    const dialog = page.locator('nexus-modal');
+    if (!await dialog.evaluate(element => element.open)) throw Error('Implicit dismissal closed the activity details');
+    await dialog.getByRole('button', { name: '关闭', exact: true }).click();
     const exit=await page.evaluate(()=>{
       const modal=document.querySelector('nexus-modal');
       return {connected:!!modal,open:modal?.open,inert:modal?.inert,content:modal?.textContent.includes('Beta Event')};
@@ -159,6 +163,7 @@ export async function activitySurfaceCases({page,test}) {
     await page.getByRole('button',{name:'活动设置',exact:true}).click();
     if(await select.evaluate(element=>element.value)!=='jp')throw Error('Saved dormant progression did not reopen');
     if(await page.getByRole('switch',{name:'蔚蓝档案',exact:true}).getAttribute('aria-checked')!=='false')throw Error('Game was implicitly enabled');
-    await page.keyboard.press('Escape');await page.locator('nexus-modal').waitFor({state:'detached'});
+    await page.locator('nexus-modal').getByRole('button', { name: '关闭', exact: true }).click();
+    await page.locator('nexus-modal').waitFor({state:'detached'});
   });
 }

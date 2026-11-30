@@ -8,7 +8,7 @@ internal sealed class MaaAgentNative : IDisposable
     private readonly MaaNative framework;
     private nint module, client;
     private readonly DestroyCall destroy;
-    private readonly FlagCall connect, disconnect, connected, alive;
+    private readonly FlagCall connect, disconnect, connected;
     private readonly BindCall bind;
     internal string Identifier { get; }
 
@@ -26,7 +26,8 @@ internal sealed class MaaAgentNative : IDisposable
                 DllImportSearchPath.UseDllDirectoryForDependencies | DllImportSearchPath.System32);
             destroy = Export<DestroyCall>("MaaAgentClientDestroy");
             connect = Export<FlagCall>("MaaAgentClientConnect"); disconnect = Export<FlagCall>("MaaAgentClientDisconnect");
-            connected = Export<FlagCall>("MaaAgentClientConnected"); alive = Export<FlagCall>("MaaAgentClientAlive");
+            connected = Export<FlagCall>("MaaAgentClientConnected");
+            _ = Export<FlagCall>("MaaAgentClientAlive");
             bind = Export<BindCall>("MaaAgentClientBindResource");
             if (identifier.Length == 0) client = Export<CreateTcpCall>("MaaAgentClientCreateTcp")(0);
             else
@@ -70,7 +71,6 @@ internal sealed class MaaAgentNative : IDisposable
     }
     internal bool Connect() { RequireCurrent(); return connect(client) != 0; }
     internal bool Connected { get { RequireCurrent(); return connected(client) != 0; } }
-    internal bool Alive { get { RequireCurrent(); return alive(client) != 0; } }
     internal void BoundStop()
     {
         RequireCurrent();

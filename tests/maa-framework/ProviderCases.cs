@@ -28,7 +28,7 @@ internal static class ProviderCases
             var discovered = compiler.DiscoverAsync(source, Selection(), default).GetAwaiter().GetResult();
             Assert(discovered.GetProperty("SelectedInterface").GetString() == "assets/interface.json" && discovered.GetProperty("Sources").GetArrayLength() == 1);
             source.Reads.Clear(); var result = Compile(source);
-            Assert(source.Reads.SequenceEqual(new[] { "assets/interface.json", "mxu.json" }) &&
+            Assert(source.Reads.SequenceEqual(new[] { "assets/interface.json", "config/mxu.json" }) &&
                 source.Lists.Contains("assets/resource") && source.Lists.Contains("assets/resource/pipeline"));
             Assert(result.RootIndex == "project" && result.ExecutionView.GetProperty("Tasks").GetArrayLength() == 1);
             var facts = Json(result.Assets.Single(asset => asset.Name == "source-observations").Content);
@@ -91,8 +91,12 @@ internal static class ProviderCases
                     source.Add(CompilerFixture.Input("config/configs/one.json", CompilerFixture.Cfa().ToJsonString())); path = "config/configs/one.json";
                 }
                 else { source.Add(CompilerFixture.Input("config/maa_pi_config.json", CompilerFixture.Cli().ToJsonString())); path = "config/maa_pi_config.json"; }
-                if (kind == "mfa") source.Mount("appsettings.json", SourceEntryKind.File, null);
-                if (kind is "mfa" or "cfa") source.Mount("config", SourceEntryKind.Directory, "one");
+                if (kind is "mfa" or "cfa")
+                {
+                    source.Mounts.Clear();
+                    source.Mount("config", SourceEntryKind.Directory, "one");
+                    if (kind == "mfa") source.Mount("appsettings.json", SourceEntryKind.File, null);
+                }
                 else source.Mount(path, SourceEntryKind.File, "cli");
                 var selection = Selection(new("assets/interface.json", kind, "zh_cn", new(kind, path, kind == "maapicli" ? "cli" : "one")));
                 var discovered = new MaaProjectCompiler().DiscoverAsync(source, selection, default).GetAwaiter().GetResult();

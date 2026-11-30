@@ -63,4 +63,4 @@ Maa 使用独立 worker。任务资源、原生回调排空、Agent 进程族、
 
 provider 的 `Layouts` 提供安装发现及枚举声明，`Describe` 提供所选目标的实例目录候选和启动/退出命令。目录候选仅能相对已核验安装根或该实例引用的配置文件；Host 解析物理路径并冻结证据。命令只可使用已绑定控制工具，不授予任意进程权限。配置保存 extension/provider 身份，后续执行继续绑定同一注册。
 
-雷电、夜神、BlueStacks 规则与协议测试由 emulator-support 持有；MuMu 保持宿主现役归属。
+雷电 14 的控制规则和 BlueStacks Desktop 16 的接入规则由 emulator-support 持有。MuMu 由宿主维护。

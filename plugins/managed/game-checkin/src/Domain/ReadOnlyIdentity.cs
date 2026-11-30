@@ -25,10 +25,8 @@ internal static class ReadOnlyIdentity
         {
             if (id.Length > 32 || !id.All(char.IsAsciiDigit)) throw new CheckInFailure("credential_identity_invalid");
             captured.Use(value => {
-                var prefix = platform == "cn" ? "account_id" : "ltuid";
-                var ids = value.ToString().Split(';').Select(item => item.Trim().Split('=', 2))
-                    .Where(parts => parts.Length == 2 && (parts[0] == prefix || parts[0] == prefix + "_v2")).Select(parts => parts[1]).Distinct(StringComparer.Ordinal).ToArray();
-                if (ids.Length != 1 || ids[0] != id) throw new CheckInFailure("credential_capture_ambiguous");
+                var (_, accountRange) = CredentialIdentity.RequireHoyoCookie(platform, value);
+                if (!value[accountRange].SequenceEqual(id)) throw new CheckInFailure("credential_capture_ambiguous");
             });
         }
         else if (platform == "kuro" && !id.All(char.IsAsciiDigit)) throw new CheckInFailure("credential_identity_invalid");

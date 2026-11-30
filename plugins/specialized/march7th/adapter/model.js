@@ -21,8 +21,7 @@ function march7thRead(input) {
     return { ...definition, taskId: 'march7th:' + definition.key, enabled: get(definition.key),
       selected: get(definition.key) && (!definition.parent || get(definition.parent)), known: true };
   });
-  const historical = ['weekly_relic_smart_discard_enable', 'divergent_auto_save_enable', 'fight_reward_enable', 'notify_qmsg_enable'];
-  for (const key of Object.keys(document).filter(key => key.endsWith('_enable') && !march7thOwn(MARCH7TH_DEFAULTS, key) && !historical.includes(key)))
+  for (const key of Object.keys(document).filter(key => key.endsWith('_enable') && !march7thOwn(MARCH7TH_DEFAULTS, key)))
     rows.push({ key, title: key, taskId: 'march7th:' + key, enabled: document[key] === true, selected: false, known: false, role: 'business', parent: null });
   return { main, document, get, rows };
 }

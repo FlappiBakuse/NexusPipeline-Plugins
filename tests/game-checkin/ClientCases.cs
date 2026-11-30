@@ -124,39 +124,38 @@ internal static class ClientCases
     {
         run("tajiduo-production-protocol-fixture/nte", () =>
         {
-            var effects = new TestEffects(); var rotation = new TestRotation();
-            var network = new ClientNetwork(effects, ClientFixtures.Refresh, ClientFixtures.NativeRoles, ClientFixtures.NativeFalse, "{\"code\":0}", ClientFixtures.NativeTrue);
+            var effects = new TestEffects();
+            var network = new ClientNetwork(effects, ClientFixtures.NativeRoles, ClientFixtures.NativeFalse, "{\"code\":0}", ClientFixtures.NativeTrue);
             network.Inspect = request => {
-                if (request.Address.Contains("getGameRoles", StringComparison.Ordinal)) Assert(rotation.Persisted && rotation.Access == "synthetic-new-access");
                 if (new Uri(request.Address).AbsolutePath == "/apihub/awapi/sign") Assert(request.Body.Contains("roleId=789123", StringComparison.Ordinal));
             };
             using var material = ClientFixtures.Material("tajiduo");
-            var result = new TajiduoCheckIn(network, effects, rotation, TimeProvider.System).SignAsync(material, default).GetAwaiter().GetResult();
-            Assert(result.Success && rotation.Persisted && effects.GameConfirmed && network.Posts == 1);
+            var result = new TajiduoCheckIn(network, effects, TimeProvider.System).SignAsync(material, default).GetAwaiter().GetResult();
+            Assert(result.Success && effects.GameConfirmed && network.Posts == 1);
         });
-        run("tajiduo-rotation-rejected-stops-before-role-query", () =>
+        run("tajiduo-rejected-access-token-stops-before-submission", () =>
         {
-            var effects = new TestEffects(); var rotation = new TestRotation { Accept = false }; var network = new ClientNetwork(effects, ClientFixtures.Refresh);
+            var effects = new TestEffects(); var network = new ClientNetwork(effects, "{\"code\":4011}");
             using var material = ClientFixtures.Material("tajiduo");
-            var result = new TajiduoCheckIn(network, effects, rotation, TimeProvider.System).SignAsync(material, default).GetAwaiter().GetResult();
-            Assert(result.Code == "credential_changed" && result.EffectState == "unknown" && network.Requests.All(request => new Uri(request.Address).AbsolutePath == "/usercenter/api/refreshTokenV2") && network.Posts == 0);
+            var result = new TajiduoCheckIn(network, effects, TimeProvider.System).SignAsync(material, default).GetAwaiter().GetResult();
+            Assert(result.Code == "credential_expired" && result.EffectState == "notSubmitted" &&
+                network.Requests.Count == 1 && network.Posts == 0 && effects.Submitted.Count == 0);
         });
         run("tajiduo-multiple-roles-stops-before-today-state-or-submission", () =>
         {
-            var effects = new TestEffects(); var network = new ClientNetwork(effects, ClientFixtures.Refresh,
-                "{\"code\":0,\"data\":{\"roles\":[{\"roleId\":\"123\"},{\"roleId\":\"456\"}]}}");
+            var effects = new TestEffects(); var network = new ClientNetwork(effects, "{\"code\":0,\"data\":{\"roles\":[{\"roleId\":\"123\"},{\"roleId\":\"456\"}]}}");
             using var material = ClientFixtures.Material("tajiduo");
-            var result = new TajiduoCheckIn(network, effects, new TestRotation(), TimeProvider.System).SignAsync(material, default).GetAwaiter().GetResult();
+            var result = new TajiduoCheckIn(network, effects, TimeProvider.System).SignAsync(material, default).GetAwaiter().GetResult();
             Assert(result.Code == "role_selection_required" && network.Posts == 0 &&
-                network.Requests.All(request => new Uri(request.Address).AbsolutePath is "/usercenter/api/refreshTokenV2" or "/usercenter/api/v2/getGameRoles"));
+                network.Requests.All(request => new Uri(request.Address).AbsolutePath == "/usercenter/api/v2/getGameRoles"));
         });
-        run("tajiduo-missing-today-state-blocks-the-sign-request-after-confirmed-rotation", () =>
+        run("tajiduo-missing-today-state-blocks-the-sign-request", () =>
         {
-            var effects = new TestEffects(); var rotation = new TestRotation();
-            var network = new ClientNetwork(effects, ClientFixtures.Refresh, ClientFixtures.NativeRoles, "{\"code\":0,\"data\":{}}");
+            var effects = new TestEffects();
+            var network = new ClientNetwork(effects, ClientFixtures.NativeRoles, "{\"code\":0,\"data\":{}}");
             using var material = ClientFixtures.Material("tajiduo");
-            var result = new TajiduoCheckIn(network, effects, rotation, TimeProvider.System).SignAsync(material, default).GetAwaiter().GetResult();
-            Assert(rotation.Persisted && effects.Submitted.Count == 0 && network.Posts == 0 && network.Requests.Count == 3 &&
+            var result = new TajiduoCheckIn(network, effects, TimeProvider.System).SignAsync(material, default).GetAwaiter().GetResult();
+            Assert(effects.Submitted.Count == 0 && network.Posts == 0 && network.Requests.Count == 2 &&
                 result.Code == "verification_state_unknown" && result.EffectState == "notSubmitted" && !result.Success);
         });
         run("tajiduo-unknown-total-claim-readonly-reconciles-without-repost", () =>
@@ -164,9 +163,8 @@ internal static class ClientCases
             var effects = new TestEffects { GameState = "unknown" }; var network = new ClientNetwork(effects,
                 ClientFixtures.NativeRoles, ClientFixtures.NativeFalse);
             using var material = ClientFixtures.Material("tajiduo");
-            var rotation = new TestRotation { Accept = false };
-            var result = new TajiduoCheckIn(network, effects, rotation, TimeProvider.System).SignAsync(material, default).GetAwaiter().GetResult();
-            Assert(result.EffectState == "unknown" && network.Requests.All(request => request.Method == "GET") && network.Posts == 0 && rotation.Access is null);
+            var result = new TajiduoCheckIn(network, effects, TimeProvider.System).SignAsync(material, default).GetAwaiter().GetResult();
+            Assert(result.EffectState == "unknown" && network.Requests.All(request => request.Method == "GET") && network.Posts == 0);
             foreach (var (path, header) in new[] { ("/usercenter/api/v2/getGameRoles", "AuthorizationV2"), ("/apihub/awapi/signin/state", "Authorization") })
             {
                 var requests = network.Requests.Where(request => new Uri(request.Address).AbsolutePath == path).ToArray();
@@ -176,18 +174,22 @@ internal static class ClientCases
         run("tajiduo-unknown-claim-positive-readonly-status-resolves-without-refresh", () =>
         {
             var effects = new TestEffects { GameState = "unknown", RoleState = "unknown" }; var network = new ClientNetwork(effects, ClientFixtures.NativeRoles, ClientFixtures.NativeTrue);
-            var rotation = new TestRotation { Accept = false }; using var material = ClientFixtures.Material("tajiduo");
-            var result = new TajiduoCheckIn(network, effects, rotation, TimeProvider.System).SignAsync(material, default).GetAwaiter().GetResult();
-            Assert(result.Success && result.Code == "already" && effects.GameConfirmed && network.Requests.All(request => request.Method == "GET") && rotation.Access is null);
-        });
-        run("tajiduo-cancellation-during-refresh-preserves-unknown-external-effect", () =>
-        {
-            using var cancelled = new CancellationTokenSource(); var effects = new TestEffects(); var network = new ClientNetwork(effects);
-            network.Failure = _ => { cancelled.Cancel(); return new OperationCanceledException(cancelled.Token); };
             using var material = ClientFixtures.Material("tajiduo");
-            try { new TajiduoCheckIn(network, effects, new TestRotation(), TimeProvider.System).SignAsync(material, cancelled.Token).GetAwaiter().GetResult(); }
-            catch (CheckInInterrupted error) { Assert(error.Unknown && network.Requests.Count == 1 && effects.Submitted.Count == 0); return; }
-            throw new InvalidOperationException("refresh_cancellation_lost");
+            var result = new TajiduoCheckIn(network, effects, TimeProvider.System).SignAsync(material, default).GetAwaiter().GetResult();
+            Assert(result.Success && result.Code == "already" && effects.GameConfirmed && network.Requests.All(request => request.Method == "GET"));
+        });
+        run("tajiduo-cancellation-during-submission-preserves-unknown-external-effect", () =>
+        {
+            using var cancelled = new CancellationTokenSource(); var effects = new TestEffects();
+            var network = new ClientNetwork(effects, ClientFixtures.NativeRoles, ClientFixtures.NativeFalse);
+            network.Failure = request => {
+                if (new Uri(request.Address).AbsolutePath != "/apihub/awapi/sign") return null;
+                cancelled.Cancel(); return new OperationCanceledException(cancelled.Token);
+            };
+            using var material = ClientFixtures.Material("tajiduo");
+            try { new TajiduoCheckIn(network, effects, TimeProvider.System).SignAsync(material, cancelled.Token).GetAwaiter().GetResult(); }
+            catch (CheckInInterrupted error) { Assert(error.Unknown && network.Posts == 1 && effects.Submitted.Count == 1); return; }
+            throw new InvalidOperationException("submission_cancellation_lost");
         });
     }
 
@@ -197,14 +199,14 @@ internal static class ClientCases
         foreach (var game in platform.Games)
             run("busy-actual-effect-blocks-all-platform-http/" + platform.Id + "/" + game.Code, () =>
             {
-                var effects = new TestEffects { GameState = "busy" }; var network = new ClientNetwork(effects); var rotation = new TestRotation();
+                var effects = new TestEffects { GameState = "busy" }; var network = new ClientNetwork(effects);
                 using var material = ClientFixtures.Material(platform.Id);
                 var result = platform.Id switch {
                     "cn" or "os" => new HoyoCheckIn(network, effects, TimeProvider.System).SignAsync(platform.Id, game.Code, material, Guid.NewGuid().ToString("D"), default).GetAwaiter().GetResult(),
                     "skland" or "skport" => new PassportCheckIn(network, effects, new TestDevice(), TimeProvider.System).SignAsync(platform.Id, game.Code, material, default).GetAwaiter().GetResult(),
                     "kuro" => new KuroCheckIn(network, effects).SignAsync(game.Code, material, Guid.NewGuid().ToString("D"), Guid.NewGuid().ToString("D"), new(2026, 10, 25), default).GetAwaiter().GetResult(),
-                    _ => new TajiduoCheckIn(network, effects, rotation, TimeProvider.System).SignAsync(material, default).GetAwaiter().GetResult() };
-                Assert(result.Code == "effect_busy" && result.EffectState == "unknown" && !result.Success && network.Requests.Count == 0 && !rotation.Persisted);
+                    _ => new TajiduoCheckIn(network, effects, TimeProvider.System).SignAsync(material, default).GetAwaiter().GetResult() };
+                Assert(result.Code == "effect_busy" && result.EffectState == "unknown" && !result.Success && network.Requests.Count == 0);
             });
         foreach (var state in new[] { "confirmed", "busy" })
         foreach (var platform in new[] { "os", "skland", "kuro", "tajiduo" })
@@ -215,7 +217,7 @@ internal static class ClientCases
                     "os" => new HoyoCheckIn(network, effects, TimeProvider.System).SignAsync(platform, "gi", material, "", default).GetAwaiter().GetResult(),
                     "skland" => new PassportCheckIn(network, effects, new TestDevice(), TimeProvider.System).SignAsync(platform, "ak", material, default).GetAwaiter().GetResult(),
                     "kuro" => new KuroCheckIn(network, effects).SignAsync("ww", material, "", "", new(2026, 10, 25), default).GetAwaiter().GetResult(),
-                    _ => new TajiduoCheckIn(network, effects, new TestRotation(), TimeProvider.System).SignAsync(material, default).GetAwaiter().GetResult() };
+                    _ => new TajiduoCheckIn(network, effects, TimeProvider.System).SignAsync(material, default).GetAwaiter().GetResult() };
                 Assert(network.Requests.Count == 0 && effects.Submitted.Count == 0 && result.Success == (state == "confirmed"));
             });
     }

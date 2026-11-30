@@ -76,7 +76,7 @@ export async function runLocaleCases({ page, test, reportRoot }) {
     await page.getByText('Add check-in task').click();
     await page.getByText('Automatic game check-in').waitFor();
     await page.getByText('+ Add schedule').click();
-    if (!await page.locator('.checkin-schedule-card').evaluate(element => element.open)) throw Error('New schedule must start expanded');
+    if (!await page.locator('nexus-schedule-card').evaluate(element => element.expanded)) throw Error('New schedule must start expanded');
     await page.getByText('Run time',{exact:true}).waitFor();
     const name = page.getByRole('textbox', { name: 'Task name', exact: true });
     await name.fill('Locale draft');

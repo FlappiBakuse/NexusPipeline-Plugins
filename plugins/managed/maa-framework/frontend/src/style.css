@@ -23,11 +23,10 @@
   padding: 0 24px 24px;
 }.maa-fields {
   display: grid;
-  gap: 12px;
+  gap: var(--nx-form-group-gap);
   min-width: 0;
 }
 .maa-fields > .plugin-field {
-  gap: 8px;
   font-size: 12px;
   font-weight: 600;
 }
@@ -42,6 +41,18 @@
   --nx-input-font-size: 12px;
   --nx-input-weight: 600;
   --nx-textarea-padding: 12px;
+}
+.maa-runtime-inputs > :not(summary) {
+  margin-block-start: var(--nx-form-group-gap);
+}
+.maa-runtime-program,
+.maa-runtime-directory {
+  display: grid;
+  gap: var(--nx-form-group-gap);
+  min-width: 0;
+}
+.maa-runtime-inputs nexus-button {
+  justify-self: start;
 }
 .maa-actions {
   display: flex;

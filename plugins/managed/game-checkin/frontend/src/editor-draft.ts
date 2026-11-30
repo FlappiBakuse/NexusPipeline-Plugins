@@ -4,6 +4,7 @@ import type { CheckInPorts, CheckInState, CheckInTask, CredentialEditor, SecretA
 interface EditorDraft {
   editor?: CredentialEditor;
   opening?: Promise<CredentialEditor>;
+  discardLogins?: { settled: Promise<void>; pending?: Promise<void> };
   draft?: TaskDraft;
   baseline?: string;
   busy: boolean;
@@ -26,6 +27,7 @@ export function editorDraft(parent: EditorDraftScope, id: string | undefined, po
 
 export async function openDraft(scope: EditorDraftScope, state: EditorDraft, ports: CheckInPorts,
   catalog: CheckInState, task?: CheckInTask): Promise<CredentialEditor> {
+  await discardDraftLogins(state, ports);
   if (!state.editor) {
     state.busy = true;
     state.opening ??= ports.openEditor(task?.id, scope.signal, catalog.configurationRevision).then(editor => {
@@ -35,6 +37,16 @@ export async function openDraft(scope: EditorDraftScope, state: EditorDraft, por
     await state.opening;
   }
   return state.editor!;
+}
+
+export async function discardDraftLogins(state: EditorDraft, ports: CheckInPorts): Promise<void> {
+  const cleanup = state.discardLogins, id = state.editor?.editorSessionId;
+  if (!cleanup || !id) return;
+  cleanup.pending ??= cleanup.settled.then(() => ports.discardEditorLogins(id)).then(editor => {
+    state.editor = editor;
+    state.discardLogins = undefined;
+  }).finally(() => { cleanup.pending = undefined; });
+  await cleanup.pending;
 }
 
 export function credentialDraft(scope: EditorDraftScope) {

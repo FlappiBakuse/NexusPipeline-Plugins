@@ -22,8 +22,7 @@ internal static class MaaProjectDiscovery
             if (!sources.Contains(path)) throw new MaaInputFailure("maa_source_instance_missing");
             candidates.Add(new(MaaImportRules.Identity(kind, path, id), kind, path, id, name));
         }
-        foreach (var file in sources.Paths.Where(path => path.Equals("mxu.json", StringComparison.OrdinalIgnoreCase) ||
-                     path.StartsWith("config/mxu-", StringComparison.OrdinalIgnoreCase) && path.EndsWith(".json", StringComparison.OrdinalIgnoreCase)))
+        foreach (var file in sources.Paths.Where(MaaImportRules.IsMxuConfigurationPath))
         {
             var document = sources.Read(file); if (MaaJson.Required(document, "version") != "1.0") throw new MaaInputFailure("maa_mxu_schema_unsupported");
             foreach (var instance in MaaJson.Objects(document["instances"])) Add("mxu", file, MaaJson.Required(instance, "id"), MaaJson.Text(instance, "name", "MXU"));

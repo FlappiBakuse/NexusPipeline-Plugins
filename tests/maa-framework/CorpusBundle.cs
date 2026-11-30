@@ -21,7 +21,7 @@ internal static class CorpusBundle
             var source = new JsonObject { ["version"] = "1.0", ["instances"] = new JsonArray(new JsonObject {
                 ["id"] = "corpus", ["controllerName"] = controller, ["resourceName"] = resource, ["tasks"] = tasks,
                 ["privateProgress"] = new JsonObject { ["counter"] = 19 } }) };
-            inputs.Add(CompilerFixture.Input("mxu.json", source.ToJsonString())); selection = new("mxu", "mxu.json", "corpus");
+            inputs.Add(CompilerFixture.Input("config/mxu.json", source.ToJsonString())); selection = new("mxu", "config/mxu.json", "corpus");
         }
         else
         {

@@ -41,6 +41,7 @@ function sourceFiles(directory) {
 }
 const hostUiInputs = ['apps/web/src/ui','apps/web/src/extensions','sdk/frontend/src','apps/web/src/app/editor-drafts.ts']
   .flatMap(name => sourceFiles(path.join(hostRoot,name)));
+const hostUiTheme = path.join(hostRoot, 'apps/web/src/ui/theme.css');
 if (extension === 'game-checkin') for (const file of ['theme.css', 'workspace.css'])
   hostUiInputs.push(...sourceFiles(path.join(hostRoot, 'apps/web/src/styles', file)));
 const esbuild = await import(pathToFileURL(path.join(workRoot, 'node_modules/esbuild/lib/main.js')).href);
@@ -66,10 +67,15 @@ const server = http.createServer((request, response) => {
   const target = new URL(request.url ?? '/', 'http://localhost');
   if (target.pathname === '/') {
     response.setHeader('content-type', 'text/html; charset=utf-8');
-    response.end('<!doctype html><html><head><meta charset="utf-8"><style>body{margin:1rem;background:#101722;color:#edf2ff;font:14px system-ui;--nx-color-surface:#202737;--nx-color-surface-secondary:#252e40;--nx-color-border:#414b60;--nx-color-text:#edf2ff;--nx-color-muted:#a9b4ca;--nx-color-danger:#ff8793;--input-bg:#1c2433}a{color:#a7c7ff}</style></head><body><main id="app"></main></body></html>');
+    response.end('<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="/host-ui-theme.css"><link rel="stylesheet" href="/ui.css"><style>body{margin:1rem;background:#101722;color:#edf2ff;font:14px system-ui;--nx-color-surface:#202737;--nx-color-surface-secondary:#252e40;--nx-color-border:#414b60;--nx-color-text:#edf2ff;--nx-color-muted:#a9b4ca;--nx-color-danger:#ff8793;--input-bg:#1c2433}a{color:#a7c7ff}</style></head><body><main id="app"></main></body></html>');
     return;
   }
-  const local = ['/ui.js', '/registry.js', '/sdk.js', '/row-owner.js', '/drafts.js'].includes(target.pathname);
+  if (target.pathname === '/host-ui-theme.css') {
+    response.setHeader('content-type', 'text/css');
+    response.end(fs.readFileSync(hostUiTheme));
+    return;
+  }
+  const local = ['/ui.js', '/ui.css', '/registry.js', '/sdk.js', '/row-owner.js', '/drafts.js'].includes(target.pathname);
   const file = local ? path.join(reportRoot, target.pathname.slice(1))
     : path.join(bundles, target.pathname.slice(1));
   if (!path.resolve(file).startsWith(path.resolve(local ? reportRoot : bundles) + path.sep)
@@ -341,6 +347,7 @@ await test('checkin task editor and secret draft', async () => {
       readEditor: async () => ({ editorSessionId: 'edit', fields: {
         cn: { configured: true, fieldGeneration: 1 }, tajiduo: { configured: false, fieldGeneration: 1 } } }),
       closeEditor: async () => {},
+      hasRevealGrant: async () => window.revealGranted === true,
       confirmReveal: async () => { window.revealGranted = true; },
       cancelBrowserLogin: async () => {},
       saveTask: async (_operationId, draft, session, secrets) => { window.savedSecrets = structuredClone(secrets); state = { ...state, revision: state.revision + 1,
@@ -473,7 +480,7 @@ for (const input of hostUiInputs) {
   if (crypto.createHash('sha256').update(fs.readFileSync(path.join(hostRoot,input.path))).digest('hex') !== input.sha256)
     failures.push({name:'Host UI source integrity',error:'Source changed during the fixture: '+input.path});
 }
-const runtimeArtifacts = ['ui.js','registry.js','sdk.js','row-owner.js'].map(name => ({path:name,
+const runtimeArtifacts = ['ui.js','ui.css','registry.js','sdk.js','row-owner.js'].map(name => ({path:name,
   sha256:crypto.createHash('sha256').update(fs.readFileSync(path.join(reportRoot,name))).digest('hex')}));
 const fixtureHash = crypto.createHash('sha256');
 for (const file of ['fixture.mjs', 'fixture-bootstrap.mjs', 'draft-lifecycle-cases.mjs', 'checkin-row-owner.ts', 'fixture-cases.mjs', 'checkin-editor-cases.mjs', 'checkin-publication-cases.mjs', 'checkin-layout-cases.mjs', 'maa-editor-cases.mjs', 'maa-project-cases.mjs', 'maa-script-cases.mjs', 'locale-cases.mjs', 'race-cases.mjs', 'activity-rules.mjs', 'activity-surface-cases.mjs', 'activity-lifecycle.mjs', 'activity-cover-cases.mjs', 'screenshot-lifecycle.mjs', 'refresh-cases.mjs', 'controls.mjs'])

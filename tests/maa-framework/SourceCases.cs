@@ -10,14 +10,14 @@ internal static class SourceCases
         { try { action(); } catch (MaaInputFailure) { return; } throw new InvalidOperationException("rejection_expected"); }
         run("mxu-explicit-instance-stable-item-identity-and-disabled-controller-cache-preserved", () => {
             var document = CompilerFixture.Mxu(); var second = document["instances"]![0]!.DeepClone(); second["id"] = "two"; document["instances"]!.AsArray().Add(second);
-            var (sources, project) = CompilerFixture.Project(("mxu.json", document)); var importer = new MaaProjectImport(sources, project);
-            var first = importer.Import(new("mxu", "mxu.json", "one")); var other = importer.Import(new("mxu", "mxu.json", "two"));
+            var (sources, project) = CompilerFixture.Project(("config/mxu.json", document)); var importer = new MaaProjectImport(sources, project);
+            var first = importer.Import(new("mxu", "config/mxu.json", "one")); var other = importer.Import(new("mxu", "config/mxu.json", "two"));
             Assert(first.Tasks.Single().Options["Mode"]!.GetValue<string>() == "B" && first.Tasks.Single().Id != other.Tasks.Single().Id);
-            Reject(() => importer.Import(new("mxu", "mxu.json", "same label")));
+            Reject(() => importer.Import(new("mxu", "config/mxu.json", "same label")));
         });
         run("mxu-conflicting-controller-enabled-cache-rejected", () => {
             var source = CompilerFixture.Mxu(); source["instances"]![0]!["tasks"]![0]!["enabledByController"]!["PC"] = false;
-            var (files, pi) = CompilerFixture.Project(("mxu.json", source)); Reject(() => new MaaProjectImport(files, pi).Import(new("mxu", "mxu.json", "one")));
+            var (files, pi) = CompilerFixture.Project(("config/mxu.json", source)); Reject(() => new MaaProjectImport(files, pi).Import(new("mxu", "config/mxu.json", "one")));
         });
         run("mfa-inheritance-does-not-mutate-global-and-repeats-remain-independent", () => {
             var global = CompilerFixture.Mfa(); global["Instance.one.TaskItems"] = global["TaskItems"]!.DeepClone();

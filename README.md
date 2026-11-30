@@ -9,7 +9,7 @@
 | 插件 | ID | 用途与前提 | 从哪里使用 |
 |---|---|---|---|
 | [自定义壁纸](docs/user/managed.md#customwallpaper) | `custom-wallpaper` | 管理背景图片、轮换和显示效果 | 应用设置 |
-| [模拟器支持扩展](docs/user/managed.md#emulatorsupport) | `emulator-support` | 已安装雷电、夜神或 BlueStacks；选择准确实例 | 支持 Android 的脚本目标设置 |
+| [模拟器支持扩展](docs/user/managed.md#emulatorsupport) | `emulator-support` | 控制雷电 14，或接入已启动的 BlueStacks Desktop 16 | 支持 Android 的脚本目标设置 |
 | [游戏活动](docs/user/managed.md#gameactivities) | `game-activities` | 订阅支持的游戏及区服，查看活动与倒计时 | 概览卡片 |
 | [游戏签到](docs/user/game-checkin.md) | `game-checkin` | 为自己的平台账号建立签到任务 | 游戏签到页面 |
 | [实时截图窗口](docs/user/managed.md#livescreenshot) | `live-screenshot` | 查看当前运行绑定的游戏或模拟器画面 | 正在运行的任务 |

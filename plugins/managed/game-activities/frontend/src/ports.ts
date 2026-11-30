@@ -71,7 +71,7 @@ export interface ActivityState {
 
 export interface ActivityPorts {
   readState(signal: AbortSignal): Promise<ActivityState>;
-  readFeed?(feedId: string, signal: AbortSignal): Promise<ActivityFeed>;
+  readFeed?(feedId: string, signal: AbortSignal): Promise<{ revision: number; feed: ActivityFeed }>;
   readCachedCover?(coverId: string, signal: AbortSignal): Promise<Blob>;
   readSettingsResult?(operationId: string, signal: AbortSignal): Promise<boolean>;
   saveSettings(state: ActivityState, signal: AbortSignal, operationId?: string): Promise<ActivityState>;
@@ -104,9 +104,10 @@ export function transportPorts(transport: FrontendTransport): ActivityPorts {
       return result.committed;
     },
     async readFeed(feedId, signal) {
-      const result = await transport.invoke('read-feed', { feedId }, signal) as { feed: ActivityFeed };
-      if (result.feed.id !== feedId || !Array.isArray(result.feed.events)) throw new Error('activity_feed_identity_invalid');
-      return result.feed;
+      const result = await transport.invoke('read-feed', { feedId }, signal) as { revision: number; feed: ActivityFeed };
+      if (!Number.isSafeInteger(result?.revision) || result.feed?.id !== feedId || !result.feed.enabled ||
+        result.feed.events != null && !Array.isArray(result.feed.events)) throw new Error('activity_feed_identity_invalid');
+      return { revision: result.revision, feed: { ...result.feed, events: result.feed.events ?? [] } };
     },
     async readCachedCover(id, signal) {
       const image = await transport.image('read-cached-cover', id, signal);

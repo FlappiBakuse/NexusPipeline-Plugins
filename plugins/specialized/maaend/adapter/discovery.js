@@ -3,9 +3,7 @@
 globalThis.nexusDiscoverScript = discoverFromSource(input => {
   const candidates = [], diagnostics = [], edit = input.purpose === 'edit';
   const interfaces = ['interface.json', 'interface.jsonc', 'assets/interface.json', 'assets/interface.jsonc'].filter(path => sourceExists(path));
-  const paths = sourceFiles('config', /^mxu-.+\.json$/);
-  if (sourceExists('mxu.json')) paths.push('mxu.json');
-  for (const path of paths) {
+  for (const path of sourceFiles('config', /^mxu-.+\.json$/)) {
     const document = sourceConfiguration(input, path, 'maaend_configuration_incomplete', diagnostics,
       content => strictConfigurationJson(content, 'maaend'));
     if (!document) continue;
@@ -31,5 +29,5 @@ globalThis.nexusDiscoverScript = discoverFromSource(input => {
     }
   }
   return sourceResult(input, candidates, [...new Set(diagnostics)],
-    sourceEditor(input, 'MaaEnd.exe', ['config', 'mxu.json'], interfaces.length > 0, true));
+    sourceEditor(input, 'MaaEnd.exe', ['config'], interfaces.length > 0, true));
 });

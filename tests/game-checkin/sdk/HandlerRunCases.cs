@@ -86,7 +86,6 @@ internal static class HandlerRunCases
     private sealed class Execution : ICheckInExecutionPorts
     {
         public ICheckInEffects Effects(Guid taskId, string platform, long expectedSecretRevision) => throw new InvalidOperationException("unexpected_effect");
-        public ICheckInCredentialRotation Rotation(Guid taskId, long expectedTaskRevision, long expectedSecretRevision) => throw new InvalidOperationException("unexpected_rotation");
         public ValueTask<bool> IsStoppedAsync(Guid taskId, Guid runId, Guid attemptId, CancellationToken cancellationToken) => throw new InvalidOperationException("unexpected_recovery");
     }
     private sealed class Targets(Guid id) : INotificationTargets

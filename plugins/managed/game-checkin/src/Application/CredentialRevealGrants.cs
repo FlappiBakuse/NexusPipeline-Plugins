@@ -22,15 +22,19 @@ internal sealed class CredentialRevealGrants(TimeProvider clock) : IDisposable
             grant.Cancellation = client.Lifetime.Register(() => { lock (grants) { if (grants.GetValueOrDefault(key) == grant) grants.Remove(key); } });
         }
     }
-    internal double RemainingSeconds(CheckInClient client)
+    internal double RemainingSeconds(CheckInClient client) => ActiveSeconds(client) ??
+        throw new CheckInFailure("reveal_confirmation_required");
+    internal bool IsConfirmed(CheckInClient client) => ActiveSeconds(client) > 0;
+    private double? ActiveSeconds(CheckInClient client)
     {
         client.Require();
         lock (grants)
         {
             if (stopped) throw new CheckInFailure("credential_service_stopping");
             Prune();
-            if (!grants.TryGetValue((client.ActivationScopeId, client.ClientId), out var grant)) throw new CheckInFailure("reveal_confirmation_required");
-            return Math.Max(0, (TimeSpan.FromHours(24) - clock.GetElapsedTime(grant.Start)).TotalSeconds);
+            if (!grants.TryGetValue((client.ActivationScopeId, client.ClientId), out var grant)) return null;
+            var remaining = (TimeSpan.FromHours(24) - clock.GetElapsedTime(grant.Start)).TotalSeconds;
+            return remaining > 0 ? remaining : null;
         }
     }
     private void Prune()

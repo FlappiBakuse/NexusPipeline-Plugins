@@ -21,15 +21,23 @@ internal static class CredentialIdentityCases
                 var a = Project(field, first); var b = Project(field, second);
                 try { Assert(a.AsSpan().SequenceEqual(b)); } finally { Array.Clear(a); Array.Clear(b); }
             });
-        run("credential-family-prefers-complete-v2-and-preserves-token-case-and-url-encoding", () => {
-            using var first = new CredentialMaterial("cookie_token=old; account_id=123456; cookie_token_v2=Token%2B; account_id_v2=123456", "manual");
-            using var otherLegacy = new CredentialMaterial("cookie_token=changed-old; account_id=123456; cookie_token_v2=Token%2B; account_id_v2=123456", "manual");
+        run("credential-family-preserves-v2-projection-case-and-url-encoding", () => {
+            using var first = new CredentialMaterial("cookie_token_v2=Token%2B; account_id_v2=123456", "manual");
+            using var reordered = new CredentialMaterial("account_id_v2=123456; cookie_token_v2=Token%2B", "browser");
             using var lower = new CredentialMaterial("cookie_token_v2=token%2B; account_id_v2=123456", "manual");
             using var decoded = new CredentialMaterial("cookie_token_v2=Token+; account_id_v2=123456", "manual");
-            var identities = new[] { Project("cn", first), Project("cn", otherLegacy), Project("cn", lower), Project("cn", decoded) };
-            try { Assert(identities[0].AsSpan().SequenceEqual(identities[1]) && !identities[0].AsSpan().SequenceEqual(identities[2]) && !identities[0].AsSpan().SequenceEqual(identities[3])); }
+            var identities = new[] { Project("cn", first), Project("cn", reordered), Project("cn", lower), Project("cn", decoded) };
+            try { Assert(identities[0].AsSpan().SequenceEqual("nexus.game-checkin.identity/1\ncn\nv2\n8:Token%2B6:123456") &&
+                identities[0].AsSpan().SequenceEqual(identities[1]) && !identities[0].AsSpan().SequenceEqual(identities[2]) && !identities[0].AsSpan().SequenceEqual(identities[3])); }
             finally { foreach (var value in identities) Array.Clear(value); }
         });
+        foreach (var (platform, legacy) in new[] { ("cn", "cookie_token=synthetic; account_id=123456"),
+            ("os", "ltoken=synthetic; ltuid=123456") })
+            run("credential-family-refuses-legacy-cookie-without-v2/" + platform, () =>
+            {
+                using var material = new CredentialMaterial(legacy, "manual");
+                Reject(() => Array.Clear(Project(platform, material)));
+            });
         run("credential-family-cookie-duplicate-ambiguous-or-incomplete-material-is-rejected", () => {
             foreach (var cookie in new[] { "cookie_token_v2=one; cookie_token_v2=one; account_id_v2=123456", "cookie_token_v2=one; account_id_v2=123456; x=one; x=two",
                 "cookie_token_v2=one; account_id_v2=123456; account_id=654321", "cookie_token_v2=one", "cookie_token=one; account_id=not-numeric" })

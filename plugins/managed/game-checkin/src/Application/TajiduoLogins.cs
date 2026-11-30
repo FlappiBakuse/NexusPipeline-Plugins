@@ -21,13 +21,14 @@ internal sealed class TajiduoLogins(CheckInEditors editors, TajiduoAuthenticatio
     }
     private readonly Dictionary<Guid, Session> sessions = [];
     private readonly Dictionary<(Guid Scope, Guid Client), (long Sent, CancellationToken Lifetime)> smsSent = [];
+    private static readonly TimeSpan SessionLifetime = TimeSpan.FromMinutes(15);
     private bool disposed;
     internal async ValueTask<Guid> PrepareAsync(CheckInClient client, string editorId, long fieldGeneration, CancellationToken cancellationToken)
     {
         client.Require(); await native.RequireAsync(client, cancellationToken);
         lock (sessions)
         {
-            ObjectDisposedException.ThrowIf(disposed, this); Prune();
+            ObjectDisposedException.ThrowIf(disposed, this); cancellationToken.ThrowIfCancellationRequested(); Prune();
             foreach (var previous in sessions.Where(pair => pair.Value.Accepted && Same(pair.Value.Owner, client) && pair.Value.Binding.EditorSessionId == editorId).Select(pair => pair.Key).ToArray())
             { sessions[previous].Dispose(); sessions.Remove(previous); }
             if (sessions.Count >= 256) throw new CheckInFailure("tajiduo_login_limit");
@@ -84,9 +85,12 @@ internal sealed class TajiduoLogins(CheckInEditors editors, TajiduoAuthenticatio
     {
         lock (sessions)
         {
-            if (!sessions.ContainsKey(id)) { _ = editors.Get(client, editorId); return; }
-            var session = Require(client, id, editorId); sessions.Remove(id); session.Dispose();
-            editors.Get(client, editorId).CancelBoundLogin(client, session.Binding);
+            var editor = editors.Get(client, editorId);
+            if (!sessions.TryGetValue(id, out var session)) return;
+            if (!Same(session.Owner, client) || editorId != session.Binding.EditorSessionId)
+                throw new CheckInFailure("credential_editor_owner_mismatch");
+            sessions.Remove(id); session.Dispose();
+            editor.CancelBoundLogin(client, session.Binding);
         }
     }
     internal void CloseEditor(CheckInClient client, string editorId)
@@ -120,12 +124,19 @@ internal sealed class TajiduoLogins(CheckInEditors editors, TajiduoAuthenticatio
         if (!sessions.TryGetValue(id, out var session)) throw new CheckInFailure("tajiduo_login_expired");
         if (!Same(session.Owner, client) || editorId is not null && editorId != session.Binding.EditorSessionId)
             throw new CheckInFailure("credential_editor_owner_mismatch");
+        if (clock.GetElapsedTime(session.Start) >= SessionLifetime) throw new CheckInFailure("tajiduo_login_expired");
         _ = editors.Get(client, session.Binding.EditorSessionId); return session;
     }
     private void Prune()
     {
-        foreach (var id in sessions.Where(pair => pair.Value.Owner.Lifetime.IsCancellationRequested || clock.GetElapsedTime(pair.Value.Start) >= TimeSpan.FromMinutes(15)).Select(pair => pair.Key).ToArray())
-        { var session = sessions[id]; sessions.Remove(id); session.Dispose(); }
+        foreach (var (id, session) in sessions.Where(pair => pair.Value.Owner.Lifetime.IsCancellationRequested ||
+            !pair.Value.Accepted && clock.GetElapsedTime(pair.Value.Start) >= SessionLifetime).ToArray())
+        {
+            sessions.Remove(id); session.Dispose();
+            if (session.Owner.Lifetime.IsCancellationRequested) continue;
+            try { editors.Get(session.Owner, session.Binding.EditorSessionId).CancelBoundLogin(session.Owner, session.Binding); }
+            catch (CheckInFailure error) when (error.Code is "credential_editor_expired" or "client_session_required") { }
+        }
         foreach (var key in smsSent.Where(pair => pair.Value.Lifetime.IsCancellationRequested || clock.GetElapsedTime(pair.Value.Sent) >= TimeSpan.FromSeconds(60)).Select(pair => pair.Key).ToArray())
             smsSent.Remove(key);
     }

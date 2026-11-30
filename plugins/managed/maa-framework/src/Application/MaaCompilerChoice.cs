@@ -21,6 +21,8 @@ internal sealed record MaaCompilerChoice(string? InterfacePath, string ClientKin
             source = new(MaaJson.Required(item, "Kind"), MaaJson.Required(item, "Path"), MaaJson.Required(item, "InstanceId"));
             MaaSourceSet.Normalize(source.Path); MaaImportRules.Instance(source.InstanceId);
             if (source.Kind is not ("mxu" or "mfa" or "cfa" or "maapicli")) throw new MaaInputFailure("maa_source_kind_unsupported");
+            if (source.Kind == "mxu" && !MaaImportRules.IsMxuConfigurationPath(source.Path))
+                throw new MaaInputFailure("maa_mxu_config_path_invalid");
         }
         var path = node["InterfacePath"] is null ? null : MaaJson.Required(node, "InterfacePath");
         if (path is not null) MaaSourceSet.Normalize(path);

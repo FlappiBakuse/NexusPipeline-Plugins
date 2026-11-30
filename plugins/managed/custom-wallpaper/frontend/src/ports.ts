@@ -1,4 +1,4 @@
-export interface WallpaperAsset {
+interface WallpaperAsset {
   readonly id: string;
   readonly name: string;
   readonly sizeBytes: number;

@@ -1,31 +1,26 @@
 .activity-details {
   padding-bottom: 20px;
+  container: activity-details / inline-size;
 }
-.activity-details .activity-eyebrow {
-  font-size: 11px;
-  color: var(--nx-color-muted);
-  margin: 0 0 10px;
+.activity-details-title,
+.activity-details-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  overflow-wrap: anywhere;
 }
-.activity-panel .activity-details > h3 {
+.activity-panel .activity-details-title h3 {
   font-size: 24px;
   line-height: 1.2;
-  margin: 0 0 12px;
-}
-.activity-server {
-  display: inline-block;
-  padding: 4px 10px;
-  border: 1px solid var(--nx-color-border);
-  border-radius: var(--nx-radius-pill);
-  color: var(--nx-color-accent);
-  font-size: 12px;
-  box-shadow: var(--nx-surface-shadow);
+  margin: 0;
 }
 .activity-help {
   color: var(--nx-color-muted);
   font-size: 13px;
   line-height: 1.6;
 }
-.activity-details > .activity-help {
+.activity-details-meta {
   margin: 12px 0;
 }
 .activity-events {
@@ -95,9 +90,9 @@
   color: var(--nx-color-muted);
 }
 .activity-event {
-  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   min-height: 170px;
-  padding: 20px;
   margin-top: 12px;
   border: 1px solid var(--nx-color-border);
   border-radius: var(--nx-radius-md);
@@ -105,23 +100,29 @@
   background: var(--content-control);
   box-shadow: var(--nx-surface-shadow);
 }
+.activity-event:has(> .activity-event-art:not([hidden])) {
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+}
+.activity-event-art {
+  position: relative;
+}
 .activity-event-cover {
   position: absolute;
-  inset: 0 0 0 auto;
-  width: 40%;
+  inset: 0;
+  width: 100%;
   height: 100%;
   object-fit: cover;
 }
-.activity-event::after {
+.activity-event-art::after {
   content: '';
   position: absolute;
   inset: 0;
-  background: linear-gradient(90deg, var(--content-control) 58%, transparent);
+  background: linear-gradient(90deg, var(--content-control), transparent 24%);
   pointer-events: none;
 }
 .activity-event-copy {
-  position: relative;
-  z-index: 1;
+  padding: 20px;
+  overflow-wrap: anywhere;
 }
 .activity-event h5 {
   margin: 0 0 10px;
@@ -130,7 +131,21 @@
 .activity-event .activity-help {
   margin: 0 0 2px;
 }
+.activity-event-intro {
+  white-space: pre-line;
+}
 .activity-event-time {
   margin: 18px 0 0;
   font-size: 14px;
+}
+@container activity-details (width < 30rem) {
+  .activity-event:has(> .activity-event-art:not([hidden])) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .activity-event-art {
+    aspect-ratio: 16 / 9;
+  }
+  .activity-event-art::after {
+    background: linear-gradient(var(--content-control), transparent 24%);
+  }
 }

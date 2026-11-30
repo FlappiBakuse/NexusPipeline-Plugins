@@ -4,7 +4,7 @@
 
 MaaEnd 以 `settings.autoStartInstanceId` 唯一匹配实例，使用 `--autostart --quit-after-run`。未设置、缺失或歧义时保留阻断诊断，通过已有配置编辑选择有效自动实例。
 
-首次编辑枚举 `mxu.json` 或 `config/mxu-*.json` 中的独立实例。打开程序时只带入当前选择。保存时只能保留一个实例，其 ID 成为账号配置的自动启动实例。安装目录中的原实例和自动启动设置在编辑结束后恢复。
+首次编辑枚举 `config/mxu-*.json` 中的独立实例。MaaEnd 官方包首次保存时创建 `config/mxu-MaaEnd.json`。打开程序时只带入当前选择。保存时只能保留一个实例，其 ID 成为账号配置的自动启动实例。安装目录中的原实例和自动启动设置在编辑结束后恢复。
 
 从主 interface 及声明导入闭包按顺序收集 pretask，保留身份、选择、依赖和配置校验。`tests/specialized/maaend/cases.mjs` 的 `tasks/pretasks/LaunchGamePC.json` 是对齐 3.2.0 的 PC 前置夹具。PlayCover 前置与关闭任务保留定义，在 Windows 上不纳入执行计划。
 

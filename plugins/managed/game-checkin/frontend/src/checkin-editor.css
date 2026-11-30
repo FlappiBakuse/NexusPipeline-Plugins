@@ -16,7 +16,7 @@
 .checkin-editor-page:not([hidden]),
 .checkin-main-fields {
   display: grid;
-  gap: 16px;
+  gap: var(--nx-form-group-gap);
   line-height: 1.5;
   --nx-input-weight: 600;
 }
@@ -24,9 +24,12 @@
 .checkin-main-fields .plugin-field {
   display: grid;
   min-width: 0;
-  gap: 8px;
   font-size: 12px;
   font-weight: 600;
+}
+.checkin-label {
+  align-content: start;
+  gap: var(--nx-form-label-gap);
 }
 .checkin-required > span::after {
   content: ' *';
@@ -52,8 +55,9 @@
   background: var(--content-control);
   box-shadow: var(--nx-surface-shadow);
 }
-.checkin-main-fields > .checkin-setting {
-  margin-top: -4px;
+.checkin-game-entry-group {
+  display: grid;
+  gap: 8px;
 }
 .checkin-game-entry {
   display: flex;
@@ -98,7 +102,7 @@
   color: var(--nx-color-accent);
 }
 .checkin-game-error {
-  margin: -8px 0 0;
+  margin: 0;
   color: var(--nx-color-danger);
   font-size: 12px;
 }
@@ -108,40 +112,47 @@
 .checkin-game-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
+  gap: var(--nx-form-group-gap) 16px;
 }
 .checkin-game-grid nexus-select {
   font-size: 13px;
 }
 .checkin-notification {
   display: grid;
-  gap: 16px;
+  gap: var(--nx-form-group-gap);
   padding-top: 16px;
   border-top: 1px solid var(--nx-color-border);
 }
 .checkin-credential {
   display: grid;
-  gap: 8px;
 }
 .checkin-credential-controls {
   display: flex;
+  flex-wrap: wrap;
   align-items: start;
   gap: 8px;
 }
 .checkin-credential-input {
-  min-width: 0;
+  display: flex;
+  min-inline-size: min(100%, 10rem);
   flex: 1;
-  position: relative;
-  --nx-input-padding-end: 44px;
+  --checkin-field-radius: var(--nx-radius-sm);
 }
 .checkin-credential-input nexus-text-input {
-  width: 100%;
+  flex: 1;
+  min-width: 0;
+}
+.checkin-credential-input:has(> .checkin-secret-eye:not([hidden])) > nexus-text-input {
+  --nx-radius-sm: var(--checkin-field-radius) 0 0 var(--checkin-field-radius);
 }
 .checkin-secret-eye {
-  position: absolute;
-  top: 0;
-  right: 0;
+  flex: none;
+  margin-inline-start: -1px;
+  --nx-button-radius: 0 var(--checkin-field-radius) var(--checkin-field-radius) 0;
   --nx-color-text: var(--nx-color-muted);
+}
+.checkin-secret-eye[hidden] {
+  display: none;
 }
 .checkin-credential-controls > nexus-button {
   flex: none;
@@ -158,118 +169,26 @@
   color: var(--nx-color-muted);
 }
 .checkin-schedule-list {
-  display: grid;
-  gap: 12px;
-  width: 100%;
   margin-bottom: 12px;
-}
-.checkin-schedule-row {
-  display: grid;
-  grid-template-columns: 28px minmax(0, 1fr);
-  gap: 12px;
-}
-.checkin-schedule-row > nexus-drag-handle {
-  --nx-drag-size: 40px;
-  width: 40px;
-  height: 40px;
-}
-.checkin-schedule-card {
-  min-width: 0;
-  border-radius: var(--nx-radius-md);
-}
-.checkin-schedule-card > summary {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 40px;
-  padding: 0 8px;
-  margin-right: 8px;
-  list-style: none;
-  cursor: pointer;
-  font-size: 13px;
-}
-.checkin-schedule-card > summary::-webkit-details-marker {
-  display: none;
-}
-.checkin-schedule-card > summary::before {
-  display: none;
-}
-.checkin-schedule-card > summary > span {
-  color: var(--nx-color-muted);
-  font-size: 12px;
-  font-weight: 650;
-}
-.checkin-schedule-card > summary > strong {
-  color: var(--nx-color-text);
-}
-.checkin-schedule-card > summary > nexus-icon {
-  width: 12px;
-  height: 12px;
-  margin-left: auto;
-  color: var(--nx-color-muted);
-  transform: rotate(-90deg);
-}
-.checkin-schedule-card[open] > summary > nexus-icon {
-  transform: none;
-}
-.checkin-schedule-card > .checkin-setting {
-  min-height: 48px;
-}
-.checkin-schedule-actions {
-  display: flex;
-  justify-content: end;
-  margin-top: 12px;
-}
-.checkin-schedule-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 3fr) minmax(160px, 1fr);
-  gap: 16px;
-  margin: 16px 0;
-}
-.checkin-schedule-grid > .checkin-label > span {
-  color: var(--nx-color-muted);
-  font-weight: 400;
-}
-.checkin-schedule-grid nexus-time-picker {
-  font-size: 13px;
-}
-.checkin-days {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 4px;
-}
-.checkin-days > nexus-button {
-  min-width: 0;
-  --nx-button-fill: var(--content-control);
-  --nx-color-border: var(--border);
-  --nx-color-text: var(--nx-color-muted);
-}
-.checkin-days > nexus-button[aria-pressed='true'] {
-  --nx-button-fill: var(--accent-soft);
-  --nx-color-border: var(--nx-color-accent);
-  --nx-color-text: var(--nx-color-accent);
 }
 .checkin-login {
   display: grid;
-  gap: 16px;
+  gap: var(--nx-form-group-gap);
   line-height: 1.5;
   --nx-color-border: var(--border);
 }
-.checkin-login > p {
-  margin: 14px 0;
-  font-size: 14px;
-  line-height: 1.55;
-  color: var(--nx-color-text);
+.checkin-login-code {
+  display: grid;
+  gap: 8px;
 }
 .checkin-login .plugin-field {
-  gap: 8px;
   font-size: 12px;
   font-weight: 600;
 }
 .checkin-login nexus-select[inert] {
   opacity: 0.55;
 }
-.checkin-login > nexus-button {
+.checkin-login-code > nexus-button {
   width: 100%;
 }
 .checkin-login-modal > [slot='footer'] {
@@ -280,9 +199,7 @@
   --nx-color-border: var(--border);
 }
 @media (max-width: 720px) {
-  .checkin-days { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  .checkin-game-grid,
-  .checkin-schedule-grid {
+  .checkin-game-grid {
     grid-template-columns: minmax(0, 1fr);
   }
 }

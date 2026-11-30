@@ -15,6 +15,7 @@ export function createCarousel(
   actions: {
     select: (index: number) => void;
     details: (feed: ActivityFeed) => void;
+    detailIntent: (feed: ActivityFeed) => void;
     settings: () => void;
     refresh: () => void;
     pause: () => void;
@@ -53,12 +54,11 @@ export function createCarousel(
     expanded = false,
     paused = false;
   const timings = new Map<string, HTMLElement>();
-  const icon = (parent: Element, label: string, glyph: string, action: () => void, className = '') => {
+  const icon = (parent: Element, label: string, glyph: string, action: () => void) => {
     const button = document.createElement('nexus-icon-button') as UiElement<'nexus-icon-button'>;
     bindLocale(panel.t, panel.signal, button, 'label', () => {
       button.label = panel.t(label);
     });
-    button.className = className;
     const content = document.createElement('span');
     content.slot = 'icon';
     content.textContent = glyph;
@@ -88,10 +88,18 @@ export function createCarousel(
   const pauseButton = icon(tools, '暂停轮播', '⏸️', actions.pause);
   const refreshButton = icon(tools, '刷新', '🔄', actions.refresh);
   const settingsButton = icon(tools, '活动设置', '⚙️', actions.settings);
-  const previous = icon(stage, '上一款游戏', '', () => actions.select(selected - 1), 'activity-previous');
-  const next = icon(stage, '下一款游戏', '', () => actions.select(selected + 1), 'activity-next');
-  previous.querySelector('span')!.append(pageChevron('previous'));
-  next.querySelector('span')!.append(pageChevron('next'));
+  const pageButton = (direction: 'previous' | 'next', label: string, offset: number) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'activity-' + direction;
+    bindLocale(panel.t, signal, button, 'aria-label', () => button.setAttribute('aria-label', panel.t(label)));
+    button.append(pageChevron(direction));
+    button.addEventListener('click', () => actions.select(selected + offset), { signal });
+    stage.append(button);
+    return button;
+  };
+  const previous = pageButton('previous', '上一款游戏', -1);
+  const next = pageButton('next', '下一款游戏', 1);
   stage.append(viewport, tools, indicators);
   panel.body.append(stage);
   for (const button of [expandButton, pauseButton, refreshButton]) button.hidden = true;
@@ -234,6 +242,12 @@ export function createCarousel(
         hit.setAttribute('aria-label', panel.t('查看') + gameName(feed.game, panel.t) + panel.t('活动详情'));
       });
       hit.addEventListener('click', () => actions.details(feed), { signal: contentSignal });
+      hit.addEventListener('pointerenter', event => {
+        if (event.pointerType === 'mouse') actions.detailIntent(feed);
+      }, { signal: contentSignal });
+      hit.addEventListener('focus', () => {
+        if (hit.matches(':focus-visible')) actions.detailIntent(feed);
+      }, { signal: contentSignal });
       slide.append(hit);
       track.append(slide);
       const indicator = document.createElement('button');
@@ -342,7 +356,7 @@ function pageChevron(direction: 'previous' | 'next'): SVGSVGElement {
   icon.setAttribute('viewBox', '0 0 14 26');
   icon.setAttribute('fill', 'none');
   icon.setAttribute('stroke', 'currentColor');
-  icon.setAttribute('stroke-width', '2');
+  icon.setAttribute('stroke-width', '2.75');
   icon.setAttribute('stroke-linecap', 'round');
   icon.setAttribute('stroke-linejoin', 'round');
   icon.setAttribute('aria-hidden', 'true');

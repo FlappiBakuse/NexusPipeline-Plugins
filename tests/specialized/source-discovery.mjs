@@ -261,11 +261,24 @@ test('MaaEnd offers the configured auto-start instance for each declared interfa
 });
 test('MaaEnd edit discovery counts selectable instances across a document once', () => {
   const result = discover('maaend', { 'MaaEnd.exe': '', 'interface.json': '{}', 'assets/interface.json': '{}',
-    'mxu.json': '{"version":"1.0","settings":{"autoStartInstanceId":"one"},"instances":[{"id":"one"},{"id":"two"}]}' }, 'edit');
-  assert.deepEqual(result.candidates.map(row => row.candidateId), ['mxu.json:one', 'mxu.json:two']);
+    'config/mxu-MaaEnd.json': '{"version":"1.0","settings":{"autoStartInstanceId":"one"},"instances":[{"id":"one"},{"id":"two"}]}' }, 'edit');
+  assert.deepEqual(result.candidates.map(row => row.candidateId), ['config/mxu-MaaEnd.json:one', 'config/mxu-MaaEnd.json:two']);
   assert.deepEqual(result.editor.arguments, []);
   assert.equal(result.editor.executable, 'MaaEnd.exe');
+  assert.deepEqual(result.editor.scopes, ['config']);
   assert.deepEqual(result.candidates[1].instance, { collection: 'instances', identity: 'id', value: 'two', selection: ['settings', 'autoStartInstanceId'] });
+});
+test('MaaEnd ignores root MXU files in run and edit discovery', () => {
+  const files = { 'MaaEnd.exe': '', 'interface.json': '{}',
+    'mxu.json': '{"version":"1.0","settings":{"autoStartInstanceId":"retired"},"instances":[{"id":"retired"}]}' };
+  for (const purpose of ['run', 'edit']) {
+    const rootOnly = discover('maaend', files, purpose);
+    assert.deepEqual(rootOnly.candidates, []);
+    if (purpose === 'edit') assert.equal(rootOnly.editor.canCreate, true);
+    const both = discover('maaend', { ...files,
+      'config/mxu-MaaEnd.json': '{"version":"1.0","settings":{"autoStartInstanceId":"one"},"instances":[{"id":"one"}]}' }, purpose);
+    assert.deepEqual(both.candidates.map(row => row.resources[0].path), ['config/mxu-MaaEnd.json']);
+  }
 });
 test('BetterGI can open its editor before the first profile exists', () => {
   const result = discover('bettergi', { 'BetterGI.exe': '' }, 'edit');
@@ -291,12 +304,13 @@ test('MaaS unrelated Assets directory is not probed through a lowercase alias', 
 });
 test('MaaFramework compiles the named MXU instance from the observed interface and executable', () => {
   const result = discover('maa-framework', { 'Maa.exe': '', 'interface.json': '{}',
-    'mxu.json': '{"version":"1.0","instances":[{"id":"named","name":"Named"}]}' });
+    'mxu.json': '{"version":"1.0","instances":[{"id":"retired"}]}',
+    'config/mxu.json': '{"version":"1.0","instances":[{"id":"named","name":"Named"}]}' });
   assert.equal(result.candidates.length, 1);
   const candidate = result.candidates[0];
   assert.equal(candidate.executable, 'Maa.exe');
   assert.deepEqual(candidate.projectSelection, { InterfacePath: 'interface.json', Language: 'zh_cn',
-    ClientKind: 'mxu', Source: { Kind: 'mxu', Path: 'mxu.json', InstanceId: 'named' } });
+    ClientKind: 'mxu', Source: { Kind: 'mxu', Path: 'config/mxu.json', InstanceId: 'named' } });
 });
 const prepared = preparationError === undefined;
 const passed = prepared && results.length > 0 && results.every(item => item.status === 'PASS');

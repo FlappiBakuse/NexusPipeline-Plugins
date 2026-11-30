@@ -60,26 +60,12 @@ internal sealed class TestDevice : ICheckInPassportDevice
     internal int Calls;
     public ValueTask<string> GetAsync(CancellationToken cancellationToken) { Calls++; return ValueTask.FromResult("Bsynthetic-device"); }
 }
-internal sealed class TestRotation : ICheckInCredentialRotation
-{
-    internal bool Accept = true, Persisted;
-    internal string? Access;
-    public ValueTask<bool> PersistAsync(CredentialMaterial expected, CredentialMaterial replacement, CancellationToken cancellationToken)
-    {
-        replacement.Use(value => {
-            var bytes = Encoding.UTF8.GetBytes(value.ToString());
-            try { Access = TajiduoCredential.Parse(bytes).AccessToken; } finally { Array.Clear(bytes); }
-        });
-        Persisted = Accept; return ValueTask.FromResult(Accept);
-    }
-}
 internal static class ClientFixtures
 {
     internal const string HoyoFalse = "{\"retcode\":0,\"data\":{\"is_sign\":false}}";
     internal const string HoyoTrue = "{\"retcode\":0,\"data\":{\"is_sign\":true}}";
     internal const string HoyoRoles = "{\"retcode\":0,\"data\":{\"list\":[{\"game_uid\":\"123456\",\"region\":\"cn_gf01\"}]}}";
     internal const string Native = "{\"accessToken\":\"synthetic-access\",\"refreshToken\":\"synthetic-refresh\",\"uid\":\"123456\",\"deviceId\":\"synthetic-device\",\"sdkToken\":\"synthetic-sdk-token\",\"sdkUid\":\"456789\"}";
-    internal const string Refresh = "{\"code\":0,\"data\":{\"accessToken\":\"synthetic-new-access\",\"refreshToken\":\"synthetic-new-refresh\",\"uid\":\"123456\"}}";
     internal const string NativeRoles = "{\"code\":0,\"data\":{\"roles\":[{\"roleId\":\"789123\"}]}}";
     internal const string NativeFalse = "{\"code\":0,\"data\":{\"todaySign\":false}}";
     internal const string NativeTrue = "{\"code\":0,\"data\":{\"todaySign\":true}}";

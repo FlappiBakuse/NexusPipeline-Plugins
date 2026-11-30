@@ -20,6 +20,7 @@ managed 注册的能力不是无限授权；调用时仍使用现役 Host scope�
 |---|---|---|
 | managed 注册 | 各插件 `extension.json` 的 `managed.entryType` → `src/*Extension.cs` 或 `src/Host/*Extension.cs` | Host 反射构造；沿公开 SDK 接口查实际能力消费者 |
 | 浏览器注册 | 各 `frontend/src/index.ts` 的 `createFrontend` | Host 动态导入；`activate`、`mount`、`dispose` 由外部生命周期调用 |
+| MaaFramework worker | `extension.json` 的 `execution.workerEntry` → [worker/Program.cs](../../plugins/managed/maa-framework/worker/Program.cs) | 由 Host 启动独立进程；任务执行与停止进入 [MaaTaskSession.cs](../../plugins/managed/maa-framework/src/Application/MaaTaskSession.cs) |
 | 专项 adapter | `adapter/sources.json` → [generate_adapter.py](../../tooling/generate_adapter.py) | 有序拼接共享 JS 和插件 JS；跨文件函数通过最终脚本可达 |
 | 本地化资源 | 各插件 `locale.ts` → [localization.py](../../tooling/localization.py) | AST 读取常量并生成 manifest 声明的 JSON，无需 TS import |
 | 编译与发行选择 | [build_inputs.py](../../tooling/build_inputs.py)、[build-policy.json](../../tooling/build-policy.json) | 构建声明拥有插件类型、前端、原生输入及预装选择 |

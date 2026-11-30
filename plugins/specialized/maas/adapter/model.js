@@ -64,7 +64,7 @@ function maasRead(input) {
   const globalPath = globalResource.sourcePath ?? globalResource.relativePath;
   const cfg = globalPath === 'config/config.json' ? 'Default' : globalPath?.match(/(?:^|\/)mfa_(.+)\.json$/)?.[1];
   if (typeof cfg !== 'string' || !cfg) throw new Error('maas_global_configuration_unbound');
-  return { main, id, instance, settings, cfg, requested, global, pi, options, get, controller, resource,
+  return { main, id, instance, cfg, requested, options, get, controller, resource,
     rows: projected, localTasks, sourceDiagnostics: metadata.diagnostics,
     resourceBindings: input.resources.map(item => ({ resourceId: item.resourceId, sha256: item.sha256, revision: item.revision, relativePath: item.relativePath })) };
 }
@@ -96,7 +96,7 @@ function maasTasks(config) {
     const projected = row.known && config.localTasks && row.origin.Kind === 'local' && row.index !== null && typeof row.item.default_check === 'boolean';
     const login = row.known && row.definition?.name === '登录游戏';
     const repetitionLimit = row.role === 'business' && row.count > 1 && row.count <= 100 ? row.count : undefined;
-    const task = { taskId: row.taskId, executionTaskId: repetitionLimit === undefined ? row.executionTaskId : row.taskId, title: row.title, isSelected: row.enabled && row.compatible, isEnabled: row.enabled,
+    const task = { taskId: row.taskId, executionTaskId: repetitionLimit === undefined ? undefined : row.taskId, title: row.title, isSelected: row.enabled && row.compatible, isEnabled: row.enabled,
       ...(row.known && !row.item.remark && !row.item.display_name_override ? { titleLocales: nexusTaskLocales(row.definition?.name ?? row.item.name) } : {}),
       retrySafety: row.known && projected && (row.role === 'business' && row.count <= 100 || login && row.count === 1) ? 'safe' : 'unknown',
       ...(repetitionLimit === undefined ? {} : { repetitionLimit }),

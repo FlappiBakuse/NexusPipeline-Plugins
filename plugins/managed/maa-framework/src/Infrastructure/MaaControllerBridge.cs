@@ -23,7 +23,6 @@ internal sealed class MaaControllerBridge : IDisposable
     internal nint Table => table;
     internal nint EventPointer { get; }
     internal string? Fault => Volatile.Read(ref fault);
-    internal int DroppedEvents { get; private set; }
     internal MaaNativeEvent[] Events { get { lock (gate) return events.ToArray(); } }
 
     internal MaaControllerBridge(MaaNative native, IMaaController port, CancellationToken cancellation, Action requireCurrent)
@@ -106,7 +105,11 @@ internal sealed class MaaControllerBridge : IDisposable
             if (code is not ("Tasker.Task.Starting" or "Tasker.Task.Succeeded" or "Tasker.Task.Failed")) return;
             using var json = JsonDocument.Parse(Read(details, 65536));
             if (!json.RootElement.TryGetProperty("task_id", out var id) || !id.TryGetInt64(out var task) || task < 1) throw new IOException("maa_task_event_invalid");
-            lock (gate) { if (events.Count == 256) { events.Dequeue(); DroppedEvents++; } events.Enqueue(new(task, code)); }
+            lock (gate)
+            {
+                if (events.Count == 256) events.Dequeue();
+                events.Enqueue(new(task, code));
+            }
         }
         catch (Exception failure) { RecordFault(failure); }
         finally { Exit(); }

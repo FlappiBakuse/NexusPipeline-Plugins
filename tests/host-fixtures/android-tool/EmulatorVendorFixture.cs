@@ -11,8 +11,8 @@ internal static class EmulatorVendorFixture
         var path = Path.Combine(root, "fixture-vendor.json");
         if (!File.Exists(path)) return null;
         var input = JsonNode.Parse(File.ReadAllBytes(path))!.AsObject();
-        var vendor = input["vendor"]!.GetValue<string>(); var nonce = input["nonce"]!.GetValue<string>();
-        if ((args.SequenceEqual(new[] { "list2" }) || args.SequenceEqual(new[] { "list" })) && File.Exists(Path.Combine(root, "fixture-enumeration-delay")))
+        var nonce = input["nonce"]!.GetValue<string>();
+        if (args.SequenceEqual(new[] { "list2" }) && File.Exists(Path.Combine(root, "fixture-enumeration-delay")))
         {
             using var process = Process.GetCurrentProcess();
             File.WriteAllBytes(Path.Combine(root, "fixture-enumeration-wait.json"), JsonSerializer.SerializeToUtf8Bytes(new
@@ -20,27 +20,26 @@ internal static class EmulatorVendorFixture
             await Task.Delay(Timeout.InfiniteTimeSpan);
         }
         if (args.SequenceEqual(new[] { "--fixture-vm", nonce })) return await WaitAsync(root, nonce);
-        if (args.SequenceEqual(new[] { "list2" }) && vendor == "ldplayer")
-        { Console.Write("0,Controlled VM,0,0,0,-1,-1\n"); return 0; }
-        if (args.SequenceEqual(new[] { "list" }) && vendor == "nox")
-        { Console.Write("nox,Controlled VM,0,0,0,-1\n"); return 0; }
-        var launch = vendor switch
-        {
-            "ldplayer" => args.SequenceEqual(new[] { "launch", "--index", "0" }),
-            "nox" => args.SequenceEqual(new[] { "launch", "-name:Controlled VM" }) || args.SequenceEqual(new[] { "launch", "-index:0" }),
-            "bluestacks" => args.SequenceEqual(new[] { "--instance", "Pie64" }), _ => false
-        };
-        var quit = vendor switch
-        {
-            "ldplayer" => args.SequenceEqual(new[] { "quit", "--index", "0" }),
-            "nox" => args.SequenceEqual(new[] { "quit", "-name:Controlled VM" }) || args.SequenceEqual(new[] { "quit", "-index:0" }), _ => false
-        };
-        if (!launch && !quit) return null;
         var devicePath = Path.Combine(root, "fixture-device.json");
+        if (args.SequenceEqual(new[] { "list2" }))
+        {
+            var current = ReadDevice(devicePath).AsObject();
+            if (!current["online"]!.GetValue<bool>()) Console.WriteLine("0,Controlled VM,0,0,0,-1,-1,1280,720,240");
+            else if (current["bootPolls"] is JsonValue pending && pending.GetValue<int>() > 0)
+            {
+                current["bootPolls"] = pending.GetValue<int>() - 1;
+                WriteDevice(devicePath, current);
+                Console.WriteLine("0,Controlled VM,0,0,2,123,-1,1280,720,240");
+            }
+            else Console.WriteLine("0,Controlled VM,0,0,1,123,456,1280,720,240");
+            return 0;
+        }
+        var launch = args.SequenceEqual(new[] { "launch", "--index", "0" });
+        var quit = args.SequenceEqual(new[] { "quit", "--index", "0" });
+        if (!launch && !quit) return null;
         var device = ReadDevice(devicePath)!.AsObject(); device["online"] = launch;
-        File.WriteAllBytes(devicePath + ".vendor", JsonSerializer.SerializeToUtf8Bytes(device)); File.Move(devicePath + ".vendor", devicePath, true);
+        WriteDevice(devicePath, device);
         if (!launch) return 0;
-        if (vendor == "bluestacks") return await WaitAsync(root, nonce);
         var start = new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = false, CreateNoWindow = true };
         start.ArgumentList.Add("--fixture-vm"); start.ArgumentList.Add(nonce);
         using var child = Process.Start(start) ?? throw new IOException("fixture_vm_start_failed");
@@ -55,6 +54,12 @@ internal static class EmulatorVendorFixture
         // The device command atomically replaces this file while the owned VM polls it.
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         return JsonNode.Parse(stream)!;
+    }
+
+    private static void WriteDevice(string path, JsonObject device)
+    {
+        File.WriteAllBytes(path + ".vendor", JsonSerializer.SerializeToUtf8Bytes(device));
+        File.Move(path + ".vendor", path, true);
     }
 
     private static async Task<int> WaitAsync(string root, string nonce)

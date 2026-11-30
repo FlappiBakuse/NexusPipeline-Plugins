@@ -132,6 +132,21 @@ internal sealed class CredentialEditor : IDisposable
             if (field.Pending == binding.Nonce || field.AcceptedLogin == binding.Nonce) CancelLogin(client, binding.Platform);
         }
     }
+    internal CredentialEditorView DiscardLogins(CheckInClient client)
+    {
+        lock (fields)
+        {
+            Require(client);
+            foreach (var field in fields.Values)
+            {
+                if (field.Pending is null && field.Candidate is null && field.Previous is null && field.AcceptedLogin is null) continue;
+                field.Candidate?.Dispose(); field.Previous?.Material?.Dispose();
+                field.Candidate = null; field.CandidateId = null; field.Previous = null;
+                field.Pending = null; field.AcceptedLogin = null; field.Generation++; revision++;
+            }
+            return View(client);
+        }
+    }
     internal CredentialMaterial? Candidate(CheckInClient client, string platform, long generation)
     {
         lock (fields)

@@ -9,10 +9,11 @@ internal sealed record CheckInLoginCandidate(string CandidateId, long FieldGener
 internal sealed class CheckInBrowserLogins(CheckInEditors editors, ICheckInNativeLogin native, ICheckInBrowserCapture capture,
     Func<string, CredentialMaterial, CancellationToken, Task<CredentialMaterial>> verify) : IDisposable
 {
-    private sealed class Session(CheckInClient client, CredentialLoginBinding binding) : IDisposable
+    private sealed class Session(CheckInClient client, CredentialLoginBinding binding, Guid attemptId) : IDisposable
     {
         internal readonly CheckInClient Client = client;
         internal readonly CredentialLoginBinding Binding = binding;
+        internal readonly Guid AttemptId = attemptId;
         internal readonly CancellationTokenSource Cancellation = CancellationTokenSource.CreateLinkedTokenSource(client.Lifetime);
         internal bool Accepted;
         private int disposed;
@@ -21,13 +22,14 @@ internal sealed class CheckInBrowserLogins(CheckInEditors editors, ICheckInNativ
     private readonly Dictionary<(Guid Client, string Editor, string Platform), Session> sessions = [];
     private bool disposed;
     internal async ValueTask<CheckInLoginCandidate> BeginAsync(CheckInClient client, string editorId, string platform,
-        long generation, CancellationToken cancellationToken)
+        long generation, Guid attemptId, CancellationToken cancellationToken)
     {
         client.Require(); var policy = LoginPolicies.For(platform); await native.RequireAsync(client, cancellationToken);
         var key = (client.ClientId, editorId, platform); Session session;
         lock (sessions)
         {
             ObjectDisposedException.ThrowIf(disposed, this);
+            cancellationToken.ThrowIfCancellationRequested();
             foreach (var old in sessions.Where(pair => pair.Value.Client.Lifetime.IsCancellationRequested).Select(pair => pair.Key).ToArray())
             { sessions[old].Dispose(); sessions.Remove(old); }
             if (sessions.TryGetValue(key, out var previous))
@@ -36,7 +38,7 @@ internal sealed class CheckInBrowserLogins(CheckInEditors editors, ICheckInNativ
                 previous.Dispose(); sessions.Remove(key);
             }
             if (sessions.Count >= 256) throw new CheckInFailure("credential_login_limit");
-            session = new(client, editors.Get(client, editorId).Prepare(client, platform, generation)); sessions.Add(key, session);
+            session = new(client, editors.Get(client, editorId).Prepare(client, platform, generation), attemptId); sessions.Add(key, session);
         }
         CredentialMaterial? validated = null;
         try
@@ -80,7 +82,9 @@ internal sealed class CheckInBrowserLogins(CheckInEditors editors, ICheckInNativ
             throw;
         }
     }
-    internal async ValueTask CancelAsync(CheckInClient client, string editorId, string platform, CancellationToken cancellationToken)
+    internal ValueTask CancelAsync(CheckInClient client, string editorId, string platform, Guid attemptId, CancellationToken cancellationToken) =>
+        CancelSessionAsync(client, editorId, platform, attemptId, cancellationToken);
+    private async ValueTask CancelSessionAsync(CheckInClient client, string editorId, string platform, Guid? attemptId, CancellationToken cancellationToken)
     {
         Session? session; var key = (client.ClientId, editorId, platform);
         lock (sessions)
@@ -89,6 +93,7 @@ internal sealed class CheckInBrowserLogins(CheckInEditors editors, ICheckInNativ
             session = sessions.GetValueOrDefault(key);
             if (session is null) return;
             if (session.Client.ActivationScopeId != client.ActivationScopeId) throw new CheckInFailure("credential_editor_owner_mismatch");
+            if (attemptId is { } expected && session.AttemptId != expected) return;
             sessions.Remove(key); session.Dispose();
             editors.Get(client, editorId).CancelBoundLogin(client, session.Binding);
         }
@@ -98,7 +103,7 @@ internal sealed class CheckInBrowserLogins(CheckInEditors editors, ICheckInNativ
     {
         _ = editors.Get(client, editorId);
         foreach (var platform in CheckInCatalog.Platforms.Where(platform => platform.Id != "tajiduo"))
-            await CancelAsync(client, editorId, platform.Id, cancellationToken);
+            await CancelSessionAsync(client, editorId, platform.Id, null, cancellationToken);
     }
     internal void ForgetEditor(CheckInClient client, string editorId)
     {

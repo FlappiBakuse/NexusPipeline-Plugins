@@ -3,7 +3,6 @@ namespace NexusPipeline.Extensions.GameCheckIn;
 internal interface ICheckInExecutionPorts
 {
     ICheckInEffects Effects(Guid taskId, string platform, long expectedSecretRevision);
-    ICheckInCredentialRotation Rotation(Guid taskId, long expectedTaskRevision, long expectedSecretRevision);
     ValueTask<bool> IsStoppedAsync(Guid taskId, Guid runId, Guid attemptId, CancellationToken cancellationToken);
 }
 internal sealed class CheckInInterrupted(bool unknown) : OperationCanceledException
@@ -21,7 +20,7 @@ internal sealed class CheckInProtocols(ICheckInNetwork network, ICheckInExecutio
                 "skland" or "skport" => await new PassportCheckIn(network, effects, devices, clock).SignAsync(platform, game, credential.Material!, cancellationToken),
                 "kuro" => await new KuroCheckIn(network, effects).SignAsync(game, credential.Material!, task.Protocol.KuroDeviceId.ToString("D"),
                     task.Protocol.KuroDistinctId.ToString("D"), localDate, cancellationToken),
-                "tajiduo" => await new TajiduoCheckIn(network, effects, ports.Rotation(task.Id, task.Revision, credential.Revision), clock).SignAsync(credential.Material!, cancellationToken),
+                "tajiduo" => await new TajiduoCheckIn(network, effects, clock).SignAsync(credential.Material!, cancellationToken),
                 _ => throw new CheckInFailure("checkin_platform_unknown") };
             return effects.Uncertain && !result.Success ? result with { EffectState = "unknown" } : result;
         }

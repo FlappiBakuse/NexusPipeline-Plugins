@@ -13,7 +13,7 @@ const selector = field => ['instances', { match: { property: 'id', value: 'stabl
 export function cases(invoke) {
   const rows = [], sources = metadata();
   const add = (name, value, expect, error, sourceFiles = sources) => rows.push({ name, input: value, sourceFiles, expect, ...(error ? { error } : {}) });
-  const current = localizedTasks.filter(([name]) => !['DevTest', 'WebEvent202605'].includes(name));
+  const current = localizedTasks;
   const localizedMetadata = metadata();
   localizedMetadata['interface.json'].task = current.map(([name, entry]) => ({ name, entry }));
   add('all supported task identities carry both frozen title locales',

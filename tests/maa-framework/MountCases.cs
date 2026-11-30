@@ -33,7 +33,7 @@ internal static class MountCases
         run("mount-selection-cannot-supply-fabricated-metadata", () => {
             var source = SelectedSourceFixture.Create(); source.Mounts.Clear();
             var node = JsonSerializer.SerializeToNode(BundleCases.Selection)!.AsObject();
-            node["Configurations"] = JsonSerializer.SerializeToNode(new[] { new SourceConfiguration("fake", "mxu.json", 1, 1,
+            node["Configurations"] = JsonSerializer.SerializeToNode(new[] { new SourceConfiguration("fake", "config/mxu.json", 1, 1,
                 new string('a', 64), new string('b', 64), SourceEntryKind.File, true, "one") });
             using var selection = JsonDocument.Parse(node.ToJsonString());
             Reject(() => new MaaProjectCompiler().CompileAsync(source, selection.RootElement, default).GetAwaiter().GetResult());
@@ -47,7 +47,7 @@ internal static class MountCases
         run("mount-directory-grant-does-not-cover-a-prefix-sibling-or-directory-itself-as-file", () => {
             var source = SelectedSourceFixture.Create(); source.Mounts.Clear(); source.Mount("mxu", SourceEntryKind.Directory, "one");
             Reject(() => Compile(source));
-            source.Mounts.Clear(); source.Mount("mxu.json", SourceEntryKind.Directory, "one"); Reject(() => Compile(source));
+            source.Mounts.Clear(); source.Mount("config/mxu.json", SourceEntryKind.Directory, "one"); Reject(() => Compile(source));
             Assert(source.Reads.Count == 0);
         });
         run("mount-revision-change-during-a-real-source-read-rejects-the-compilation", () => {

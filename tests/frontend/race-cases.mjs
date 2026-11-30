@@ -59,7 +59,10 @@ async function mountCheckin(page, delayed = false, withTasks = false, deferredSm
         window.smsCalls++;
         return new Promise((resolve, reject) => { window.smsResolve = resolve; window.smsReject = reject; });
       } : async () => {},
-      loginTajiduo:()=>new Promise(resolve=>window.loginRequests.push(resolve)),
+      loginTajiduo:(_id,_phone,_value,_mode,_editor,signal)=>new Promise(resolve=>{
+        window.loginSignal = signal;
+        window.loginRequests.push(resolve);
+      }),
       cancelTajiduo:async id=>{
         if (id !== active) return;
         window.canceledLogins.push(id);
@@ -75,7 +78,7 @@ async function mountCheckin(page, delayed = false, withTasks = false, deferredSm
 }
 
 export async function runRaceCases({page,test}) {
-  await test('checkin login keeps mode drafts separate and preserves field and footer order',async()=>{
+  await test('checkin login keeps mode inputs separate and preserves field and footer order',async()=>{
     await mountCheckin(page);await page.getByText('添加签到任务',{exact:true}).click();
     await enterCheckinSettings(page);
     await page.getByText('塔吉多登录',{exact:true}).click();
@@ -87,7 +90,7 @@ export async function runRaceCases({page,test}) {
     if(await login.getByText('发送验证码',{exact:true}).isVisible())throw Error('Password mode kept the SMS action');
     await login.getByRole('textbox',{name:'密码',exact:true}).fill('fixture-private-password');
     await choose(login.locator('nexus-select'),'sms');
-    if(await login.getByRole('textbox',{name:'短信验证码',exact:true}).inputValue()!=='fixture-private-code')throw Error('SMS mode restored a different draft');
+    if(await login.getByRole('textbox',{name:'短信验证码',exact:true}).inputValue()!=='fixture-private-code')throw Error('SMS mode restored a different input');
     const cancelBox=await login.getByRole('button',{name:'取消',exact:true}).boundingBox();
     const submitBox=await login.getByRole('button',{name:'登录',exact:true}).boundingBox();
     if(!cancelBox||!submitBox||cancelBox.x+cancelBox.width>submitBox.x)throw Error('Login actions are not visible in cancel then submit order');
@@ -116,6 +119,12 @@ export async function runRaceCases({page,test}) {
     if (!await cooldown.isDisabled()) throw Error('SMS action was available during the cooldown');
     if(await page.evaluate(()=>window.smsCalls)!==2)throw Error('SMS throttle sent an extra request');
     await login.getByText('取消',{exact:true}).click();
+    await login.waitFor({state:'detached'});
+    await page.getByText('塔吉多登录',{exact:true}).click();
+    const send = login.getByRole('button',{name:'发送验证码',exact:true});
+    await send.waitFor();
+    if(!await send.isEnabled() || await login.getByRole('status').filter({hasText:'验证码已发送'}).count())
+      throw Error('Reopened login kept the previous countdown or success message');
   });
   await test('maa import preview freezes selection and rejects stale confirmation',async()=>{
     await mountMaa(page);
@@ -219,7 +228,7 @@ export async function runRaceCases({page,test}) {
     await page.evaluate(()=>window.fixture.cleanup());
     await page.evaluate(async()=>{window.loginRequests[0]({candidateId:'parent-late',platformId:'tajiduo'});await new Promise(resolve=>setTimeout(resolve,0));});
     if(await page.locator('.checkin-editor').count()||!await page.evaluate(()=>window.closedSessions.includes('editor-a')
-      &&window.canceledLogins.join(',')==='login-1'&&window.loginInput.value===''))throw Error('Parent close kept its login owner or secret');
+      &&window.loginSignal.aborted&&window.loginInput.value===''))throw Error('Parent close kept its login owner or secret');
   });
   await test('checkin state updates preserve row focus and expansion',async()=>{
     await mountCheckin(page,false,true);

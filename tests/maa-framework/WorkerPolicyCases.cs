@@ -91,7 +91,7 @@ internal static class WorkerPolicyCases
             pretask["id"] = "prepare-1"; pretask["taskName"] = "__MXU_PRETASK__prepare"; pretask["optionValues"] = new JsonObject();
             profile["instances"]![0]!["tasks"]!.AsArray().Insert(0, pretask);
         }
-        var source = new MaaSourceSet([CompilerFixture.Input("assets/interface.json", pi.ToJsonString()), CompilerFixture.Input("mxu.json", profile.ToJsonString())]);
+        var source = new MaaSourceSet([CompilerFixture.Input("assets/interface.json", pi.ToJsonString()), CompilerFixture.Input("config/mxu.json", profile.ToJsonString())]);
         var bundle = MaaCompilationBundle.Build(source, BundleCases.Selection with
             { Runtime = new("assets/native", new Dictionary<string, string>(), []) });
         var plan = MaaRuntimePlan.Read(bundle.Artifact, bundle.Pi.Artifact, JsonSerializer.Deserialize<JsonElement>(bundle.Execution));

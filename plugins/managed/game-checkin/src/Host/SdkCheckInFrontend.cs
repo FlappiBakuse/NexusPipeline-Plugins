@@ -7,8 +7,10 @@ internal sealed class SdkCheckInFrontend(CheckInFrontend application, CheckInCli
     internal static IReadOnlyList<FrontendOperation> Declarations { get; } = [
         new("read-state", FrontendAccess.Read), new("read-editor", FrontendAccess.Read), new("read-publication", FrontendAccess.Read),
         new("open-editor", FrontendAccess.Write), new("close-editor", FrontendAccess.Write),
+        new("discard-editor-logins", FrontendAccess.Write),
         new("save-task", FrontendAccess.Write), new("delete-task", FrontendAccess.Write), new("reorder-tasks", FrontendAccess.Write), new("run-task", FrontendAccess.Write),
-        new("confirm-reveal", FrontendAccess.RevealSecret), new("reveal-credential", FrontendAccess.RevealSecret),
+        new("read-reveal-grant", FrontendAccess.RevealSecret), new("confirm-reveal", FrontendAccess.RevealSecret),
+        new("reveal-credential", FrontendAccess.RevealSecret),
         new("begin-browser-login", FrontendAccess.Desktop), new("cancel-browser-login", FrontendAccess.Write),
         new("prepare-tajiduo", FrontendAccess.Desktop), new("send-tajiduo-code", FrontendAccess.Desktop), new("login-tajiduo", FrontendAccess.Desktop), new("cancel-tajiduo", FrontendAccess.Write)
     ];

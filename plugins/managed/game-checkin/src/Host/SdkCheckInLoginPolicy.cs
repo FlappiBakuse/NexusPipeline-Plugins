@@ -21,17 +21,14 @@ internal sealed class SdkCheckInLoginPolicy
         var ready = new List<IReadOnlyList<string>>(); var equal = new List<IReadOnlyList<string>>(); var checks = new List<LoginValueCheck>();
         if (source.Platform is "cn" or "os")
         {
-            var token = source.Platform == "cn" ? "cookie_token" : "ltoken"; var account = source.Platform == "cn" ? "account_id" : "ltuid";
+            var (token, account, _) = LoginPolicies.HoyoCookieNames(source.Platform);
             foreach (var domain in domains)
-                foreach (var suffix in new[] { "_v2", "" })
-                    ready.Add([cookies.Single(cookie => cookie.Domain == domain && cookie.Name == token + suffix).Id,
-                        cookies.Single(cookie => cookie.Domain == domain && cookie.Name == account + suffix).Id]);
-            equal.Add(cookies.Where(cookie => cookie.Name == account || cookie.Name == account + "_v2").Select(cookie => cookie.Id).ToArray());
-            foreach (var group in cookies.GroupBy(cookie => cookie.Name).Where(group => group.Count() > 1 && group.Key != account && group.Key != account + "_v2"))
+                ready.Add([cookies.Single(cookie => cookie.Domain == domain && cookie.Name == token).Id,
+                    cookies.Single(cookie => cookie.Domain == domain && cookie.Name == account).Id]);
+            foreach (var group in cookies.GroupBy(cookie => cookie.Name).Where(group => group.Count() > 1))
                 equal.Add(group.Select(cookie => cookie.Id).ToArray());
             checks.AddRange(cookies.Select(cookie => new LoginValueCheck(cookie.Id,
-                cookie.Name == account || cookie.Name == account + "_v2" ? "digits" : "cookie", [],
-                cookie.Name == account || cookie.Name == account + "_v2" ? 32 : 16384)));
+                cookie.Name == account ? "digits" : "cookie", [], cookie.Name == account ? 32 : 16384)));
         }
         else if (source.Platform == "skland")
         { ready.Add(["passport-token", "device"]); checks.Add(new("device", "header", ["id"], 16384)); }

@@ -13,7 +13,7 @@ async function mount(page, reject) {
       window.publicationCalls.push({ operation, input: structuredClone(input), operationId, phase: window.publicationPhase, aborted: signal.aborted });
       if (['open-editor', 'read-editor'].includes(operation)) return { ok: true, value: editor };
       if (operation === 'save-task') {
-        if (window.rejectPublication) return { ok: false, error: { code: 'credential_field_stale' } };
+        if (window.rejectPublication) return { ok: false, error: { code: window.rejectPublication } };
         if (reject) return { ok: true, value: state };
         throw new Error('controlled lost write response');
       }
@@ -66,12 +66,15 @@ export async function checkinPublicationCases({ page, test }) {
       throw Error('Publication reconciliation replaced identity or replayed a write');
   });
 
-  await test('checkin production transport leaves explicit business rejection editable', async () => {
-    await mount(page, true);
+  for (const [caseName, code, message] of [
+    ['explicit business rejection', 'credential_field_stale', '凭据草稿已更新，请重新打开编辑器。'],
+    ['active login rejection', 'credential_login_busy', '请等待登录窗口关闭。']
+  ]) await test(`checkin production transport leaves ${caseName} editable`, async () => {
+    await mount(page, code);
     await leaveCheckinSettings(page);
     const editor = page.locator('.checkin-editor');
     const save = editor.getByRole('button', { name: '保存', exact: true });
-    await save.click(); await page.getByText('凭据草稿已更新，请重新打开编辑器。', { exact: true }).waitFor();
+    await save.click(); await page.getByText(message, { exact: true }).waitFor();
     if (await save.isDisabled() || await editor.getByRole('button', { name: '检查保存结果', exact: true }).isVisible())
       throw Error('Explicit rejection became an unknown write');
     await page.evaluate(() => { window.rejectPublication = false; });

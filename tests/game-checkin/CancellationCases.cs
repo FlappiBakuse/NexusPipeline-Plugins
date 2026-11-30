@@ -26,12 +26,40 @@ internal static class CancellationCases
             using var fixture = new FrontendFixture(true); var editor = fixture.Editors.Add(fixture.Client, null, 0, new Dictionary<string, SavedCredentialField>());
             var capture = new ThrowingCapture(); using var browser = new CheckInBrowserLogins(fixture.Editors, new FrontendNativeProof(true), capture,
                 (_, material, _) => Task.FromResult(material.Copy()));
-            var login = browser.BeginAsync(fixture.Client, editor.Id, "cn", 0, default).AsTask();
-            browser.CancelAsync(fixture.Client, editor.Id, "cn", default).AsTask().GetAwaiter().GetResult();
+            var attemptId = Guid.NewGuid();
+            var login = browser.BeginAsync(fixture.Client, editor.Id, "cn", 0, attemptId, default).AsTask();
+            browser.CancelAsync(fixture.Client, editor.Id, "cn", attemptId, default).AsTask().GetAwaiter().GetResult();
             try { login.GetAwaiter().GetResult(); throw new InvalidOperationException("cancelled_login_accepted"); } catch (OperationCanceledException) { }
             var view = editor.View(fixture.Client).Fields["cn"]; Assert(view.CandidateId is null && capture.Cancels == 1);
             _ = editor.Prepare(fixture.Client, "cn", view.FieldGeneration);
         });
+        run("cancel-before-browser-readiness-does-not-open-a-capture-or-change-generation", () =>
+        {
+            using var fixture = new FrontendFixture(true); using var owner = new CancellationTokenSource();
+            var editor = fixture.Editors.Add(fixture.Client, null, 0, new Dictionary<string, SavedCredentialField>());
+            var native = new DelayedNativeProof(); var capture = new UntouchedCapture();
+            using var browser = new CheckInBrowserLogins(fixture.Editors, native, capture, (_, material, _) => Task.FromResult(material.Copy()));
+            var attemptId = Guid.NewGuid();
+            var login = browser.BeginAsync(fixture.Client, editor.Id, "cn", 0, attemptId, owner.Token).AsTask();
+            owner.Cancel(); browser.CancelAsync(fixture.Client, editor.Id, "cn", attemptId, default).AsTask().GetAwaiter().GetResult();
+            native.Ready.SetResult();
+            try { login.GetAwaiter().GetResult(); throw new InvalidOperationException("cancelled_login_accepted"); } catch (OperationCanceledException) { }
+            Assert(capture.Opens == 0 && editor.View(fixture.Client).Fields["cn"].FieldGeneration == 0);
+        });
+    }
+    private sealed class DelayedNativeProof : ICheckInNativeLogin
+    {
+        internal readonly TaskCompletionSource Ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public ValueTask<CheckInNativeAvailability> ReadAsync(CheckInClient client, CancellationToken cancellationToken) => new(new CheckInNativeAvailability(true, true));
+        public ValueTask RequireAsync(CheckInClient client, CancellationToken cancellationToken) => new(Ready.Task);
+    }
+    private sealed class UntouchedCapture : ICheckInBrowserCapture
+    {
+        internal int Opens;
+        public ValueTask<BrowserCredentialCapture> CaptureAsync(CheckInClient client, CheckInLoginPolicy policy, Guid nonce, Func<BrowserCredentialCapture, CancellationToken, ValueTask<bool>> validate, CancellationToken cancellationToken)
+        { Opens++; cancellationToken.ThrowIfCancellationRequested(); throw new InvalidOperationException("unexpected_capture"); }
+        public ValueTask CancelAsync(CheckInClient client, Guid nonce, CancellationToken cancellationToken) => ValueTask.CompletedTask;
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
     private sealed class ThrowingCapture : ICheckInBrowserCapture
     {

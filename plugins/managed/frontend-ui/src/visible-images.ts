@@ -21,9 +21,11 @@ export function createImageQueue(signal: AbortSignal, maximum = 4) {
   const dispose = () => { closed = true; observer.disconnect(); jobs.clear(); queue.length = 0; };
   signal.addEventListener('abort', dispose, { once: true });
   return {
-    observe(element: Element, load: () => Promise<void>) {
+    observe(element: Element, load: () => Promise<void>, immediate = false) {
       if (closed || signal.aborted || jobs.has(element)) return;
-      jobs.set(element, load); observer.observe(element);
+      jobs.set(element, load);
+      if (immediate) { queue.push(element); pump(); }
+      else observer.observe(element);
     },
     unobserve(element: Element) { observer.unobserve(element); jobs.delete(element); },
     dispose,

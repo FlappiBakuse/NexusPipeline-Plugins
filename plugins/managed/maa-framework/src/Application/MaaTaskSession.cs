@@ -31,10 +31,8 @@ internal sealed class MaaTaskSession : IAsyncDisposable
     private static int runtimeOwner;
     private bool ownsRuntime;
     internal bool IsDrained { get { lock (gate) return cleaned; } }
-    internal long StopTaskId => Interlocked.Read(ref stopId);
     internal MaaNativeTaskFact[] Facts { get { lock (gate) return facts.ToArray(); } }
     internal MaaNativeEvent[] Events => callbacks?.Events ?? [];
-    internal int DroppedEvents => callbacks?.DroppedEvents ?? 0;
     internal int AcceptedWaits => waits?.Accepted ?? 0;
     internal MaaOutputSnapshot? Outputs { get; private set; }
 

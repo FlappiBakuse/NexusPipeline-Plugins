@@ -5,17 +5,26 @@ internal static class SessionCases
 {
     internal static void Run(Action<string, Action> run)
     {
-        foreach (var vendor in EmulatorVendors.All)
+        run("bluestacks-attaches-captures-and-does-not-control-device-power", () => {
+            var target = Target(EmulatorVendors.BlueStacks); var host = new Host(target) { Owned = false };
+            var session = new EmulatorSession(host, target);
+            session.StartAsync(default).GetAwaiter().GetResult(); session.StartAsync(default).GetAwaiter().GetResult();
+            Assert(session.CaptureAsync(default).GetAwaiter().GetResult().MediaId == "host-media");
+            foreach (var selected in new[] { false, true })
+                Reject(() => session.CloseAsync(selected, default).GetAwaiter().GetResult(), "emulator_power_control_unavailable");
+            session.CancelAsync(default).GetAwaiter().GetResult();
+            Assert(host.Connects == 1 && host.Commands.Count == 0 && host.Shutdowns == 0 && host.Stops.Count == 0 && host.Cancelled is null);
+        });
+        const string vendor = EmulatorVendors.LdPlayer;
         {
             run("vendor-start-probe-capture-and-explicit-close/" + vendor, () => {
                 var target = Target(vendor); var host = new Host(target); var session = new EmulatorSession(host, target);
                 session.StartAsync(default).GetAwaiter().GetResult(); session.StartAsync(default).GetAwaiter().GetResult();
                 Assert(host.Commands.Count == 1 && host.Commands[0].ToolId == target.Installation.Control.Id);
-                var expected = vendor switch { EmulatorVendors.LdPlayer => new[] { "launch", "--index", "0" }, EmulatorVendors.Nox => new[] { "launch", "-name:NoxPlayer" }, _ => new[] { "--instance", "Pie64" } };
+                var expected = new[] { "launch", "--index", "0" };
                 Assert(host.Commands[0].Arguments.SequenceEqual(expected)); Assert(session.CaptureAsync(default).GetAwaiter().GetResult().MediaId == "host-media");
                 session.CloseAsync(true, default).GetAwaiter().GetResult(); Assert(host.OfflineCalls > 0 && host.Stops.Count == 0);
-                if (vendor == EmulatorVendors.BlueStacks) Assert(host.Commands.Count == 1 && host.Shutdowns == 1);
-                else Assert(host.Commands[1].Arguments[0] == "quit" && host.Commands[1].Arguments.SequenceEqual(vendor == EmulatorVendors.LdPlayer ? new[] { "quit", "--index", "0" } : new[] { "quit", "-name:NoxPlayer" }));
+                Assert(host.Commands[1].Arguments.SequenceEqual(new[] { "quit", "--index", "0" }));
             });
             run("cancel-only-host-owned-action-and-never-unowned-selected-vm/" + vendor, () => {
                 var target = Target(vendor); var host = new Host(target) { Owned = false }; var session = new EmulatorSession(host, target);
@@ -23,13 +32,14 @@ internal static class SessionCases
                 Assert(host.Cancelled == "host-action" && host.Shutdowns == 0 && host.Stops.Count == 0);
                 Reject(() => session.CloseAsync(false, default).GetAwaiter().GetResult(), "emulator_instance_not_owned");
             });
-            run("shutdown-fallback-needs-same-frozen-host-process/" + vendor, () => {
-                var target = Target(vendor); var host = new Host(target) { Offline = false }; var session = new EmulatorSession(host, target);
-                session.StartAsync(default).GetAwaiter().GetResult(); host.Current = host.Current with { Processes = [host.Process with { StartedAt = host.Process.StartedAt.AddSeconds(1) }] };
-                Reject(() => session.CloseAsync(true, default).GetAwaiter().GetResult(), "emulator_shutdown_unconfirmed"); Assert(host.Stops.Count == 0);
-                host.Current = host.Current with { Processes = [host.Process] }; host.StoppedGoesOffline = true;
-                session.CloseAsync(true, default).GetAwaiter().GetResult(); Assert(host.Stops.Single() == host.Process.EvidenceId);
-            });
+            foreach (var quit in new[] { "completed", "exit", "timeout" })
+                run("shutdown-verifies-vendor-quit-without-another-device-action/" + quit, () => {
+                    var target = Target(vendor); var host = new Host(target) { Offline = false }; var session = new EmulatorSession(host, target);
+                    session.StartAsync(default).GetAwaiter().GetResult(); host.Launch = quit;
+                    Reject(() => session.CloseAsync(true, default).GetAwaiter().GetResult(), "emulator_shutdown_unconfirmed");
+                    Assert(host.Commands.Count == 2 && host.Commands[1].Arguments.SequenceEqual(new[] { "quit", "--index", "0" }) &&
+                        host.Shutdowns == 0 && host.Stops.Count == 0);
+                });
         }
         foreach (var state in new[] { "offline", "unauthorized", "reconnected" })
             run("adb-state-is-observable/" + state, () => {
@@ -70,7 +80,7 @@ internal static class SessionCases
         internal readonly List<string> Stops = [];
         internal string? Cancelled;
         internal string ProbeState = "online", Launch = "completed";
-        internal bool Owned = true, Offline = true, StoppedGoesOffline;
+        internal bool Owned = true, Offline = true;
         internal int Shutdowns, Captures, Connects, OfflineCalls;
         internal EmulatorCapture Image = new("captured", "host-media", "image/png", 1280, 720);
         internal Host(EmulatorTarget target) { Target = target; Process = Fixtures.Process(target); Current = new(target.Installation, target.Instance, [Process], "host-instance-generation"); }
@@ -85,7 +95,7 @@ internal static class SessionCases
         public ValueTask<bool> ShutdownAsync(EmulatorAdbSession session, CancellationToken cancellationToken) { Shutdowns++; return ValueTask.FromResult(true); }
         public ValueTask<bool> OfflineAsync(EmulatorAdbSession session, CancellationToken cancellationToken) { OfflineCalls++; return ValueTask.FromResult(Offline); }
         public ValueTask<bool> StopAsync(EmulatorTarget target, string processEvidenceId, CancellationToken cancellationToken)
-        { Stops.Add(processEvidenceId); if (StoppedGoesOffline) Offline = true; return ValueTask.FromResult(true); }
+        { Stops.Add(processEvidenceId); return ValueTask.FromResult(true); }
         public ValueTask CancelAsync(string actionId, CancellationToken cancellationToken) { Cancelled = actionId; return ValueTask.CompletedTask; }
     }
 }

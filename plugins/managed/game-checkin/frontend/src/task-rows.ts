@@ -207,49 +207,39 @@ export class TaskRows {
     }
     head.append(handle, avatar, copy, actions);
     element.append(head);
-    const runs = task.runs || (task.recentRun ? [task.recentRun] : []);
-    if (runs.length) element.append(this.records(panel, runs, state));
+    if (task.recentRun) element.append(this.record(panel, task.recentRun, state));
     return { element, owner, fingerprint: '' };
   }
 
-  private records(panel: Panel, runs: readonly CheckInRun[], state: CheckInState): HTMLDetailsElement {
+  private record(panel: Panel, run: CheckInRun, state: CheckInState): HTMLDetailsElement {
     const details = document.createElement('details');
     details.className = 'checkin-records';
     details.append(recordSummary(panel, '运行记录'));
-    const list = document.createElement('ol');
-    for (const run of runs) {
-      const item = document.createElement('li'),
-        heading = document.createElement('div');
-      heading.className = 'checkin-run-heading';
-      const time = document.createElement('time');
-      bindLocale(panel.t, panel.signal, time, 'textContent', () => {
-        time.textContent = this.date(run.completedAt || run.startedAt);
-      });
-      heading.append(time);
-      this.badge(
-        panel,
-        heading,
-        statusLabels[run.status] || run.status,
-        run.status === 'success' ? 'success' : 'warning'
-      );
-      item.append(heading);
-      for (const result of run.results) {
-        const platform = state.platforms.find((value) => value.id === result.platform),
-          text = document.createElement('p');
-        text.textContent = `${platform?.name || result.platform} · ${platform?.games.find((game) => game.id === result.gameCode)?.name || result.gameCode} · ${result.message}`;
-        item.append(text);
-      }
-      if (run.diagnostics?.length) {
-        const diagnostic = document.createElement('details'),
-          raw = document.createElement('pre');
-        diagnostic.dataset.runId = run.id || run.startedAt;
-        raw.textContent = JSON.stringify(run.diagnostics, null, 2);
-        diagnostic.append(recordSummary(panel, '本次脱敏诊断'), raw);
-        item.append(diagnostic);
-      }
-      list.append(item);
+    const item = document.createElement('div'), heading = document.createElement('div');
+    item.className = 'checkin-run';
+    heading.className = 'checkin-run-heading';
+    const time = document.createElement('time');
+    time.dateTime = run.completedAt || run.startedAt;
+    bindLocale(panel.t, panel.signal, time, 'textContent', () => {
+      time.textContent = this.date(time.dateTime);
+    });
+    heading.append(time);
+    this.badge(panel, heading, statusLabels[run.status] || run.status, run.status === 'success' ? 'success' : 'warning');
+    item.append(heading);
+    for (const result of run.results) {
+      const platform = state.platforms.find((value) => value.id === result.platform),
+        text = document.createElement('p');
+      text.textContent = `${platform?.name || result.platform} · ${platform?.games.find((game) => game.id === result.gameCode)?.name || result.gameCode} · ${result.message}`;
+      item.append(text);
     }
-    details.append(list);
+    if (run.diagnostics?.length) {
+      const diagnostic = document.createElement('details'), raw = document.createElement('pre');
+      diagnostic.dataset.runId = run.id || run.startedAt;
+      raw.textContent = JSON.stringify(run.diagnostics, null, 2);
+      diagnostic.append(recordSummary(panel, '本次脱敏诊断'), raw);
+      item.append(diagnostic);
+    }
+    details.append(item);
     return details;
   }
 

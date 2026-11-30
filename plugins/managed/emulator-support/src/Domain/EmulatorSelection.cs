@@ -46,19 +46,5 @@ internal static class EmulatorSelection
         if (target.Id != Identity(current, instance) || target.Fingerprint != Fingerprint(current, instance, target.Endpoint))
             throw new EmulatorFailure("emulator_target_changed");
     }
-    internal static EmulatorProcess? Process(EmulatorTarget target, EmulatorInstance current, IReadOnlyList<EmulatorProcess> processes, EmulatorProcess? frozen)
-    {
-        if (frozen is null || frozen.InstallationId != target.Installation.Id) return null;
-        if (target.Installation.Vendor == EmulatorVendors.BlueStacks)
-        { var blue = BlueStacksPolicy.Process(target, processes); return blue is not null && Same(blue, frozen) ? blue : null; }
-        if (current.Identity != target.Instance.Identity || current.Index != target.Instance.Index || current.ControlName != target.Instance.ControlName ||
-            current.ProcessId is null || target.Instance.ProcessId is null || current.ProcessId != target.Instance.ProcessId) return null;
-        var matches = processes.Where(process => process.InstallationId == target.Installation.Id && process.ProcessId == current.ProcessId && !string.IsNullOrWhiteSpace(process.EvidenceId) &&
-            process.StartedAt != default && process.ImagePhysicalId.Length > 0 && process.ImageSha256.Length == 64).ToArray();
-        return matches.Length == 1 && Same(matches[0], frozen) ? matches[0] : null;
-    }
-    private static bool Same(EmulatorProcess current, EmulatorProcess frozen) => current.EvidenceId == frozen.EvidenceId && current.ProcessId == frozen.ProcessId &&
-        current.StartedAt == frozen.StartedAt && current.ImagePhysicalId == frozen.ImagePhysicalId && current.ImageSha256 == frozen.ImageSha256 &&
-        current.Arguments.SequenceEqual(frozen.Arguments, StringComparer.Ordinal);
     private static string Hash<T>(T value) => Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(value)));
 }

@@ -22,6 +22,11 @@ internal sealed record MaaImportedProfile(string Kind, string InstanceId, string
 }
 internal static class MaaImportRules
 {
+    internal static bool IsMxuConfigurationPath(string path) =>
+        path.Equals("config/mxu.json", StringComparison.OrdinalIgnoreCase) ||
+        path.StartsWith("config/mxu-", StringComparison.OrdinalIgnoreCase) &&
+        path.EndsWith(".json", StringComparison.OrdinalIgnoreCase) && path.IndexOf('/', "config/".Length) < 0;
+
     internal static string Identity(string kind, string instance, string sourceId)
     {
         var digest = SHA256.HashData(Encoding.UTF8.GetBytes("nexus.maa.occurrence/1\n" + kind + "\n" + instance + "\n" + sourceId));

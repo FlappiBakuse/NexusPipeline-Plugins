@@ -33,6 +33,8 @@ export async function browserCases(page, checks, output, limit) {
   const enterSettings = () => editorButton('游戏自动签到').click();
   const leaveSettings = () => editorButton('返回上级').click();
   const save = () => editorButton('保存').click();
+  const eye = platform => page.locator('.checkin-credential').filter({ has: page.locator(`nexus-text-input[aria-label="${platform} 凭据"]`) })
+    .getByRole('button', { name: '显示凭据', exact: true });
   await check('empty default and the actual read-state game choices on the remote manual page', async () => {
     await reset(); await openNew(); await enterSettings();
     const expected = await page.evaluate(() => window.state.platforms.map(platform => [platform.name + ' 签到游戏',
@@ -64,7 +66,7 @@ export async function browserCases(page, checks, output, limit) {
     await time.getByRole('button', { name: '增加小时', exact: true }).click();
     await time.getByRole('button', { name: '增加分钟', exact: true }).press('Enter');
     await time.getByRole('button', { name: '执行时间', exact: true }).press('Escape');
-    await page.locator('.checkin-days').first().getByRole('button', { name: '日', exact: true }).click();
+    await page.locator('nexus-schedule-card .weekdays').first().getByRole('button', { name: '日', exact: true }).click();
     await page.getByRole('button', { name: '+ 添加定时', exact: true }).click();
     await save(); await page.locator('.checkin-editor').waitFor({ state: 'detached' });
     if (!await page.evaluate(() => window.saves.length === 1 && window.saves[0].newIdWasNull && window.saves[0].task.games.kuro.length === 2 &&
@@ -91,6 +93,74 @@ export async function browserCases(page, checks, output, limit) {
     await leaveSettings(); await editorButton('取消').click(); await editor.waitFor({ state: 'detached' });
     if (!await page.evaluate(() => window.calls.filter(call => ['confirm-reveal', 'reveal-credential'].includes(call.operation)).map(call => call.operation).join(',') === 'confirm-reveal,reveal-credential' && window.calls.filter(call => call.operation === 'reveal-credential').every(call => !!call.operationId) && window.saves.length === 0 &&
       [...document.querySelectorAll('input')].every(input => input.value !== 'synthetic-sensitive-canary'))) throw Error('Reveal leaked after editor cleanup');
+  });
+  await check('a live grant applies to another field and reopened editor, and an expired grant prompts again', async () => {
+    await reset(true);
+    await page.evaluate(() => { window.isLocal = true; window.credentialSource = 'manual'; });
+    const open = async () => {
+      await page.getByRole('button', { name: '编辑签到', exact: true }).click();
+      await enterSettings();
+    };
+    const revealed = platform => page.locator(`nexus-text-input[aria-label="${platform} 凭据"] input[type=text]`).waitFor();
+    await open();
+    await eye('库街区').click();
+    await page.locator('nexus-confirm-dialog').getByRole('button', { name: '确认', exact: true }).click();
+    await revealed('库街区');
+    await eye('米游社').click();
+    await revealed('米游社');
+    await leaveSettings(); await editorButton('取消').click(); await editor.waitFor({ state: 'detached' });
+    await open();
+    await eye('库街区').click();
+    await revealed('库街区');
+    assert.equal(await page.evaluate(() => window.calls.filter(call => call.operation === 'confirm-reveal').length), 1);
+    await page.evaluate(() => { window.confirmed = false; });
+    await eye('米游社').click();
+    await page.locator('nexus-confirm-dialog dialog').waitFor();
+  });
+  await check('Tajiduo announces the failed sign-in stage without showing response data', async () => {
+    await reset('native-login'); await openNew(); await enterSettings();
+    await editorButton('塔吉多登录').click();
+    const login = page.locator('.checkin-login-modal');
+    await fill('手机号', '13800000000');
+    await fill('短信验证码', '123456');
+    for (const [code, message] of [
+      ['tajiduo_sms_verification_rejected', '账号服务未通过本次短信验证码校验，请核对验证码。'],
+      ['tajiduo_account_login_rejected', '账号服务拒绝了本次登录请求。'],
+      ['tajiduo_community_login_rejected', '账号认证已通过，塔吉多社区拒绝了本次登录请求。'],
+      ['checkin_response_shape_unknown', '操作未完成，请查看诊断详情。错误码：checkin_response_shape_unknown']
+    ]) {
+      await page.evaluate(value => { window.tajiduoError = value; }, code);
+      await login.getByRole('button', { name: '登录', exact: true }).click();
+      await login.getByRole('alert').getByText(message, { exact: true }).waitFor();
+    }
+    assert.equal(await page.evaluate(() => window.saves.length), 0);
+  });
+  await check('latest run details use one unboxed disclosure with an adjacent marker', async () => {
+    await reset('history');
+    const records = page.locator('.checkin-records');
+    await records.locator(':scope > summary').press('Enter');
+    await records.getByText(/latest result/).waitFor();
+    assert.equal(await records.getByText(/earlier result/).count(), 0);
+    const [gap, border] = await records.evaluate(node => {
+      const summary = node.firstElementChild;
+      return [summary.lastElementChild.getBoundingClientRect().left - summary.firstElementChild.getBoundingClientRect().right,
+        getComputedStyle(node.querySelector('time').parentElement.parentElement).borderTopWidth];
+    });
+    assert.ok(gap >= 0 && gap <= 12, `Run marker gap ${gap}`);
+    assert.equal(border, '0px');
+  });
+  await check('credential field and eye share straight interior corners', async () => {
+    await reset(true); await page.evaluate(() => { window.isLocal = true; });
+    await page.addStyleTag({ content: ':root { --nx-radius-sm: 8px; }' });
+    await page.getByRole('button', { name: '编辑签到', exact: true }).click(); await enterSettings();
+    const group = page.locator('.checkin-credential-input').filter({ has: page.locator('nexus-text-input[aria-label="库街区 凭据"]') });
+    assert.deepEqual(await group.evaluate(node => {
+      const input = node.querySelector('nexus-text-input').shadowRoot.querySelector('input');
+      const button = node.querySelector('nexus-icon-button').shadowRoot.querySelector('button');
+      const inputStyle = getComputedStyle(input), buttonStyle = getComputedStyle(button);
+      return [inputStyle.borderTopLeftRadius, inputStyle.borderTopRightRadius, buttonStyle.borderTopLeftRadius,
+        buttonStyle.borderTopRightRadius, button.getBoundingClientRect().left - input.getBoundingClientRect().right];
+    }), ['8px', '0px', '0px', '8px', -1]);
   });
   await check('remote editing never requests disclosure and explicit clear still permits manual replacement', async () => {
     await reset(true); await page.evaluate(() => { window.credentialSource = 'manual'; }); await page.getByRole('button', { name: '编辑签到', exact: true }).click();

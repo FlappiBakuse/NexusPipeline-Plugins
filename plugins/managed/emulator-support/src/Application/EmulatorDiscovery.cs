@@ -42,14 +42,13 @@ internal sealed class EmulatorDiscovery(IEmulatorInventory host)
     {
         if (installation.Vendor == EmulatorVendors.BlueStacks)
         {
-            var configs = installation.Configurations.Where(config => EmulatorPaths.Name(config.RelativePath) == "bluestacks.conf").ToArray();
-            if (configs.Length != 1) throw new EmulatorFailure(configs.Length == 0 ? "bluestacks_config_missing" : "bluestacks_config_ambiguous");
-            return BlueStacksPolicy.Parse(configs[0]);
+            if (installation.Configurations.Count == 0) throw new EmulatorFailure("bluestacks_config_missing");
+            if (installation.Configurations.Count != 1) throw new EmulatorFailure("bluestacks_instance_ambiguous");
+            return BlueStacksPolicy.Parse(installation.Configurations[0]);
         }
-        var command = installation.Vendor == EmulatorVendors.LdPlayer ? LdPlayerPolicy.List(installation) : NoxPolicy.List(installation);
-        var result = await host.EnumerateAsync(installation, command, cancellationToken);
+        var result = await host.EnumerateAsync(installation, LdPlayerPolicy.List(installation), cancellationToken);
         if (result.State == "timeout") throw new EmulatorFailure("emulator_enumeration_timeout");
         if (result.State != "completed" || result.ExitCode != 0) throw new EmulatorFailure("emulator_enumeration_exit");
-        return installation.Vendor == EmulatorVendors.LdPlayer ? LdPlayerPolicy.Parse(result.StandardOutput) : NoxPolicy.Parse(result.StandardOutput, installation.Configurations);
+        return LdPlayerPolicy.Parse(result.StandardOutput);
     }
 }

@@ -6,28 +6,14 @@ internal static class EmulatorTargetPolicy
     {
         var installation = target.Installation;
         var instance = target.Instance;
-        var locations = new List<EmulatorInstanceLocation>();
-        if (installation.Vendor == EmulatorVendors.LdPlayer && instance.Index is { } index)
-            locations.Add(new(null, "vms/leidian" + index));
-        foreach (var config in installation.Configurations.Where(item => instance.ConfigIds.Contains(item.Id)))
+        if (installation.Vendor == EmulatorVendors.LdPlayer && instance.Index is >= 0)
+            return new([new(null, "vms/leidian" + instance.Index.Value)], LdPlayerPolicy.Control(target, true), LdPlayerPolicy.Control(target, false));
+        if (installation.Vendor == EmulatorVendors.BlueStacks && EmulatorPaths.Selector(instance.Identity))
         {
-            var directory = Path.GetDirectoryName(config.RelativePath)?.Replace('\\', '/');
-            if (installation.Vendor == EmulatorVendors.Nox && directory?.Split('/').Last() == instance.Identity)
-                locations.Add(new(config.Id, "."));
-            if (installation.Vendor == EmulatorVendors.BlueStacks)
-                locations.Add(new(config.Id, "Engine/" + instance.Identity));
+            var locations = installation.Configurations.Where(config => instance.ConfigIds.Contains(config.Id))
+                .Select(config => new EmulatorInstanceLocation(config.Id, instance.Identity)).ToArray();
+            return new(locations, null, null);
         }
-        return new(locations, Command(false), installation.Vendor == EmulatorVendors.BlueStacks ? null : Command(true));
-
-        EmulatorCommand Command(bool quit)
-        {
-            if (installation.Vendor == EmulatorVendors.LdPlayer && instance.Index is >= 0)
-                return new(installation.Control.Id, [quit ? "quit" : "launch", "--index", instance.Index.Value.ToString(System.Globalization.CultureInfo.InvariantCulture)]);
-            if (installation.Vendor == EmulatorVendors.Nox && (instance.Index is >= 0 || instance.ControlName is { } name && EmulatorPaths.Selector(name)))
-                return new(installation.Control.Id, [quit ? "quit" : "launch", instance.Index is { } number ? "-index:" + number.ToString(System.Globalization.CultureInfo.InvariantCulture) : "-name:" + instance.ControlName]);
-            if (installation.Vendor == EmulatorVendors.BlueStacks && !quit && EmulatorPaths.Selector(instance.Identity))
-                return new(installation.Control.Id, ["--instance", instance.Identity], true);
-            throw new EmulatorException("emulator_target_source_unbound");
-        }
+        throw new EmulatorException("emulator_target_source_unbound");
     }
 }

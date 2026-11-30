@@ -7,7 +7,7 @@ import { CredentialFields } from './credential-fields.js';
 import { gameSettingsEntry, taskBasicFields, taskGameFields, taskSchedules } from './task-fields.js';
 import { createIdentity } from '../../../frontend-ui/src/identity.js';
 import { draftPresentation } from '../../../frontend-ui/src/draft-presentation.js';
-import { credentialDraft, editorDraft, openDraft } from './editor-draft.js';
+import { credentialDraft, discardDraftLogins, editorDraft, openDraft } from './editor-draft.js';
 
 export async function openTaskEditor(
   surface: ExtensionSurface,
@@ -42,17 +42,28 @@ export async function openTaskEditor(
     return () => {};
   }
   task = editor.task ?? task;
-  let closed = false;
+  let closed = false, loginSettlement: Promise<void> | undefined;
+  const releaseEditor = () => {
+    if (scope.signal.aborted || retained.busy || retained.pending) return;
+    if (presentation.modified) {
+      if (loginSettlement) {
+        retained.discardLogins = { settled: loginSettlement };
+        void discardDraftLogins(retained, ports).catch(() => console.error('checkin_editor_cleanup_unavailable'));
+      }
+      return;
+    }
+    const id = retained.editor?.editorSessionId;
+    retained.editor = undefined;
+    retained.draft = undefined; retained.baseline = undefined;
+    if (id) void (loginSettlement ?? Promise.resolve()).then(() => ports.closeEditor(id))
+      .catch(() => console.error('checkin_editor_cleanup_unavailable'));
+  };
   const cleanup = () => {
     if (closed) return;
     closed = true;
     visibility();
-    credentials?.dispose();
-    if (!scope.signal.aborted && !retained.busy && !retained.pending && !presentation.modified) {
-      const id = retained.editor?.editorSessionId;
-      retained.editor = undefined; retained.draft = undefined; retained.baseline = undefined;
-      if (id) void ports.closeEditor(id).catch(() => console.error('checkin_editor_cleanup_unavailable'));
-    }
+    if (credentials?.dispose()) loginSettlement = credentials.waitForPending();
+    releaseEditor();
   };
   const title = task ? '编辑签到任务' : '新建签到任务';
   const owner = createPanel(surface, title, t);
@@ -128,10 +139,9 @@ export async function openTaskEditor(
     save.busy = true;
     dialog.body.inert = true;
     try {
-      if (ports.prepareSave) {
-        await credentials!.waitForPending();
+      await credentials!.waitForPending();
+      if (ports.prepareSave)
         credentials!.synchronize(await ports.prepareSave(editor.editorSessionId, dialog.signal));
-      }
       secrets = credentials!.prepare();
       retained.pending = { operationId: createIdentity(), committed: false };
       const next = await ports.saveTask(retained.pending.operationId, command, editor.editorSessionId, secrets, scope.signal);
@@ -159,6 +169,7 @@ export async function openTaskEditor(
     } finally {
       for (const secret of Object.values(secrets)) if (secret.value !== undefined) secret.value = '';
       retained.busy = false;
+      if (closed) releaseEditor();
       save.busy = false;
       dialog.element.locked = false;
       scope.changed();
@@ -232,9 +243,12 @@ function taskEditorPages(panel: Panel, dialog: PluginModal, title: string, state
     missing.textContent = panel.t('请选择至少一个签到游戏');
   });
   taskBasicFields(panel, main, draft, () => { if (!draft.enabled) clearError(); });
-  const entry = gameSettingsEntry(panel, main);
+  const entryGroup = document.createElement('div');
+  entryGroup.className = 'checkin-game-entry-group';
+  main.append(entryGroup);
+  const entry = gameSettingsEntry(panel, entryGroup);
   const description = entry.getAttribute('aria-describedby')!;
-  main.append(missing);
+  entryGroup.append(missing);
   taskSchedules(panel, main, state, draft);
   const firstGame = taskGameFields(panel, details, state, draft, credentials, () => {
     if (hasGames(draft)) clearError();
@@ -252,11 +266,11 @@ function taskEditorPages(panel: Panel, dialog: PluginModal, title: string, state
     (inGames ? (!missing.hidden && firstGame ? firstGame : current) : entry).focus({ preventScroll: true });
     restoreFocus = false;
   };
-  const visibility = (value: boolean) => {
+  const visibility = (value: boolean, leaving = false) => {
     const next = value && inGames;
-    if (credentialVisible !== next) {
+    if (credentialVisible !== next || leaving) {
       credentialVisible = next;
-      credentials.visibility(next);
+      credentials.visibility(next, leaving);
     }
     if (value && restoreFocus) focusPage();
   };
@@ -270,7 +284,7 @@ function taskEditorPages(panel: Panel, dialog: PluginModal, title: string, state
     if (inGames) dialog.element.append(trail); else trail.remove();
     dialog.element.title = panel.t(inGames ? '游戏自动签到' : title);
     changed();
-    visibility(visible());
+    visibility(visible(), !next);
   };
   bindLocale(panel.t, panel.signal, dialog.element, 'title', () => {
     dialog.element.title = panel.t(inGames ? '游戏自动签到' : title);

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using NexusPipeline.Extensions.MaaFramework;
 
@@ -14,6 +15,26 @@ internal static class DiscoveryCases
             var files = new MaaSelectedFiles(source, CancellationToken.None);
             MaaSourceCapture.CaptureDiscoveryAsync(files, new(null, "project", "zh_cn", null)).AsTask().GetAwaiter().GetResult();
             Assert(source.Lists.Contains("") && !source.Lists.Contains("assets") && source.Reads.Contains("interface.json"));
+        });
+        run("mxu-discovery-and-explicit-import-require-config-directory", () => {
+            var source = new SelectedSourceFixture();
+            source.Add(CompilerFixture.Input("interface.json", CompilerFixture.Interface().ToJsonString()));
+            var mxu = CompilerFixture.Mxu();
+            source.Add(CompilerFixture.Input("mxu.json", mxu.ToJsonString()));
+            source.Add(CompilerFixture.Input("config/mxu.json", mxu.ToJsonString()));
+            source.Add(CompilerFixture.Input("config/mxu-project.json", mxu.ToJsonString()));
+            var files = new MaaSelectedFiles(source, CancellationToken.None);
+            MaaSourceCapture.CaptureDiscoveryAsync(files, new(null, "project", "zh_cn", null)).AsTask().GetAwaiter().GetResult();
+            var discovered = MaaProjectDiscovery.Discover(files.Snapshot());
+            Assert(discovered.Sources.Select(item => item.Path).ToHashSet()
+                .SetEquals(["config/mxu.json", "config/mxu-project.json"]) && !source.Reads.Contains("mxu.json"));
+            var (inputs, project) = CompilerFixture.Project(("mxu.json", mxu));
+            Assert(MaaProjectDiscovery.Discover(inputs).Sources.Length == 0);
+            Reject(() => new MaaProjectImport(inputs, project).Import(new("mxu", "mxu.json", "one")));
+            Reject(() => MaaCompilerChoice.Read(JsonSerializer.SerializeToElement(new {
+                InterfacePath = "interface.json", ClientKind = "mxu",
+                Source = new { Kind = "mxu", Path = "mxu.json", InstanceId = "one" }
+            }), true));
         });
         run("discovery-all-four-sources-preserve-same-labels-as-distinct-explicit-identities", () => {
             var mxu = CompilerFixture.Mxu(); var second = mxu["instances"]![0]!.DeepClone(); second["id"] = "two"; mxu["instances"]!.AsArray().Add(second);
@@ -57,10 +78,10 @@ internal static class DiscoveryCases
         });
         run("mxu-disabled-preactions-are-preserved-but-not-enabled-unsupported-shells", () => {
             var source = CompilerFixture.Mxu(); source["instances"]![0]!["preActions"] = new JsonArray(new JsonObject { ["enabled"] = false, ["useCmd"] = true, ["program"] = "do-not-run" });
-            var (files, project) = CompilerFixture.Project(("mxu.json", source));
-            Assert(new MaaProjectImport(files, project).Import(new("mxu", "mxu.json", "one")).Connection["hostLaunch"] is null);
-            source["instances"]![0]!["preActions"]![0]!["enabled"] = true; var next = CompilerFixture.Project(("mxu.json", source));
-            Reject(() => new MaaProjectImport(next.Sources, next.Project).Import(new("mxu", "mxu.json", "one")));
+            var (files, project) = CompilerFixture.Project(("config/mxu.json", source));
+            Assert(new MaaProjectImport(files, project).Import(new("mxu", "config/mxu.json", "one")).Connection["hostLaunch"] is null);
+            source["instances"]![0]!["preActions"]![0]!["enabled"] = true; var next = CompilerFixture.Project(("config/mxu.json", source));
+            Reject(() => new MaaProjectImport(next.Sources, next.Project).Import(new("mxu", "config/mxu.json", "one")));
         });
         run("discovery-and-other-instance-reads-do-not-contaminate-selected-source-fingerprint", () => {
             var sources = CompilerFixture.Sources(("appsettings.json", new()), ("config/config.json", CompilerFixture.Mfa()),

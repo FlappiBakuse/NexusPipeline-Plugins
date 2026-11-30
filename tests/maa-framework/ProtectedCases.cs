@@ -61,8 +61,8 @@ internal static class ProtectedCases
             pi["global_option"] = new JsonArray("Credentials");
             pi["option"]!["Credentials"] = definition.DeepClone();
             pi["option"]!["Credentials"]!["pipeline_override"] = new JsonObject { ["Entry"] = new JsonObject { ["text"] = "{token}" } };
-            var sources = new MaaSourceSet([CompilerFixture.Input("assets/interface.json", pi.ToJsonString()), CompilerFixture.Input("mxu.json", CompilerFixture.Mxu().ToJsonString())]);
-            var selection = new MaaCompilationSelection("assets/interface.json", "mxu", "zh_cn", new("mxu", "mxu.json", "one"));
+            var sources = new MaaSourceSet([CompilerFixture.Input("assets/interface.json", pi.ToJsonString()), CompilerFixture.Input("config/mxu.json", CompilerFixture.Mxu().ToJsonString())]);
+            var selection = new MaaCompilationSelection("assets/interface.json", "mxu", "zh_cn", new("mxu", "config/mxu.json", "one"));
             var missing = MaaCompilationBundle.Build(sources, selection);
             Check(!missing.CanExecute && missing.BlockingDiagnostics.Any(issue => issue.Code == "maa_password_binding_required"));
             var binding = MaaProtectedInput.Key(missing.Pi.CompilationFingerprint + "/GlobalOptions", "Credentials", "token");
@@ -79,8 +79,8 @@ internal static class ProtectedCases
         {
             var pi = CompilerFixture.Interface(); pi["global_option"] = new JsonArray("Credentials");
             pi["option"]!["Credentials"] = definition.DeepClone();
-            var sources = new MaaSourceSet([CompilerFixture.Input("assets/interface.json", pi.ToJsonString()), CompilerFixture.Input("mxu.json", CompilerFixture.Mxu().ToJsonString())]);
-            var selection = new MaaCompilationSelection("assets/interface.json", "mxu", "zh_cn", new("mxu", "mxu.json", "one"));
+            var sources = new MaaSourceSet([CompilerFixture.Input("assets/interface.json", pi.ToJsonString()), CompilerFixture.Input("config/mxu.json", CompilerFixture.Mxu().ToJsonString())]);
+            var selection = new MaaCompilationSelection("assets/interface.json", "mxu", "zh_cn", new("mxu", "config/mxu.json", "one"));
             var project = new MaaPiCompiler(sources, "mxu").Compile("assets/interface.json");
             var foreignPi = pi.DeepClone().AsObject();
             foreignPi["name"] = "Separate project";

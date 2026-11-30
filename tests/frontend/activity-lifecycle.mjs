@@ -82,13 +82,13 @@ export async function activityLifecycle({ page, test }) {
           subscribe: listener => { publish = listener; subscriptions++; return () => { subscriptions--; }; }
         }, 'overview.cards', 'zh-CN', true);
         await settle();
-        const initial = reads === 1 && details === 0 && subscriptions === 1 && callbacks.size === 0;
+        const initial = reads === 1 && details === 1 && subscriptions === 1 && callbacks.size === 0;
         for (const callback of callbacks.values()) callback();
         await settle();
-        const reused = reads === 1 && details === 0;
+        const reused = reads === 1 && details === 1;
         publish();
         await settle();
-        const refreshed = reads === 2 && details === 0;
+        const refreshed = reads === 2 && details === 1;
         state = { ...state, revision: 2, feeds: [{ ...feed, overview: null }, second] };
         publish(); await settle();
         const stale = document.querySelector('#app nexus-toast[role="alert"]')?.message === '刷新失败，保留原数据' &&
@@ -114,10 +114,10 @@ export async function activityLifecycle({ page, test }) {
         const before = reads;
         pending.resolve({ ...state, revision: 99 });
         await settle();
-        const hidden = callbacks.size === 0 && subscriptions === 0 && reads === before && details === 0;
+        const hidden = callbacks.size === 0 && subscriptions === 0 && reads === before && details === 3;
         hold = false; state = { ...state, revision: 4 };
         window.fixture.show(); await settle();
-        const resumed = reads === before + 1 && details === 0 && subscriptions === 1 && callbacks.size === 0;
+        const resumed = reads === before + 1 && details === 4 && subscriptions === 1 && callbacks.size === 0;
         window.fixture.dispose();
         return { initial, reused, refreshed, stale, recovered, staleOrder, recoveredOrder, canceled, hidden, resumed,
           released: subscriptions === 0 && callbacks.size === 0 };

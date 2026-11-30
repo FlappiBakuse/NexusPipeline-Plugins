@@ -11,7 +11,7 @@ globalThis.nexusScriptSource = discoverFromSource(function(input) {
       throw new Error('maa_driver_source_invalid');
     sources.push({ kind, path, id, name, required: [...new Set([path, ...required])] });
   };
-  for (const path of ['mxu.json', ...sourceFiles('config', /^mxu-.*\.json$/)]) {
+  for (const path of sourceFiles('config', /^mxu(?:-.*)?\.json$/i)) {
     if (!sourceExists(path)) continue;
     const config = read(path);
     if (config.version !== '1.0' || !Array.isArray(config.instances)) throw new Error('maa_driver_source_invalid');

@@ -1,7 +1,7 @@
 import type { SurfaceContext } from '@nexuspipeline/extension-sdk';
 import type { MaaProtectedEdit, MaaSecretState } from './secret-drafts.js';
 
-export interface MaaTask {
+interface MaaTask {
   readonly name: string;
   readonly label: string;
   readonly defaultCheck?: boolean;

@@ -26,20 +26,27 @@ export async function draftLifecycleCases({ page, test }) {
     }, value);
     await open();
     await page.getByRole('button', { name: '+ 添加定时', exact: true }).click();
+    const cards = page.locator('nexus-schedule-card');
+    const addedId = await cards.last().getAttribute('data-item-id');
+    await cards.last().locator('nexus-drag-handle button').focus();
+    await page.keyboard.press('ArrowUp');
+    if (await cards.first().getAttribute('data-item-id') !== addedId) throw Error('Schedule keyboard reorder did not move the added row');
+    await page.keyboard.press('ArrowDown');
+    if (await cards.last().getAttribute('data-item-id') !== addedId) throw Error('Schedule keyboard reorder lost focus on the moved row');
     await changeTime('10:00');
     await close(); await open();
-    const added = page.locator('.checkin-schedule-card').last();
-    if (!await added.evaluate(element => element.open)) await added.locator('summary').click();
+    const added = page.locator('nexus-schedule-card').last();
+    if (!await added.evaluate(element => element.expanded)) await added.locator('.schedule-heading > button').click();
     await page.getByRole('button', { name: '删除定时', exact: true }).last().click();
     await close(); await open();
     if (await page.locator('nexus-toast.draft-restored-toast:visible').count()) throw Error('Deleted new schedule retained a restored draft');
     if (!await page.evaluate(() => window.scheduleCloses === 1)) throw Error('Pristine schedule editor session was not released');
-    await page.locator('.checkin-schedule-card summary').click();
+    await page.locator('nexus-schedule-card .schedule-heading > button').click();
     await changeTime('10:30');
-    await page.locator('.checkin-schedule-card summary').click();
+    await page.locator('nexus-schedule-card .schedule-heading > button').click();
     await close(); await open();
     if (!await page.locator('nexus-toast.draft-restored-toast:visible').count()) throw Error('Collapsed existing schedule lost its changed draft');
-    await page.locator('.checkin-schedule-card summary').click();
+    await page.locator('nexus-schedule-card .schedule-heading > button').click();
     if (!await page.locator('nexus-time-picker[data-unsaved=true]').count()) throw Error('Existing time baseline lost its restored highlight');
     await changeTime('09:00'); await close(); await open();
     if (await page.locator('nexus-toast.draft-restored-toast:visible').count()) throw Error('Restoring the existing schedule baseline retained a draft');
@@ -132,7 +139,7 @@ export async function draftLifecycleCases({ page, test }) {
     if (await page.locator('nexus-toast.draft-restored-toast:visible').count()) throw Error('Cancellation retained a recovery reminder');
   });
 
-  await test('checkin login draft lifecycle preserves input while closing authentication resources', async () => {
+  await test('checkin login reopen waits for cancellation and starts with empty inputs', async () => {
     await page.evaluate(async () => {
       let generation = 0, active;
       const metadata = () => ({ editorSessionId: 'login-draft', revision: generation,
@@ -178,20 +185,23 @@ export async function draftLifecycleCases({ page, test }) {
       return attempted;
     });
     if (attemptedEarly) throw Error('Authentication reopened before releasing the old operation');
-    if (await modal().getByRole('textbox', { name: '短信验证码', exact: true }).inputValue() !== secret)
-      throw Error('Back from the authentication form discarded its protected draft');
+    if (await modal().getByRole('textbox', { name: '手机号', exact: true }).inputValue()
+      || await modal().getByRole('textbox', { name: '短信验证码', exact: true }).inputValue())
+      throw Error('Back from the authentication form kept its login inputs');
+    await modal().getByRole('textbox', { name: '手机号', exact: true }).fill('12345678901');
+    await modal().getByRole('textbox', { name: '短信验证码', exact: true }).fill(secret);
     await modal().getByRole('button', { name: '关闭', exact: true }).click();
     await modal().waitFor({ state: 'detached' }); await open();
-    if (await modal().getByRole('textbox', { name: '手机号', exact: true }).inputValue() !== '12345678901'
-      || await modal().getByRole('textbox', { name: '短信验证码', exact: true }).inputValue() !== secret)
-      throw Error('Closing authentication discarded its protected input draft');
+    if (await modal().getByRole('textbox', { name: '手机号', exact: true }).inputValue()
+      || await modal().getByRole('textbox', { name: '短信验证码', exact: true }).inputValue())
+      throw Error('Closing authentication kept its login inputs');
     await modal().getByRole('button', { name: '取消', exact: true }).click();
     await modal().waitFor({ state: 'detached' }); await open();
     if (await modal().getByRole('textbox', { name: '手机号', exact: true }).inputValue()
       || await modal().getByRole('textbox', { name: '短信验证码', exact: true }).inputValue()
       || !await page.evaluate(() => window.loginDraftCancels === 3 && window.loginDraftSubmits === 0
         && JSON.stringify(window.loginDraftGenerations) === '[0,2,4,6]'))
-      throw Error('Authentication cancel did not clear drafts or closing retained an active authentication operation');
+      throw Error('Authentication cancel retained inputs or a previous authentication operation');
   });
 
   await test('Maa draft lifecycle retains invalid input secrets and unknown save', async () => {

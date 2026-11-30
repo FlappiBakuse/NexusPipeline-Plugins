@@ -11,13 +11,17 @@ export async function mountEditor(page, delayed = false) {
       cn: { configured: true, source: 'manual', fieldGeneration: 3 },
       os: { configured: true, source: 'browser', fieldGeneration: 4 },
       kuro: { configured: true, source: 'browser', fieldGeneration: 5 },
+      tajiduo: { configured: false, fieldGeneration: 0 },
     };
     const state = { revision: 1, configurationRevision: 1, timeZoneId: 'Asia/Tokyo', tasks: [],
       platforms: Object.keys(fields).map(id => ({ id, name: id, games: [{ id: 'game', name: id + ' game' }],
-        browserLogin: { ready: id === 'cn', status: id === 'cn' ? 'ready' : 'notAvailable' } })),
+        browserLogin: { ready: ['cn', 'tajiduo'].includes(id), status: ['cn', 'tajiduo'].includes(id) ? 'ready' : 'notAvailable' } })),
       notificationTasks: [{ id: 'notice', name: 'Test notice', type: 'webhook', enabled: true, configured: true }] };
-    window.editorReads = []; window.editorOpenCount = 0; window.manualReads = []; window.editorWrites = []; window.editorCloses = [];
-    window.browserCancels = []; window.browserResults = []; window.browserGenerations = []; window.browserSignals = []; window.metadataReads = [];
+    window.editorReads = []; window.editorOpenCount = 0; window.manualReads = []; window.editorWrites = [];
+    window.editorCloses = []; window.editorDiscards = [];
+    window.browserCancels = []; window.browserResults = []; window.browserGenerations = [];
+    window.browserSignals = []; window.browserAttempts = []; window.metadataReads = [];
+    window.tajiduoOperations = []; window.tajiduoSends = []; window.tajiduoResults = []; window.tajiduoCancels = [];
     window.editorMetadata = { editorSessionId: 'editor-fields', fields };
     await window.testMount('game-checkin', {
       canReveal: true,
@@ -27,14 +31,25 @@ export async function mountEditor(page, delayed = false) {
         return delayed ? new Promise(resolve => window.editorReads.push(resolve)) : Promise.resolve(window.editorMetadata);
       },
       readEditor: () => new Promise(resolve => window.metadataReads.push(resolve)),
+      discardEditorLogins: async id => { window.editorDiscards.push(id); return structuredClone(window.editorMetadata); },
       closeEditor: async id => { window.editorCloses.push(id); },
+      hasRevealGrant: async () => false,
       revealCredential: (id, _session, signal) => new Promise(resolve => window.manualReads.push({ id, resolve, signal })),
       confirmReveal: async () => {},
-      beginBrowserLogin: (_id, _session, generation, signal) => new Promise(resolve => {
+      beginBrowserLogin: (_id, _session, generation, attemptId, signal) => new Promise(resolve => {
         window.browserSignals.push(signal);
+        window.browserAttempts.push(attemptId);
         window.browserGenerations.push(generation); window.browserResults.push(resolve);
       }),
-      cancelBrowserLogin: async id => { window.browserCancels.push(id); },
+      cancelBrowserLogin: async (_id, _session, attemptId) => { window.browserCancels.push(attemptId); },
+      prepareTajiduo: async () => {
+        const operationId = 'tajiduo-' + (window.tajiduoOperations.length + 1);
+        window.tajiduoOperations.push(operationId);
+        return { operationId };
+      },
+      sendTajiduoCode: (id, _phone, signal) => new Promise(resolve => window.tajiduoSends.push({ id, signal, resolve })),
+      loginTajiduo: (id, _phone, _value, _mode, _session, signal) => new Promise(resolve => window.tajiduoResults.push({ id, signal, resolve })),
+      cancelTajiduo: async id => { window.tajiduoCancels.push(id); },
       readPublication: async () => false,
       saveTask: async (operationId, draft, session, secrets) => {
         window.editorWrites.push(structuredClone({ operationId, draft, session, secrets }));
@@ -93,14 +108,15 @@ export async function checkinEditorCases({ page, test }) {
     await entry.waitFor();
     if (!await entry.evaluate(button => document.activeElement === button) || await games.isVisible()
       || await secretInput(page, 'cn').inputValue()
-      || !await page.evaluate(() => !window.browserSignals[0].aborted && window.browserCancels.length === 0 && window.editorWrites.length === 0))
-      throw Error('Browser back lost entry focus, exposed plaintext, or interrupted the native login');
+      || !await page.evaluate(() => window.browserSignals[0].aborted && window.browserCancels.length === 1 &&
+          !!window.browserAttempts[0] && window.browserCancels[0] === window.browserAttempts[0] && window.editorWrites.length === 0))
+      throw Error('Browser back lost entry focus, exposed plaintext, or left the native login active');
     await page.goForward();
     await games.waitFor();
     if (!await currentPage.evaluate(title => document.activeElement === title)
       || await secretInput(page, 'cn').getAttribute('type') !== 'password'
       || await secretInput(page, 'cn').inputValue() !== 'synthetic-draft-input') throw Error('Forward lost title focus or the protected draft');
-    await page.evaluate(() => window.browserResults[0]({ canceled: true, editor: window.editorMetadata }));
+    await page.evaluate(() => window.browserResults[0]({ candidateId: 'departed-login', fieldGeneration: 4 }));
     await editor.getByRole('link', { name: '新建签到任务', exact: true }).click();
     await entry.waitFor();
     if (await name.inputValue() !== 'Drilldown draft') throw Error('Returning to the main editor discarded the name');
@@ -114,6 +130,51 @@ export async function checkinEditorCases({ page, test }) {
     })) throw Error('Saving must publish the original editor with all child drafts exactly once');
     await page.goForward();
     if (await editor.count()) throw Error('Forward reopened a closed editor');
+  });
+
+  await test('checkin Tajiduo close clears login inputs and aborts late responses', async () => {
+    await mountEditor(page);
+    await enterCheckinSettings(page);
+    await page.evaluate(() => { window.fixture.ports.readEditor = async () => window.editorMetadata; });
+    const launch = page.getByRole('button', { name: '塔吉多登录', exact: true });
+    const modal = page.locator('.checkin-login-modal');
+    const mode = modal.locator('nexus-select[aria-label="登录方式"]');
+    const input = name => modal.locator(`nexus-text-input[aria-label="${name}"]`).locator('input');
+    const reopen = async () => {
+      await launch.click();
+      await input('手机号').waitFor();
+      if (await mode.evaluate(element => element.value) !== 'sms' || await input('手机号').inputValue() ||
+          await input('短信验证码').inputValue() || await modal.locator('.draft-restored-toast').count() ||
+          !await modal.getByRole('button', { name: '发送验证码', exact: true }).isEnabled())
+        throw Error('New Tajiduo login inherited inputs, mode, a draft notice, or the previous countdown');
+    };
+    await reopen();
+    await input('手机号').fill('12345678901');
+    await input('短信验证码').fill('123456');
+    await choose(mode, 'password');
+    await input('密码').fill('synthetic-password');
+    await modal.getByRole('button', { name: '关闭', exact: true }).click();
+    await modal.waitFor({ state: 'detached' });
+    await reopen();
+    await input('手机号').fill('12345678901');
+    await modal.getByRole('button', { name: '发送验证码', exact: true }).click();
+    await page.waitForFunction(() => window.tajiduoSends.length === 1);
+    await modal.getByRole('button', { name: '取消', exact: true }).click();
+    await modal.waitFor({ state: 'detached' });
+    await page.evaluate(() => window.tajiduoSends[0].resolve());
+    await reopen();
+    await input('手机号').fill('12345678901');
+    await input('短信验证码').fill('123456');
+    await modal.getByRole('button', { name: '登录', exact: true }).click();
+    await page.waitForFunction(() => window.tajiduoResults.length === 1);
+    await page.goBack();
+    await modal.waitFor({ state: 'detached' });
+    await page.evaluate(() => window.tajiduoResults[0].resolve({ candidateId: 'late-candidate', platformId: 'tajiduo' }));
+    await enterCheckinSettings(page);
+    await reopen();
+    if (!await page.evaluate(() => window.tajiduoSends[0].signal.aborted && window.tajiduoResults[0].signal.aborted &&
+        JSON.stringify(window.tajiduoCancels) === '["tajiduo-1","tajiduo-2","tajiduo-3"]' &&
+        window.tajiduoOperations[3] === 'tajiduo-4')) throw Error('Tajiduo jobs were not canceled with their own operation identity');
   });
 
   await test('checkin native login survives hidden presentation and ends when the editor closes', async () => {
@@ -139,7 +200,7 @@ export async function checkinEditorCases({ page, test }) {
     await login.click();
     await page.waitForFunction(() => window.browserResults.length === 2);
     await page.locator('.checkin-editor').getByRole('button', { name: '关闭', exact: true }).click();
-    await page.waitForFunction(() => window.browserSignals[1].aborted && window.browserCancels.length === 1);
+    await page.waitForFunction(() => window.browserSignals[1].aborted && window.editorDiscards.includes('editor-fields'));
     if (!await page.evaluate(() => JSON.stringify(window.browserGenerations) === '[3,4]'))
       throw Error('The candidate returned while hidden did not update the field generation');
   });
@@ -159,8 +220,8 @@ export async function checkinEditorCases({ page, test }) {
     await login.click();
     await page.waitForFunction(() => window.browserResults.length === 2);
     const result = await page.evaluate(() => ({ generations: window.browserGenerations, reads: window.metadataReads.length,
-      cancels: window.browserCancels.length }));
-    if (JSON.stringify(result.generations) !== '[3,5]' || result.reads || result.cancels ||
+      cancels: window.browserCancels.length, distinct: new Set(window.browserAttempts).size }));
+    if (JSON.stringify(result.generations) !== '[3,5]' || result.reads || result.cancels || result.distinct !== 2 ||
         await secretInput(page, 'cn').inputValue() !== 'synthetic-manual-input') throw Error('Dismissal lost draft state or did not settle as cancellation');
     await page.evaluate(() => window.browserResults[1]({ canceled: true, editor: window.editorMetadata }));
   });
@@ -187,10 +248,6 @@ export async function checkinEditorCases({ page, test }) {
     });
     await login.click();
     await page.locator('.checkin-editor').getByRole('alert').filter({ hasText: 'browser_login_failed' }).waitFor();
-    await page.locator('.checkin-editor').getByRole('button', { name: '关闭', exact: true }).click();
-    await page.locator('.checkin-editor').waitFor({ state: 'detached' });
-    await page.getByRole('button', { name: '添加签到任务', exact: true }).click();
-    await enterCheckinSettings(page);
     await login.click();
     await page.waitForFunction(() => window.metadataReads.length === 1);
     await page.evaluate(() => window.metadataReads[0](structuredClone(window.editorMetadata)));
@@ -200,6 +257,87 @@ export async function checkinEditorCases({ page, test }) {
         && window.editorOpenCount === 1 && !window.browserCancels.length))
       throw Error('Retry lost the manual draft or used a stale field generation');
     await page.evaluate(() => window.browserResults[0]({ canceled: true, editor: window.editorMetadata }));
+  });
+
+  await test('checkin closing a task discards login candidates and preserves manual edits', async () => {
+    await mountEditor(page);
+    const editor = page.locator('.checkin-editor');
+    await editor.getByRole('textbox', { name: '任务名称', exact: true }).fill('Keep ordinary and manual fields');
+    await enterCheckinSettings(page);
+    await choose(page.locator('nexus-select[aria-label="cn 签到游戏"]'), 'game');
+    await page.keyboard.press('Escape');
+    await secretInput(page, 'cn').fill('synthetic-kept-manual');
+    await editor.getByRole('button', { name: 'os · 清除已保存凭据', exact: true }).click();
+    await editor.getByRole('button', { name: '浏览器登录', exact: true }).click();
+    await page.waitForFunction(() => window.browserResults.length === 1);
+    await page.evaluate(() => window.browserResults[0]({ candidateId: 'discard-this-candidate', fieldGeneration: 5 }));
+    await page.waitForFunction(() => window.metadataReads.length === 1);
+    await page.evaluate(() => {
+      const accepted = structuredClone(window.editorMetadata);
+      accepted.revision = 2;
+      accepted.fields.cn = { configured: true, source: 'browser', fieldGeneration: 5, candidateId: 'discard-this-candidate' };
+      window.metadataReads[0](accepted);
+    });
+    await page.waitForFunction(() => document.querySelector('nexus-text-input[aria-label="cn 凭据"]').readOnly);
+    await editor.getByRole('button', { name: '关闭', exact: true }).click();
+    await editor.waitFor({ state: 'detached' });
+    await page.getByRole('button', { name: '添加签到任务', exact: true }).click();
+    if (await editor.getByRole('textbox', { name: '任务名称', exact: true }).inputValue() !== 'Keep ordinary and manual fields')
+      throw Error('Closing the login editor lost ordinary task fields');
+    await enterCheckinSettings(page);
+    if (await secretInput(page, 'cn').inputValue() !== 'synthetic-kept-manual' ||
+        !await page.evaluate(() => window.editorOpenCount === 1 && window.editorDiscards.includes('editor-fields')))
+      throw Error('Reopening did not restore manual edits, discard login state, and retain the original editing session');
+    await leaveCheckinSettings(page);
+    await editor.getByRole('button', { name: '保存', exact: true }).click();
+    await page.waitForFunction(() => window.editorWrites.length === 1);
+    const { secrets } = await page.evaluate(() => window.editorWrites[0]);
+    if (secrets.cn.value !== 'synthetic-kept-manual' || secrets.cn.candidateId || secrets.os.action !== 'clear' ||
+        secrets.kuro.action !== 'keep') throw Error('Reopened task retained a login candidate or lost another credential intent');
+  });
+
+  await test('checkin Tajiduo preparation cannot outlive its task editor', async () => {
+    await mountEditor(page);
+    const editor = page.locator('.checkin-editor');
+    await editor.getByRole('textbox', { name: '任务名称', exact: true }).fill('Keep pending preparation draft');
+    await enterCheckinSettings(page);
+    await page.evaluate(() => {
+      window.fixture.ports.prepareTajiduo = () => new Promise(resolve => { window.resolvePreparation = resolve; });
+    });
+    await editor.getByRole('button', { name: '塔吉多登录', exact: true }).click();
+    await page.waitForFunction(() => typeof window.resolvePreparation === 'function');
+    await editor.getByRole('button', { name: '关闭', exact: true }).click();
+    await editor.waitFor({ state: 'detached' });
+    await page.getByRole('button', { name: '添加签到任务', exact: true }).click();
+    if (await page.evaluate(() => window.editorDiscards.length)) throw Error('Cleanup ran before late preparation settled');
+    await page.evaluate(() => window.resolvePreparation({ operationId: 'late-preparation' }));
+    await editor.waitFor();
+    if (await page.locator('.checkin-login-modal').count() ||
+        !await page.evaluate(() => window.editorDiscards.length === 1 && window.editorOpenCount === 1) ||
+        await editor.getByRole('textbox', { name: '任务名称', exact: true }).inputValue() !== 'Keep pending preparation draft')
+      throw Error('The closed preparation reopened a login or lost its task draft');
+  });
+
+  await test('checkin successful Tajiduo login restores focus to the platform button', async () => {
+    await mountEditor(page);
+    await enterCheckinSettings(page);
+    const login = page.locator('.checkin-editor').getByRole('button', { name: '塔吉多登录', exact: true });
+    await login.click();
+    const modal = page.locator('.checkin-login-modal');
+    await modal.getByRole('textbox', { name: '手机号', exact: true }).fill('13800000000');
+    await modal.locator('nexus-text-input[aria-label="短信验证码"] input').fill('123456');
+    await modal.getByRole('button', { name: '登录', exact: true }).click();
+    await page.waitForFunction(() => window.tajiduoResults.length === 1);
+    await page.evaluate(() => window.tajiduoResults[0].resolve({ candidateId: 'synthetic-tajiduo-candidate' }));
+    await page.waitForFunction(() => window.metadataReads.length === 1);
+    await page.evaluate(() => {
+      const metadata = structuredClone(window.editorMetadata);
+      metadata.revision = 1;
+      metadata.fields.tajiduo = { configured: true, fieldGeneration: 1, candidateId: 'synthetic-tajiduo-candidate' };
+      window.metadataReads[0](metadata);
+    });
+    await modal.waitFor({ state: 'detached' });
+    if (!await login.evaluate(node => node.matches(':focus'))) throw Error('Successful login lost focus when the platform row was refreshed');
   });
 
   await test('checkin unknown save retains operation through hide and checks without replay', async () => {
@@ -307,8 +445,8 @@ export async function checkinEditorCases({ page, test }) {
     await page.keyboard.press('Escape');
     await leaveCheckinSettings(page);
     await page.getByRole('button', { name: '+ 添加定时', exact: true }).click();
-    if (!await page.locator('.checkin-schedule-card').evaluate(element => element.open)) throw Error('New schedule must start expanded');
-    await page.locator('.checkin-days').getByRole('button', { name: '日', exact: true }).click();
+    if (!await page.locator('nexus-schedule-card').evaluate(element => element.expanded)) throw Error('New schedule must start expanded');
+    await page.locator('nexus-schedule-card .weekdays').getByRole('button', { name: '日', exact: true }).click();
     await page.locator('.checkin-editor').getByRole('button', { name: '保存', exact: true }).click();
     await page.waitForFunction(() => window.editorWrites.length === 1);
     const saved = await page.evaluate(() => window.editorWrites[0]);
@@ -329,9 +467,9 @@ export async function checkinEditorCases({ page, test }) {
     await page.keyboard.press('Escape');
     await leaveCheckinSettings(page);
     await page.getByRole('button', { name: '+ 添加定时', exact: true }).click();
-    if (!await page.locator('.checkin-schedule-card').evaluate(element => element.open)) throw Error('New schedule must start expanded');
+    if (!await page.locator('nexus-schedule-card').evaluate(element => element.expanded)) throw Error('New schedule must start expanded');
     for (const day of ['一', '二', '三', '四', '五'])
-      await page.locator('.checkin-days').getByRole('button', { name: day, exact: true }).click();
+      await page.locator('nexus-schedule-card .weekdays').getByRole('button', { name: day, exact: true }).click();
     await save.click(); await page.getByText('请检查计划时间和执行星期', { exact: true }).waitFor();
     if (await page.evaluate(() => window.editorWrites.length)) throw Error('Invalid editor values reached the save port');
   });

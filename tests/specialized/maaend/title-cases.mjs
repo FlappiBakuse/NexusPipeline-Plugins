@@ -20,7 +20,6 @@ export const localizedTasks = [
   ["DailyRewards", "DailyRewardStart", "📅日常奖励领取", "📅 Claim Daily Rewards"],
   ["DecomposeWeaponEssence", "DecomposeWeaponEssenceStart", "分解武器基质", "Decompose Weapon Essence"],
   ["DeliveryJobs", "DeliveryJobsMain", "🚚转交委托", "🚚Delivery Jobs"],
-  ["DevTest", "DevTestMain", "🧪开发测试", "🧪 Dev Test"],
   ["DijiangRewards", "DijiangRewards", "🎁基建任务", "🎁Base Rewards"],
   ["EnvironmentMonitoring", "EnvironmentMonitoringMain", "🌿环境监测", "🌿Environment Monitoring"],
   ["EssenceFilter", "EssenceFilterMain", "🔒基质筛选锁定", "🔒 Essence Filter Lock"],
@@ -51,7 +50,6 @@ export const localizedTasks = [
   ["UseConsumable", "UseConsumableFailureCollectorReset", "💊使用消耗品", "💊 Use Consumable"],
   ["VisitFriends", "VisitFriendsMain", "🤝拜访好友", "🤝 Visit Friends"],
   ["WeaponUpgrade", "WeaponUpgradeStart", "🔫升级武器", "🔫Weapon Upgrade"],
-  ["WebEvent202605", "WebEvent202605_Entry", "🎁自动共贺庆典网页活动", "🎁 Auto Celebration Web Event"],
   ["ZiplineImport", "ZiplineImportMain", "🚡导入/更新滑索坐标", "🚡 Import / Update Zipline Coordinates"],
   ["AutoEssence", "AutoEssenceSchedule", "🎱基质刷取", "🎱Essence Farm"],
 ];

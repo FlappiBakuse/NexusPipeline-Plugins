@@ -29,6 +29,11 @@ internal sealed class CheckInFrontend(CheckInTaskEditing editing, CheckInViews v
                 catch { editors.Close(client, opened.Editor.EditorSessionId); throw; }
             case "read-editor":
                 var read = CheckInJson.Read<CheckInFrontendInputs.Editor>(payload); return editors.Get(client, read.EditorSessionId).View(client);
+            case "discard-editor-logins":
+                var discard = CheckInJson.Read<CheckInFrontendInputs.Editor>(payload);
+                await browser.CloseEditorAsync(client, discard.EditorSessionId, cancellationToken);
+                tajiduo.CloseEditor(client, discard.EditorSessionId);
+                return editors.Get(client, discard.EditorSessionId).DiscardLogins(client);
             case "close-editor":
                 var close = CheckInJson.Read<CheckInFrontendInputs.Editor>(payload);
                 try { _ = editors.Get(client, close.EditorSessionId); }
@@ -36,6 +41,8 @@ internal sealed class CheckInFrontend(CheckInTaskEditing editing, CheckInViews v
                 { browser.ForgetEditor(client, close.EditorSessionId); tajiduo.ForgetEditor(client, close.EditorSessionId); return new { }; }
                 await browser.CloseEditorAsync(client, close.EditorSessionId, cancellationToken);
                 tajiduo.CloseEditor(client, close.EditorSessionId); editors.Close(client, close.EditorSessionId); return new { };
+            case "read-reveal-grant":
+                var grant = CheckInJson.Read<CheckInFrontendInputs.Editor>(payload); return new { confirmed = credentials.IsConfirmed(client, grant.EditorSessionId) };
             case "confirm-reveal":
                 var confirm = CheckInJson.Read<CheckInFrontendInputs.Editor>(payload); credentials.Confirm(client, confirm.EditorSessionId); return new { };
             case "reveal-credential":
@@ -43,12 +50,12 @@ internal sealed class CheckInFrontend(CheckInTaskEditing editing, CheckInViews v
                 return await credentials.RevealAsync(client, reveal.EditorSessionId, reveal.PlatformId, cancellationToken);
             case "begin-browser-login":
                 var login = CheckInJson.Read<CheckInFrontendInputs.Browser>(payload);
-                try { return await browser.BeginAsync(client, login.EditorSessionId, login.PlatformId, login.FieldGeneration, cancellationToken); }
+                try { return await browser.BeginAsync(client, login.EditorSessionId, login.PlatformId, login.FieldGeneration, RequireOperation(operationId), cancellationToken); }
                 catch (CheckInFailure failure) when (failure.Code == "credential_login_canceled")
                 { return new { canceled = true, editor = editors.Get(client, login.EditorSessionId).View(client) }; }
             case "cancel-browser-login":
-                var cancel = CheckInJson.Read<CheckInFrontendInputs.Field>(payload);
-                await browser.CancelAsync(client, cancel.EditorSessionId, cancel.PlatformId, cancellationToken); return new { };
+                var cancel = CheckInJson.Read<CheckInFrontendInputs.CancelBrowser>(payload);
+                await browser.CancelAsync(client, cancel.EditorSessionId, cancel.PlatformId, RequireOperation(cancel.LoginAttemptId), cancellationToken); return new { };
             case "prepare-tajiduo":
                 var prepare = CheckInJson.Read<CheckInFrontendInputs.PrepareTajiduo>(payload);
                 return new { operationId = await tajiduo.PrepareAsync(client, prepare.EditorSessionId, prepare.FieldGeneration, cancellationToken) };
@@ -107,6 +114,8 @@ internal static class CheckInFrontendInputs
     internal sealed record Field([property: JsonRequired] string PlatformId, [property: JsonRequired] string EditorSessionId);
     internal sealed record Browser([property: JsonRequired] string PlatformId, [property: JsonRequired] string EditorSessionId,
         [property: JsonRequired] long FieldGeneration);
+    internal sealed record CancelBrowser([property: JsonRequired] string PlatformId, [property: JsonRequired] string EditorSessionId,
+        [property: JsonRequired] Guid LoginAttemptId);
     internal sealed record PrepareTajiduo([property: JsonRequired] string EditorSessionId, [property: JsonRequired] long FieldGeneration);
     internal sealed record Sms([property: JsonRequired] Guid LoginOperationId, [property: JsonRequired] string Phone);
     internal sealed record CancelTajiduo([property: JsonRequired] Guid LoginOperationId, [property: JsonRequired] string EditorSessionId);

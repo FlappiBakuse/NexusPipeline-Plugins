@@ -33,7 +33,7 @@ function okwwRead(input) {
   const finite4c = ['Weekly Challenge', 'Boss Challenge'].includes(teleport) && Number.isSafeInteger(count) && count > 0 && count <= 1000000;
   const nightmareSelection = nightmare['Which to Farm'] ?? ['Nightmare Purification', 'Tacet Discord Nest'];
   const validNightmare = Array.isArray(nightmareSelection) && nightmareSelection.length > 0 && nightmareSelection.every(value => ['Nightmare Purification', 'Tacet Discord Nest'].includes(value));
-  return { main, document, documents, rows, farm, echo, extras, allNightmares, finite4c, validNightmare, teleport, count };
+  return { document, documents, rows, farm, extras, allNightmares, finite4c, validNightmare, teleport };
 }
 
 function okwwTasks(config) {

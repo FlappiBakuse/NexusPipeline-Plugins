@@ -67,35 +67,21 @@ def run_check(root, kind, plan, partner, output):
         if not plan["productionRequired"]:
             report.update(status="PASS", scope="Source check only; no product compiler or tests invoked")
             return report
-        scope = plan["scope"]
-        host = partner
-        consumer = None
-        partner_before = None
-        if plan["partnerRequired"]:
-            other = "host"
-            expected = plan["partner"]
-            if partner is None or expected["repository"] != REPOSITORIES[other] or expected["ref"] != "refs/heads/develop":
-                raise ValueError("Fixed partner checkout is required")
-            partner_before = source_identity(partner, full_sha(expected["commit"]))
-            report["partnerSource"] = partner_before
-            plugin_root = root
-            plugin_commit = plan["checkout"]
-            consumer = clone(plugin_root, plugin_commit, output / "plugin-consumer")
-            if source_identity(consumer, plugin_commit) != plan["source"]:
-                raise ValueError("Isolated consumer differs from its fixed source")
+        if partner is None:
+            raise ValueError("Fixed partner checkout is required")
+        partner_commit = full_sha(plan["partner"]["commit"])
+        partner_before = source_identity(partner, partner_commit)
+        report["partnerSource"] = partner_before
+        plugin_commit = plan["checkout"]
+        consumer = clone(root, plugin_commit, output / "plugin-consumer")
+        if source_identity(consumer, plugin_commit) != plan["source"]:
+            raise ValueError("Isolated consumer differs from its fixed source")
         build = output / "host-build"
-        projects = []
-        if scope["extensions"] and not projects:
-            projects = ["NexusPipeline.Extensibility", "NexusPipeline.Boundaries"]
-        if projects:
-            arguments = ["build", "--profile", "production", "--output", build]
-            for project in projects:
-                arguments.extend(["--project", project])
-            python("host-production", host, "tooling/nexus.py", *arguments)
-        if scope["extensions"]:
-            package_plugins(python, run, host, consumer, build, output, scope["extensions"], report)
+        python("host-production", partner, "tooling/nexus.py", "build", "--profile", "production", "--output", build,
+               "--project", "NexusPipeline.Extensibility", "--project", "NexusPipeline.Boundaries")
+        package_plugins(python, run, partner, consumer, build, output, plan["scope"]["extensions"], report)
         verify_plan(root, plan)
-        if partner_before is not None and source_identity(partner, plan["partner"]["commit"]) != partner_before:
+        if source_identity(partner, partner_commit) != partner_before:
             raise ValueError("Partner source changed during its production check")
         report.update(status="PASS", scope="Selected production compilation, SDK consumers and package assembly; no project tests")
         return report

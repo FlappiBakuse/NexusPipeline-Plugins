@@ -38,7 +38,7 @@ export function localize(context: FrontendExtensionContext, english: Readonly<Re
   return translate;
 }
 
-export function watchLocale(t: Translate, signal: AbortSignal, apply: () => void): void {
+function watchLocale(t: Translate, signal: AbortSignal, apply: () => void): void {
   if (signal.aborted) return;
   apply();
   t.watch?.(apply, signal);

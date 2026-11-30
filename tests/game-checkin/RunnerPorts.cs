@@ -37,7 +37,6 @@ internal sealed class RunnerExecutionPorts : ICheckInExecutionPorts
     internal readonly List<long> SecretRevisions = [];
     public ICheckInEffects Effects(Guid taskId, string platform, long expectedSecretRevision)
     { Claims++; SecretRevisions.Add(expectedSecretRevision); return Current = new TestEffects { GameState = GameState }; }
-    public ICheckInCredentialRotation Rotation(Guid taskId, long expectedTaskRevision, long expectedSecretRevision) => new TestRotation();
     public ValueTask<bool> IsStoppedAsync(Guid taskId, Guid runId, Guid attemptId, CancellationToken cancellationToken)
     { WriterQueries.Add((taskId, runId, attemptId)); return ValueTask.FromResult(WriterStopped); }
 }

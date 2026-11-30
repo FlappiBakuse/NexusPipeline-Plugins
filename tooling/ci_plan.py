@@ -82,13 +82,13 @@ def make_plan(root, kind, base, head, checkout, local=False, partner_root=None):
     if kind != "plugins":
         raise ValueError("This CI owner accepts only the plugins repository")
     paths, merge = difference(root, base, head, checkout, local)
-    forbidden = [path for path in paths if kind == "plugins" and
-                 (path in ("catalog.json", "metadata/catalog/stable.json", "metadata/releases/stable-state.json") or path.startswith("packages/"))]
+    forbidden = [path for path in paths if path in ("catalog.json", "metadata/catalog/stable.json", "metadata/releases/stable-state.json")
+                 or path.startswith("packages/")]
     scope = plugin_scope(root, paths)
     partner_kind = "host"
-    partner_required = bool(scope["extensions"])
+    production = bool(scope["extensions"])
     partner = None
-    if partner_required:
+    if production:
         if local:
             if partner_root is None:
                 raise ValueError("Local production plans require an explicit partner root")
@@ -101,13 +101,12 @@ def make_plan(root, kind, base, head, checkout, local=False, partner_root=None):
                 raise ValueError("Partner develop is unavailable")
             partner = {"repository": REPOSITORIES[partner_kind], "ref": "refs/heads/develop",
                        "commit": full_sha(values[0].split()[0])}
-    production = bool(scope["projects"] or scope["web"] or scope["desktop"] or scope["extensions"])
     return {"format": "nexus.ci.plan", "version": 1, "kind": kind, "repository": REPOSITORIES[kind],
             "qualification": "local-plan-only" if local else "pull-request-check-only", "publishable": False,
             "base": base, "head": head, "checkout": checkout, "mergeBase": merge,
             "source": source_identity(root, None if local else checkout), "changedPaths": paths,
             "forbiddenChanges": forbidden, "scope": scope, "partner": partner,
-            "partnerRequired": partner_required, "dotnetRequired": bool(scope["projects"] or scope["extensions"]),
+            "partnerRequired": production, "dotnetRequired": production,
             "nodeRequired": production, "productionRequired": production}
 
 
@@ -118,22 +117,19 @@ def verify_plan(root, plan):
     if plan.get("kind") != "plugins" or plan.get("repository") != REPOSITORIES["plugins"]:
         raise ValueError("PR plan repository identity differs")
     paths, merge = difference(root, plan["base"], plan["head"], plan["checkout"], False)
-    forbidden = [path for path in paths if plan["kind"] == "plugins" and
-                 (path in ("catalog.json", "metadata/catalog/stable.json", "metadata/releases/stable-state.json") or path.startswith("packages/"))]
+    forbidden = [path for path in paths if path in ("catalog.json", "metadata/catalog/stable.json", "metadata/releases/stable-state.json")
+                 or path.startswith("packages/")]
     if forbidden or plan.get("forbiddenChanges") != forbidden:
         raise ValueError("Stable generated catalog, state and packages are publisher-owned")
     scope = plugin_scope(root, paths)
     if paths != plan["changedPaths"] or merge != plan["mergeBase"] or scope != plan["scope"] or \
             source_identity(root, plan["checkout"]) != plan["source"]:
         raise ValueError("PR source or production scope changed after planning")
-    required = {"productionRequired": bool(scope["projects"] or scope["web"] or scope["desktop"] or scope["extensions"]),
-                "partnerRequired": bool(scope["extensions"]),
-                "dotnetRequired": bool(scope["projects"] or scope["extensions"])}
-    required["nodeRequired"] = required["productionRequired"]
-    if any(plan.get(name) is not value for name, value in required.items()) or \
-            (plan["partner"] is not None) != required["partnerRequired"]:
+    production = bool(scope["extensions"])
+    required = ("productionRequired", "partnerRequired", "dotnetRequired", "nodeRequired")
+    if any(plan.get(name) is not production for name in required) or (plan["partner"] is not None) != production:
         raise ValueError("PR toolchain or partner selection differs from its production scope")
-    if required["partnerRequired"]:
+    if production:
         partner = plan["partner"]
         other = "host"
         if set(partner) != {"repository", "ref", "commit"} or partner["repository"] != REPOSITORIES[other] or \

@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 export const builtins = ['领取邮件', '合成树脂', '自动秘境', '自动首领讨伐', '自动幽境危战', '自动地脉花', '领取每日奖励', '领取尘歌壶奖励'];
 const builtinEnglish = ['Claim mail', 'Craft Condensed Resin', 'Auto domains', 'Auto boss hunting',
   'Auto Stygian Onslaught', 'Auto Ley Line blossoms', 'Claim daily rewards', 'Claim Serenitea Pot rewards'];
-export const sha = value => createHash('sha256').update(value).digest('hex');
+const sha = value => createHash('sha256').update(value).digest('hex');
 export const resource = (document, resourceId = 'one-dragon', revision = 7) => {
   const content = typeof document === 'string' ? document : JSON.stringify(document);
   return { resourceId, revision, content, sha256: sha(content) };
@@ -26,7 +26,7 @@ export const outer = text => message('ViewModel.Pages.OneDragonFlowViewModel', t
 export const runner = text => message('GameTask.TaskRunner', text);
 export const builtinFlow = (ordinal = 1, total = 1, inside = []) =>
   [...outer(`一条龙任务执行: ${ordinal}/${total}`), ...runner('→ "任务启动！"'), ...inside, ...runner('→ "任务结束"')];
-export const groupFlow = (name, ordinal = 1, total = 1, inside = []) => [...outer(`配置组任务执行: ${ordinal}/${total}`),
+const groupFlow = (name, ordinal = 1, total = 1, inside = []) => [...outer(`配置组任务执行: ${ordinal}/${total}`),
   ...message('Service.ScriptService', `配置组 ${JSON.stringify(name)} 加载完成，共1个脚本，开始执行`),
   ...inside, ...message('Service.ScriptService', `配置组 ${JSON.stringify(name)} 执行结束`)];
 

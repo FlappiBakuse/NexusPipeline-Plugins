@@ -197,7 +197,7 @@ export async function runAdditionalCases({ page, test, reportRoot }) {
         readEditor: async () => ({ editorSessionId: 'editor', fields: {} }),
         closeEditor: async id => { window.checkinOperations.push(['close', id]); },
         saveTask: async () => state, revealCredential: async () => ({ value: '', remainingSeconds: 1 }),
-        confirmReveal: async () => {}, beginBrowserLogin: async () => ({ candidateId: '' }),
+        hasRevealGrant: async () => false, confirmReveal: async () => {}, beginBrowserLogin: async () => ({ candidateId: '' }),
         cancelBrowserLogin: async () => {}, prepareTajiduo: async () => ({ operationId: '' }),
         sendTajiduoCode: async () => {}, loginTajiduo: async () => ({ candidateId: '', platformId: '' }),
         cancelTajiduo: async () => {},
@@ -295,7 +295,7 @@ export async function runAdditionalCases({ page, test, reportRoot }) {
         saveTask: async (_operationId, draft) => { if (++window.checkinSaves === 1) throw Error('fixture conflict');
           state = { ...state, revision: 2, tasks: [{ ...draft, id: 'saved', isRunning: false }] }; return state; },
         deleteTask: async () => state, reorderTasks: async () => state, runTask: async () => state,
-        revealCredential: async () => ({ value: '', remainingSeconds: 1 }), confirmReveal: async () => {},
+        revealCredential: async () => ({ value: '', remainingSeconds: 1 }), hasRevealGrant: async () => false, confirmReveal: async () => {},
         beginBrowserLogin: async () => ({ candidateId: '' }), cancelBrowserLogin: async () => {},
         prepareTajiduo: async () => ({ operationId: '' }), sendTajiduoCode: async () => {},
         loginTajiduo: async () => ({ candidateId: '', platformId: '' }), cancelTajiduo: async () => {},

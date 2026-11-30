@@ -13,7 +13,7 @@ internal static class MaaSourceCapture
         await files.ListAsync("config");
         await files.ListAsync("config/instances");
         var settings = await files.ReadAsync("appsettings.json");
-        await files.ReadAsync("mxu.json"); await files.ReadAsync("config/maa_pi_config.json");
+        await files.ReadAsync("config/maa_pi_config.json");
         var main = await files.ReadAsync("config/multi_config.json");
         if (main is not null)
         {
@@ -41,7 +41,7 @@ internal static class MaaSourceCapture
                 await files.ReadAsync(path, true);
         }
         foreach (var path in files.Paths.Where(Interface)) await files.ReadAsync(path, true);
-        foreach (var path in files.Paths.Where(path => path.StartsWith("config/mxu-", StringComparison.Ordinal) && path.EndsWith(".json", StringComparison.Ordinal)))
+        foreach (var path in files.Paths.Where(MaaImportRules.IsMxuConfigurationPath))
             await files.ReadAsync(path, true);
         if (choice.InterfacePath is not null) await CaptureInterfaceSourcesAsync(files, choice.InterfacePath, choice.ClientKind, choice.Language);
     }

@@ -13,12 +13,13 @@ internal sealed class EmulatorSession(IEmulatorHost host, EmulatorTarget target)
         {
             await VerifyAsync(cancellationToken);
             if (adb is not null) { await ProbeAsync(cancellationToken); return adb; }
-            var command = target.Installation.Vendor switch { EmulatorVendors.LdPlayer => LdPlayerPolicy.Control(target, true),
-                EmulatorVendors.Nox => NoxPolicy.Control(target, true), EmulatorVendors.BlueStacks => BlueStacksPolicy.Launch(target), _ => throw new EmulatorFailure("emulator_vendor_invalid") };
-            var started = await host.RunAsync(target, command, cancellationToken); actionId = started.ActionId;
-            if (started.State == "timeout") throw new EmulatorFailure("emulator_launch_timeout");
-            if (started.State != "completed" || (command.Detached ? started.ExitCode is not (null or 0) : started.ExitCode != 0) || string.IsNullOrWhiteSpace(actionId))
-                throw new EmulatorFailure("emulator_launch_failed");
+            if (EmulatorTargetPolicy.Describe(target).Launch is { } command)
+            {
+                var started = await host.RunAsync(target, command, cancellationToken); actionId = started.ActionId;
+                if (started.State == "timeout") throw new EmulatorFailure("emulator_launch_timeout");
+                if (started.State != "completed" || (command.Detached ? started.ExitCode is not (null or 0) : started.ExitCode != 0) || string.IsNullOrWhiteSpace(actionId))
+                    throw new EmulatorFailure("emulator_launch_failed");
+            }
             cancellationToken.ThrowIfCancellationRequested();
             adb = await host.ConnectAsync(target, cancellationToken); Validate(adb);
             await ProbeAsync(cancellationToken); return adb;
@@ -43,21 +44,13 @@ internal sealed class EmulatorSession(IEmulatorHost host, EmulatorTarget target)
         await gate.WaitAsync(cancellationToken);
         try
         {
+            var command = EmulatorTargetPolicy.Describe(target).Quit ?? throw new EmulatorFailure("emulator_power_control_unavailable");
             if (adb is null) throw new EmulatorFailure("emulator_session_missing");
             Validate(adb);
             if (!explicitSelection && !adb.OwnedInstance) throw new EmulatorFailure("emulator_instance_not_owned");
-            var current = await VerifyAsync(cancellationToken);
-            if (target.Installation.Vendor != EmulatorVendors.BlueStacks)
-            {
-                var command = target.Installation.Vendor == EmulatorVendors.LdPlayer ? LdPlayerPolicy.Control(target, false) : NoxPolicy.Control(target, false);
-                var result = await host.RunAsync(target, command, cancellationToken); actionId = result.ActionId;
-                if (result.State == "completed" && result.ExitCode == 0 && await host.OfflineAsync(adb, cancellationToken)) return;
-            }
-            _ = await host.ShutdownAsync(adb, cancellationToken);
-            if (await host.OfflineAsync(adb, cancellationToken)) return;
-            current = await VerifyAsync(cancellationToken);
-            var process = EmulatorSelection.Process(target, current.Instance, current.Processes, adb.Process);
-            if (process is null || !await host.StopAsync(target, process.EvidenceId, cancellationToken) || !await host.OfflineAsync(adb, cancellationToken))
+            await VerifyAsync(cancellationToken);
+            var result = await host.RunAsync(target, command, cancellationToken); actionId = result.ActionId;
+            if (result.State != "completed" || result.ExitCode != 0 || !await host.OfflineAsync(adb, cancellationToken))
                 throw new EmulatorFailure("emulator_shutdown_unconfirmed");
         }
         finally { gate.Release(); }
@@ -67,14 +60,14 @@ internal sealed class EmulatorSession(IEmulatorHost host, EmulatorTarget target)
         // The Host owns process families; cancel never promotes a process name or cached PID into shutdown authority.
         if (actionId is { Length: > 0 } id) await host.CancelAsync(id, cancellationToken);
     }
-    private async ValueTask<EmulatorRefresh> VerifyAsync(CancellationToken cancellationToken)
+    private async ValueTask VerifyAsync(CancellationToken cancellationToken)
     {
         var current = await host.RefreshAsync(target, cancellationToken);
         EmulatorSelection.Verify(target, current.Installation, current.Instance);
         if (string.IsNullOrWhiteSpace(current.InstanceEvidenceId) || current.InstanceEvidenceId.Length > 256 || current.InstanceEvidenceId.Any(char.IsControl))
             throw new EmulatorFailure("emulator_instance_proof_missing");
         if (target.InstanceEvidenceId is not null && target.InstanceEvidenceId != current.InstanceEvidenceId) throw new EmulatorFailure("emulator_instance_replaced");
-        target = target with { InstanceEvidenceId = current.InstanceEvidenceId }; return current;
+        target = target with { InstanceEvidenceId = current.InstanceEvidenceId };
     }
     private async ValueTask ProbeAsync(CancellationToken cancellationToken)
     {

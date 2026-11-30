@@ -1,6 +1,6 @@
 import { bindLocale } from '../../../frontend-ui/src/localize.js';
 import { fieldHelp } from '../../../frontend-ui/src/field-help.js';
-import type { UiElement } from '@nexuspipeline/extension-sdk';
+import type { ScheduleChangeDetail, UiElement } from '@nexuspipeline/extension-sdk';
 import { field, type Panel, button } from '../../../frontend-ui/src/elements.js';
 import type { CredentialFields } from './credential-fields.js';
 import type { CheckInState, TaskDraft, CheckInSchedule } from './ports.js';
@@ -185,7 +185,7 @@ export function taskSchedules(panel: Panel, parent: HTMLElement, state: CheckInS
   });
   const list = document.createElement('nexus-sortable-list') as UiElement<'nexus-sortable-list'>;
   list.className = 'checkin-schedule-list';
-  const rows = new Map<string, { element: HTMLElement; owner: AbortController; summary: () => void }>();
+  const rows = new Map<string, { element: UiElement<'nexus-schedule-card'>; owner: AbortController }>();
   const existing = new Set(panel.drafts.retain('schedule-baseline',
     () => ({ ids: draft.schedules.map(schedule => schedule.id) })).ids);
   const refresh = () => {
@@ -197,7 +197,6 @@ export function taskSchedules(panel: Panel, parent: HTMLElement, state: CheckInS
           scheduleRow(
             panel,
             schedule,
-            () => draft.schedules.indexOf(schedule),
             () => {
               rows.get(schedule.id)?.owner.abort();
               rows.get(schedule.id)?.element.remove();
@@ -210,7 +209,7 @@ export function taskSchedules(panel: Panel, parent: HTMLElement, state: CheckInS
           )
         );
       const row = rows.get(schedule.id)!;
-      row.summary();
+      row.element.index = index + 1;
       if (list.children[index] !== row.element) list.insertBefore(row.element, list.children[index] ?? null);
     });
   };
@@ -243,75 +242,25 @@ export function taskSchedules(panel: Panel, parent: HTMLElement, state: CheckInS
   refresh();
 }
 
-function scheduleRow(panel: Panel, schedule: CheckInSchedule, index: () => number, remove: () => void, expanded: boolean) {
-  const owner = new AbortController(),
-    local = { ...panel, signal: AbortSignal.any([panel.signal, owner.signal]) };
-  const element = document.createElement('div');
-  element.className = 'checkin-schedule-row';
-  element.dataset.itemId = schedule.id;
-  const handle = document.createElement('nexus-drag-handle') as UiElement<'nexus-drag-handle'>;
-  handle.itemId = schedule.id;
-  bindLocale(panel.t, local.signal, handle, 'label', () => {
-    handle.label = panel.t('调整签到时间顺序');
-  });
-  const card = document.createElement('details');
-  card.className = 'checkin-schedule-card';
-  card.dataset.surface = 'collapsible';
-  card.open = expanded;
-  const heading = document.createElement('summary'),
-    title = document.createElement('strong'),
-    metadata = document.createElement('span');
-  const arrow = document.createElement('nexus-icon') as UiElement<'nexus-icon'>;
-  arrow.name = 'chevronDown';
-  heading.append(title, metadata, arrow);
-  card.append(heading);
-  const summary = () => {
-    title.textContent = `${panel.t('定时')} ${index() + 1}`;
-    metadata.textContent = `${schedule.time} - ${schedule.days.length} ${panel.t('天')}`;
-  };
-  bindLocale(panel.t, local.signal, title, 'textContent', summary);
-  const grid = document.createElement('div');
-  grid.className = 'checkin-schedule-grid';
-  const days = label(local, grid, '执行周期（可多选）'),
-    choices = document.createElement('div');
-  choices.className = 'checkin-days';
-  days.append(choices);
-  for (const [day, caption] of ['日', '一', '二', '三', '四', '五', '六'].entries()) {
-    const control = button(local, choices, caption, () => {
-      schedule.days = schedule.days.includes(day)
-        ? schedule.days.filter((value) => value !== day)
-        : [...schedule.days, day].sort();
-      control.setAttribute('aria-pressed', String(schedule.days.includes(day)));
-      summary();
-    });
-    control.setAttribute('aria-pressed', String(schedule.days.includes(day)));
-  }
-  const time = document.createElement('nexus-time-picker') as UiElement<'nexus-time-picker'>;
-  time.value = schedule.time;
-  bindLocale(panel.t, local.signal, time, 'aria-label', () => {
-    time.setAttribute('aria-label', panel.t('执行时间'));
-  });
-  time.addEventListener(
-    'nexus-change',
-    (event) => {
-      schedule.time = (event as CustomEvent<{ value: string }>).detail.value;
-      summary();
-    },
-    { signal: local.signal }
-  );
-  label(local, grid, '执行时间').append(time);
-  card.append(grid);
-  setting(local, card, '启用此计划', '', schedule.enabled, (value) => {
-    schedule.enabled = value;
-  });
-  const actions = document.createElement('div');
-  actions.className = 'checkin-schedule-actions';
-  const deletion = button(local, actions, '删除定时', remove) as UiElement<'nexus-button'>;
-  deletion.tone = 'danger';
-  card.append(actions);
-  element.append(handle, card);
-  summary();
-  return { element, owner, summary };
+function scheduleRow(panel: Panel, schedule: CheckInSchedule, remove: () => void, expanded: boolean) {
+  const owner = new AbortController();
+  const signal = AbortSignal.any([panel.signal, owner.signal]);
+  const element = document.createElement('nexus-schedule-card') as UiElement<'nexus-schedule-card'>;
+  element.itemId = schedule.id;
+  element.expanded = expanded;
+  element.time = schedule.time;
+  element.weekdays = schedule.days;
+  element.enabled = schedule.enabled;
+  element.addEventListener('nexus-schedule-change', event => {
+    const value = (event as CustomEvent<ScheduleChangeDetail>).detail;
+    schedule.days = [...value.weekdays];
+    schedule.time = value.time;
+    schedule.enabled = value.enabled;
+  }, { signal });
+  element.addEventListener('nexus-action', event => {
+    if ((event as CustomEvent<{ actionId: string }>).detail.actionId === 'remove') remove();
+  }, { signal });
+  return { element, owner };
 }
 
 function label(panel: Panel, parent: HTMLElement, title: string | (() => string)): HTMLLabelElement {

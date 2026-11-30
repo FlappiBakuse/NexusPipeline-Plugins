@@ -9,11 +9,6 @@ internal sealed record MaaPiProject(string InterfacePath, JsonObject Declaration
         System.Text.Encoding.UTF8.GetBytes("nexus.maa.pi/1\n" + ClientKind + "\n" + SourceFingerprint + "\n" + Declaration.ToJsonString())));
     internal JsonObject[] Tasks => MaaJson.Objects(Declaration["task"]);
     internal JsonObject Options => Declaration["option"] as JsonObject ?? new();
-    internal string Label(JsonObject item)
-    {
-        var label = MaaJson.Text(item, "label", MaaJson.Text(item, "name"));
-        return label.StartsWith('$') && Translations[label[1..]] is JsonValue value && value.TryGetValue<string>(out var translated) ? translated : label;
-    }
     internal JsonObject Select(string field, string name) => MaaJson.Objects(Declaration[field]).SingleOrDefault(item => MaaJson.Required(item, "name") == name)
         ?? throw new MaaInputFailure("maa_selection_missing:" + field);
 }

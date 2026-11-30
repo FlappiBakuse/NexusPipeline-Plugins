@@ -60,9 +60,12 @@ function maaCases(add) {
     ['maaend_controller_default_used', value => { instance(value).controllerName = 'Missing'; }],
     ['maaend_resource_default_used', value => { instance(value).resourceName = 'Missing'; }],
     ['maaend_other_instance_schedule_ambiguous', value => { value.instances.find(row => row.id === 'other').schedulePolicies = [{ enabled: true }]; }],
-    ['maaend_power_action_requires_host_policy', value => { instance(value).tasks = [{ id: 'power', taskName: '__MXU_POWER__', enabled: true }]; }],
-    ['maaend_retired_task_not_imported', value => { instance(value).tasks = [{ id: 'retired', taskName: 'DevTest', enabled: true }]; }]])
+    ['maaend_power_action_requires_host_policy', value => { instance(value).tasks = [{ id: 'power', taskName: '__MXU_POWER__', enabled: true }]; }]])
     add('maaend', code, sample => edit(sample, 'main', change));
+  for (const taskName of ['DevTest', 'WebEvent202605'])
+    add('maaend', 'maaend_task_definition_missing', sample => edit(sample, 'main', value => {
+      instance(value).tasks = [{ id: taskName, taskName, enabled: true }];
+    }));
   add('maaend', 'maaend_task_incompatible', sample => { sample.sourceFiles['interface.json'].task[0].controller = ['OtherController']; });
   add('maaend', 'maaend_manual_launcher_invalid', sample => launch(sample, true));
   add('maaend', 'maaend_launcher_mode_unknown', sample => launch(sample, false));

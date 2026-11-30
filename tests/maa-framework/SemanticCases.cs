@@ -12,8 +12,8 @@ internal static class SemanticCases
             new JsonObject { ["name"] = "On", ["pipeline_override"] = new JsonObject { ["Node"] = new JsonObject { ["value"] = value } } }) };
         (MaaPiProject Project, MaaImportedProfile Profile) Make(JsonObject declaration)
         {
-            var source = CompilerFixture.Mxu(); var files = new MaaSourceSet([CompilerFixture.Input("assets/interface.json", declaration.ToJsonString()), CompilerFixture.Input("mxu.json", source.ToJsonString())]);
-            var project = new MaaPiCompiler(files).Compile("assets/interface.json"); var profile = new MaaProjectImport(files, project).Import(new("mxu", "mxu.json", "one"));
+            var source = CompilerFixture.Mxu(); var files = new MaaSourceSet([CompilerFixture.Input("assets/interface.json", declaration.ToJsonString()), CompilerFixture.Input("config/mxu.json", source.ToJsonString())]);
+            var project = new MaaPiCompiler(files).Compile("assets/interface.json"); var profile = new MaaProjectImport(files, project).Import(new("mxu", "config/mxu.json", "one"));
             return (project, profile);
         }
         run("effective-pipeline-global-resource-controller-task-order-and-final-occurrence-override", () => {

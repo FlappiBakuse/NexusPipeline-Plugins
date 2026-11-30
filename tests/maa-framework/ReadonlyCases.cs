@@ -49,7 +49,7 @@ internal static class ReadonlyCases
             rows.Add(new JsonObject { ["id"] = "pre", ["taskName"] = "__MXU_PRETASK__Launch", ["enabled"] = true, ["optionValues"] = new JsonObject() });
             rows.Add(new JsonObject { ["id"] = "power", ["taskName"] = "__MXU_POWER__", ["enabled"] = true,
                 ["optionValues"] = new JsonObject { ["PowerMode"] = new JsonObject { ["type"] = "select", ["caseName"] = "Shutdown" } } });
-            source.Files["mxu.json"] = CompilerFixture.Input("mxu.json", config.ToJsonString());
+            source.Files["config/mxu.json"] = CompilerFixture.Input("config/mxu.json", config.ToJsonString());
             var result = Compile(source); Blocked(result, "maa_enabled_task_unmapped");
             var full = Artifact(result); var raw = full["profile"]!["SourceSnapshot"]!["instances"]![0]!["tasks"]!;
             Assert(JsonNode.DeepEquals(raw, rows));
@@ -63,7 +63,7 @@ internal static class ReadonlyCases
         run("readonly-semantic-invalid-option-is-an-explicit-blocker-and-preserves-the-invalid-saved-choice", () => {
             var source = SelectedSourceFixture.Create(); var config = CompilerFixture.Mxu();
             config["instances"]![0]!["tasks"]![0]!["optionValues"]!["Mode"]!["caseName"] = "MissingChoice";
-            source.Files["mxu.json"] = CompilerFixture.Input("mxu.json", config.ToJsonString());
+            source.Files["config/mxu.json"] = CompilerFixture.Input("config/mxu.json", config.ToJsonString());
             var result = Compile(source); Blocked(result, "maa_option_selection_invalid");
             Assert(result.ExecutionView.GetProperty("blockingDiagnostics").EnumerateArray().Any(item => item.GetProperty("Stage").GetString() == "semantic") &&
                 Artifact(result)["profile"]!["SourceSnapshot"]!["instances"]![0]!["tasks"]![0]!["optionValues"]!["Mode"]!["caseName"]!.GetValue<string>() == "MissingChoice");
@@ -72,9 +72,9 @@ internal static class ReadonlyCases
             var source = SelectedSourceFixture.Create(); var config = CompilerFixture.Mxu();
             config["instances"]![0]!["tasks"]!.AsArray().Add(new JsonObject { ["id"] = "power", ["taskName"] = "__MXU_POWER__", ["enabled"] = true,
                 ["optionValues"] = new JsonObject { ["PowerMode"] = new JsonObject { ["type"] = "select", ["caseName"] = "Shutdown" } } });
-            source.Files["mxu.json"] = CompilerFixture.Input("mxu.json", config.ToJsonString()); Blocked(Compile(source), "maa_enabled_task_unmapped");
+            source.Files["config/mxu.json"] = CompilerFixture.Input("config/mxu.json", config.ToJsonString()); Blocked(Compile(source), "maa_enabled_task_unmapped");
             config["instances"]![0]!["tasks"]![1]!["enabled"] = false;
-            source.Files["mxu.json"] = CompilerFixture.Input("mxu.json", config.ToJsonString()); source.Mounts[0] = source.Mounts[0] with { Revision = 2 };
+            source.Files["config/mxu.json"] = CompilerFixture.Input("config/mxu.json", config.ToJsonString()); source.Mounts[0] = source.Mounts[0] with { Revision = 2 };
             var result = Compile(source); var full = Artifact(result);
             Assert(result.CanExecute && result.ExecutionView.GetProperty("canExecute").GetBoolean() && result.ExecutionView.GetProperty("blockingDiagnostics").GetArrayLength() == 0 &&
                 full["semantic"]!["Tasks"]!.AsArray().Count == 1 && full["profile"]!["SourceSnapshot"]!["instances"]![0]!["tasks"]!.AsArray().Count == 2 &&
@@ -108,7 +108,7 @@ internal static class ReadonlyCases
         run("origin-mxu-selected-instance-pointer-does-not-use-the-first-instance-or-display-name", () => {
             var source = SelectedSourceFixture.Create(); var config = CompilerFixture.Mxu(); var other = config["instances"]![0]!.DeepClone();
             other["id"] = "other"; config["instances"]!.AsArray().Insert(0, other);
-            source.Files["mxu.json"] = CompilerFixture.Input("mxu.json", config.ToJsonString());
+            source.Files["config/mxu.json"] = CompilerFixture.Input("config/mxu.json", config.ToJsonString());
             var result = Compile(source);
             Assert(result.ExecutionView.GetProperty("Tasks")[0].GetProperty("Origin").GetProperty("Pointer").GetString() == "/instances/1/tasks/0");
         });
@@ -129,7 +129,7 @@ internal static class ReadonlyCases
         });
         run("readonly-output-cannot-hide-an-original-source-identity-failure", () => {
             var config = CompilerFixture.Mxu(); config["instances"]![0]!["tasks"]!.AsArray().Add(config["instances"]![0]!["tasks"]![0]!.DeepClone());
-            var source = SelectedSourceFixture.Create(); source.Files["mxu.json"] = CompilerFixture.Input("mxu.json", config.ToJsonString());
+            var source = SelectedSourceFixture.Create(); source.Files["config/mxu.json"] = CompilerFixture.Input("config/mxu.json", config.ToJsonString());
             Reject(() => Compile(source));
             source = SelectedSourceFixture.Create(); source.ChangeFile = (_, value) => value with { Sha256 = new string('0', 64) };
             Reject(() => Compile(source));
@@ -140,12 +140,12 @@ internal static class ReadonlyCases
             var source = SelectedSourceFixture.Create(); var config = CompilerFixture.Mxu();
             config["instances"]![0]!["tasks"] = new JsonArray(Enumerable.Range(0, 257).Select(index => (JsonNode)new JsonObject {
                 ["id"] = "id-" + index, ["taskName"] = "Unknown-" + index, ["enabled"] = true }).ToArray());
-            source.Files["mxu.json"] = CompilerFixture.Input("mxu.json", config.ToJsonString()); Reject(() => Compile(source));
+            source.Files["config/mxu.json"] = CompilerFixture.Input("config/mxu.json", config.ToJsonString()); Reject(() => Compile(source));
         });
         run("readonly-business-blocker-cannot-hide-password-or-mount-failure", () => {
             var source = SelectedSourceFixture.Create(); var config = CompilerFixture.Mxu(); config["instances"]![0]!["tasks"]![0]!["taskName"] = "__MXU_POWER__";
             config["instances"]![0]!["tasks"]![0]!["optionValues"]!["Mode"]!["encryptedValues"] = new JsonObject { ["secret"] = "opaque" };
-            source.Files["mxu.json"] = CompilerFixture.Input("mxu.json", config.ToJsonString()); Reject(() => Compile(source));
+            source.Files["config/mxu.json"] = CompilerFixture.Input("config/mxu.json", config.ToJsonString()); Reject(() => Compile(source));
             source = MfaSource(new JsonObject { ["BeforeTask"] = "StartupSoftwareAndScript" }); source.Mounts.Clear(); Reject(() => Compile(source, Mfa));
         });
     }

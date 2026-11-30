@@ -28,6 +28,11 @@ internal static class CredentialIdentity
     }
     private static char[] Cookie(string field, ReadOnlySpan<char> cookie)
     {
+        var (token, account) = RequireHoyoCookie(field, cookie);
+        return Canonical(field, "v2", cookie[token], cookie[account]);
+    }
+    internal static (Range Token, Range Account) RequireHoyoCookie(string field, ReadOnlySpan<char> cookie)
+    {
         foreach (var character in cookie) if (character is < ' ' or > '~') throw new CheckInFailure("credential_identity_invalid");
         var fields = new Dictionary<string, (int Start, int Length)>(StringComparer.Ordinal);
         for (var start = 0; start <= cookie.Length;)
@@ -47,35 +52,23 @@ internal static class CredentialIdentity
             }
             if (separator < 0) break; start = end + 1;
         }
-        var token = field == "cn" ? "cookie_token" : "ltoken"; var account = field == "cn" ? "account_id" : "ltuid";
-        fields.TryGetValue(account, out var legacyId); fields.TryGetValue(account + "_v2", out var modernId);
-        foreach (var id in new[] { legacyId, modernId })
-            if (id.Length > 0)
-            {
-                var text = cookie.Slice(id.Start, id.Length);
-                if (text.Length > 32) throw new CheckInFailure("credential_identity_invalid");
-                foreach (var character in text) if (!char.IsAsciiDigit(character)) throw new CheckInFailure("credential_identity_invalid");
-            }
-        if (legacyId.Length > 0 && modernId.Length > 0 && !cookie.Slice(legacyId.Start, legacyId.Length).SequenceEqual(cookie.Slice(modernId.Start, modernId.Length)))
+        var (token, account, _) = LoginPolicies.HoyoCookieNames(field);
+        if (!fields.TryGetValue(token, out var authentication) || authentication.Length == 0 ||
+            !fields.TryGetValue(account, out var identity) || identity.Length == 0)
+            throw new CheckInFailure("credential_fields_missing");
+        // Retired authentication keys must never reach the upstream endpoint alongside the selected v2 identity.
+        if (fields.ContainsKey(token[..^3]) || fields.ContainsKey(account[..^3]))
             throw new CheckInFailure("credential_capture_ambiguous");
-        fields.TryGetValue(token + "_v2", out var modernToken); fields.TryGetValue(token, out var legacyToken);
-        var modern = modernToken.Length > 0 && modernId.Length > 0;
-        var selectedToken = modern ? modernToken : legacyToken; var selectedId = modern ? modernId : legacyId;
-        if (selectedToken.Length == 0 || selectedId.Length == 0) throw new CheckInFailure("credential_fields_missing");
-        var authentication = cookie.Slice(selectedToken.Start, selectedToken.Length);
-        if (!CredentialCharacters.Cookie(authentication)) throw new CheckInFailure("credential_identity_invalid");
-        return Canonical(field, modern ? "v2" : "legacy", authentication, cookie.Slice(selectedId.Start, selectedId.Length));
+        if (identity.Length > 32 || !CredentialCharacters.Cookie(cookie.Slice(authentication.Start, authentication.Length)))
+            throw new CheckInFailure("credential_identity_invalid");
+        foreach (var character in cookie.Slice(identity.Start, identity.Length))
+            if (!char.IsAsciiDigit(character)) throw new CheckInFailure("credential_identity_invalid");
+        return (authentication.Start..(authentication.Start + authentication.Length), identity.Start..(identity.Start + identity.Length));
     }
     private static char[] Tajiduo(ReadOnlySpan<char> value)
     {
-        var bytes = new byte[Encoding.UTF8.GetByteCount(value)]; Encoding.UTF8.GetBytes(value, bytes);
-        try
-        {
-            var credential = TajiduoCredential.Parse(bytes);
-            if (credential.SdkToken is null || credential.SdkUid is null) throw new CheckInFailure("tajiduo_sdk_credential_required");
-            return Canonical("tajiduo", "sdk", credential.SdkToken, credential.SdkUid);
-        }
-        finally { Array.Clear(bytes); }
+        var credential = TajiduoCredential.Parse(value);
+        return Canonical("tajiduo", "sdk", credential.SdkToken, credential.SdkUid);
     }
     private static char[] Canonical(string field, string kind, ReadOnlySpan<char> token, ReadOnlySpan<char> account)
     {

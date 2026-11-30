@@ -3,7 +3,7 @@
 .plugin-panel h3,.plugin-panel h4 { margin:.25rem 0 .75rem; }
 .plugin-body { display:grid; gap:.8rem; min-width:0; }
 .plugin-body section { display:grid; gap:.55rem; min-width:0; }
-.plugin-field { display:grid; gap:.3rem; min-width:0; }
+.plugin-field { display:grid; align-content:start; gap:var(--nx-form-label-gap) .3rem; min-width:0; }
 .plugin-field select,.plugin-field input,.plugin-field textarea { box-sizing:border-box; width:100%; min-height:40px; color:inherit; background:var(--content-embedded-fill,var(--nx-color-surface,transparent)); border:1px solid var(--nx-color-border,#888); border-radius:var(--nx-radius-sm); padding:.4rem .6rem; box-shadow: var(--nx-surface-shadow); }
 .plugin-panel textarea { min-height:90px; resize:none; appearance:none; font:inherit; color:inherit; background:var(--content-embedded-fill,var(--nx-color-surface-secondary,var(--nx-color-surface,#1a2940))); border:1px solid var(--nx-color-border,#394152); border-radius:var(--nx-radius-sm); padding:8px 12px; box-shadow: var(--nx-surface-shadow); }
 .plugin-field nexus-select,.plugin-field nexus-number-input { display:block; width:100%; }

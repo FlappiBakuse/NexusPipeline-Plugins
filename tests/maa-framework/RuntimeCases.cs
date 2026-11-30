@@ -93,7 +93,7 @@ internal static class RuntimeCases
             pretask["id"] = "prepare-1"; pretask["taskName"] = "__MXU_PRETASK__prepare";
             pretask["optionValues"] = new JsonObject(); source["instances"]![0]!["tasks"]!.AsArray().Insert(0, pretask);
             var sources = new MaaSourceSet([CompilerFixture.Input("assets/interface.json", pi.ToJsonString()),
-                CompilerFixture.Input("mxu.json", source.ToJsonString())]);
+                CompilerFixture.Input("config/mxu.json", source.ToJsonString())]);
             var bundle = MaaCompilationBundle.Build(sources, BundleCases.Selection with
                 { Runtime = new("assets/native", new Dictionary<string, string>(), []) }); var plan = Plan(bundle);
             Assert(plan.Pretasks.Length == 1 && plan.Agent!["child_exec"]!.GetValue<string>() == "agent/worker.exe");

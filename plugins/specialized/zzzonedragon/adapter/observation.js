@@ -89,7 +89,7 @@ function zzzLog(text) {
   return error && level === 'ERROR' ? { kind: 'error', name: error[1] } : null;
 }
 
-function zzzCommit(state, config, active) {
+function zzzCommit(state, active) {
   const previous = state.results[active.id], terminal = active.terminal;
   if (!terminal) return false;
   let result = { state: terminal.success ? 'succeeded' : 'failed', reasonCode: 'zzzonedragon_outer_application_confirmed', completionKind: 'completed' };
@@ -124,7 +124,7 @@ function zzzGroupLine(state, config, node) {
     if (expected.id === 'charge_plan' && state.results[expected.taskId + '/challenges']?.state !== 'failed')
       state.results[expected.taskId + '/challenges'] = { state: 'succeeded', reasonCode: 'zzzonedragon_current_group_already_done', completionKind: 'satisfied' };
     state.index++;
-  } else if (expected.enabled && node.status === '下一个' && state.active?.id === expected.taskId && zzzCommit(state, config, state.active)) state.index++;
+  } else if (expected.enabled && node.status === '下一个' && state.active?.id === expected.taskId && zzzCommit(state, state.active)) state.index++;
   else { state.broken = true; state.group = false; }
   state.active = null;
 }

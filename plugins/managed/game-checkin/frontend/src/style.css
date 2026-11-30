@@ -124,7 +124,6 @@
 .checkin-records summary {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 8px;
   cursor: pointer;
   list-style: none;
@@ -140,19 +139,8 @@
 .checkin-records[open] > summary > nexus-icon {
   rotate: 90deg;
 }
-.checkin-records ol {
-  display: grid;
-  gap: 12px;
-  padding: 0;
-  margin: 12px 0 0;
-  list-style: none;
-}
-.checkin-records li {
-  padding: 12px;
-  border: 1px solid var(--nx-color-border);
-  border-radius: var(--nx-radius-md);
-  background: var(--content-card-soft);
-  box-shadow: var(--nx-surface-shadow);
+.checkin-run {
+  margin-top: 8px;
 }
 .checkin-run-heading {
   display: flex;
@@ -167,11 +155,7 @@
   .checkin-task-actions > nexus-icon-button { --size: 44px; }
 }
 @media (max-width: 600px) {
-  .checkin-main-fields {
-    gap: 12px;
-  }
   .checkin-main-fields > .checkin-setting {
-    margin-top: 0;
     min-height: 66px;
   }
   .checkin-heading {

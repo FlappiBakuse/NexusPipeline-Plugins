@@ -17,7 +17,7 @@
     ]
   },
   "gameName": "安卓模拟器",
-  "summary": "提供雷电、夜神和 BlueStacks 模拟器的识别、启动、截图与关闭支持。",
+  "summary": "发现和控制雷电 14，接入已启动的 BlueStacks Desktop 16 实例。",
   "author": "FlappiBakuse",
   "tags": [
     "模拟器",

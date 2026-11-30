@@ -32,7 +32,6 @@ export const locales = {
       "DailyRewards": {"title": "📅 Claim Daily Rewards"},
       "DecomposeWeaponEssence": {"title": "Decompose Weapon Essence"},
       "DeliveryJobs": {"title": "🚚Delivery Jobs"},
-      "DevTest": {"title": "🧪 Dev Test"},
       "DijiangRewards": {"title": "🎁Base Rewards"},
       "EnvironmentMonitoring": {"title": "🌿Environment Monitoring"},
       "EssenceFilter": {"title": "🔒 Essence Filter Lock"},
@@ -63,7 +62,6 @@ export const locales = {
       "UseConsumable": {"title": "💊 Use Consumable"},
       "VisitFriends": {"title": "🤝 Visit Friends"},
       "WeaponUpgrade": {"title": "🔫Weapon Upgrade"},
-      "WebEvent202605": {"title": "🎁 Auto Celebration Web Event"},
       "ZiplineImport": {"title": "🚡 Import / Update Zipline Coordinates"},
       "__MXU_KILLPROC__": {"title": "⛔ Kill Process"},
       "__MXU_LAUNCH__": {"title": "▶️ Custom Program"},
@@ -102,7 +100,6 @@ export const locales = {
       "maaend_power_action_requires_host_policy": "Disable the native power task and its controller overrides. Let the queue handle completion actions.",
       "maaend_resource_default_used": "The saved resource bundle does not match. The first available bundle is used; check the instance settings.",
       "maaend_task_incompatible": "Some enabled tasks are incompatible with the current controller or resource bundle. Check the instance selection.",
-      "maaend_retired_task_not_imported": "The configuration contains retired tasks. Check them in the native application; their settings are preserved.",
       "maaend_declared_import_unavailable": "Some declared interface files were not found. Check the script directory."
     }
   },
@@ -139,7 +136,6 @@ export const locales = {
       "DailyRewards": {"title": "📅日常奖励领取"},
       "DecomposeWeaponEssence": {"title": "分解武器基质"},
       "DeliveryJobs": {"title": "🚚转交委托"},
-      "DevTest": {"title": "🧪开发测试"},
       "DijiangRewards": {"title": "🎁基建任务"},
       "EnvironmentMonitoring": {"title": "🌿环境监测"},
       "EssenceFilter": {"title": "🔒基质筛选锁定"},
@@ -170,7 +166,6 @@ export const locales = {
       "UseConsumable": {"title": "💊使用消耗品"},
       "VisitFriends": {"title": "🤝拜访好友"},
       "WeaponUpgrade": {"title": "🔫升级武器"},
-      "WebEvent202605": {"title": "🎁自动共贺庆典网页活动"},
       "ZiplineImport": {"title": "🚡导入/更新滑索坐标"},
       "__MXU_KILLPROC__": {"title": "⛔ 结束进程"},
       "__MXU_LAUNCH__": {"title": "▶️ 自定义程序"},
@@ -209,7 +204,6 @@ export const locales = {
       "maaend_power_action_requires_host_policy": "请停用原生配置中的电脑操作任务及控制器覆盖开关，由队列处理后续动作。",
       "maaend_resource_default_used": "已保存的资源包未匹配，当前沿用首个可用资源包；请检查实例设置。",
       "maaend_task_incompatible": "部分启用任务与当前控制器或资源包不兼容，请检查实例选择。",
-      "maaend_retired_task_not_imported": "配置包含已停止适配的旧任务，请在原生程序中检查；原设置保持原样。",
       "maaend_declared_import_unavailable": "部分已声明的接口文件未找到，请检查脚本目录。"
     }
   }

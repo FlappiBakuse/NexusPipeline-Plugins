@@ -25,6 +25,7 @@ internal sealed class MaaProjectImport(MaaSourceSet sources, MaaPiProject projec
     }
     private MaaImportedProfile Mxu(MaaImportSelection selection)
     {
+        if (!MaaImportRules.IsMxuConfigurationPath(selection.Path)) throw new MaaInputFailure("maa_mxu_config_path_invalid");
         var source = sources.Read(selection.Path);
         if (MaaJson.Required(source, "version") != "1.0") throw new MaaInputFailure("maa_mxu_schema_unsupported");
         var matches = MaaJson.Objects(source["instances"]).Where(item => MaaJson.Required(item, "id") == selection.InstanceId).ToArray();

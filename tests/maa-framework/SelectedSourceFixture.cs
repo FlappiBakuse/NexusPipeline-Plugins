@@ -17,11 +17,11 @@ internal sealed class SelectedSourceFixture : ISelectedSource
         var result = new SelectedSourceFixture(); var pi = CompilerFixture.Interface();
         if (large) pi["description"] = new string('x', 530000);
         result.Add(CompilerFixture.Input("assets/interface.json", pi.ToJsonString()));
-        result.Add(CompilerFixture.Input("mxu.json", CompilerFixture.Mxu().ToJsonString()));
+        result.Add(CompilerFixture.Input("config/mxu.json", CompilerFixture.Mxu().ToJsonString()));
         result.Add(CompilerFixture.Input("assets/resource/pipeline/unread.json", "{}"));
         result.Add(CompilerFixture.Input("assets/resource/image/unread.png", "not-an-image"));
         result.Add(CompilerFixture.Input("native/unread.dll", "not-a-library"));
-        result.Mount("mxu.json", SourceEntryKind.File, "one");
+        result.Mount("config/mxu.json", SourceEntryKind.File, "one");
         return result;
     }
     internal void Mount(string path, SourceEntryKind kind, string? instance)

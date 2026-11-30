@@ -5,57 +5,54 @@ internal static class ParserCases
 {
     internal static void Run(Action<string, Action> run)
     {
-        run("ldplayer-official-seven-columns-preserve-index-window-state-and-pid", () => {
+        run("ldplayer-fourteen-native-list2-preserves-pid-title-and-adb-candidates", () => {
+            var rows = LdPlayerPolicy.Parse("0,雷电模拟器,0,0,0,-1,-1,1280,720,240\n2,name,with,comma,1704224,1705746,1,27704,24056,1280,720,240").Instances;
+            Assert(rows.Count == 2 && rows[0].DisplayName == "雷电模拟器" && rows[0].ProcessId is null &&
+                   rows[1].DisplayName == "name,with,comma" && rows[1].ProcessId == 27704 &&
+                   rows[1].CandidatePorts.SequenceEqual(new[] { 5559 }));
+        });
+        run("ldplayer-fourteen-keeps-numeric-title-components-and-validates-the-tail", () => {
+            var row = LdPlayerPolicy.Parse("0,Title,12,34,1,0,0,1,5500,5600,1280,720,240").Instances.Single();
+            Assert(row.DisplayName == "Title,12,34,1" && row.ProcessId == 5500);
+        });
+        run("ldplayer-fourteen-starting-rows-do-not-hide-other-instances", () => {
+            var rows = LdPlayerPolicy.Parse("0,雷电模拟器,0,0,0,-1,-1,1280,720,240\n1,验收，对照,329186,328968,2,17692,-1,1280,720,240\n2,验收第二台,459578,394732,2,15796,-1,1280,720,240").Instances;
+            Assert(rows.Count == 3 && rows[1].DisplayName == "验收，对照" && rows[1].ProcessId is null && rows[2].ProcessId is null &&
+                   rows[1].CandidatePorts.SequenceEqual(new[] { 5557 }) &&
+                   rows[2].CandidatePorts.SequenceEqual(new[] { 5559 }));
+        });
+        run("ldplayer-seven-column-rows-retain-window-state-and-pid", () => {
             var rows = LdPlayerPolicy.Parse("0,LDPlayer,2032678,1704928,1,7456,3500\n1,LDPlayer-1,0,0,0,-1,0").Instances;
-            Assert(rows.Count == 2 && rows[0].Index == 0 && rows[0].ProcessId == 7456 && rows[1].ProcessId is null && rows[1].CandidatePorts.SequenceEqual(new[] { 5556, 5557 }));
+            Assert(rows.Count == 2 && rows[0].Index == 0 && rows[0].ProcessId == 7456 && rows[1].ProcessId is null &&
+                   rows[1].CandidatePorts.SequenceEqual(new[] { 5557 }));
         });
-        run("ldplayer-title-comma-does-not-shift-pid-or-identity", () => {
-            var row = LdPlayerPolicy.Parse("2,name,with,comma,0,0,1,1234,5678").Instances.Single(); Assert(row.DisplayName == "name,with,comma" && row.ProcessId == 1234 && row.Index == 2);
+        run("ldplayer-seven-column-rows-keep-numeric-title-components", () => {
+            var row = LdPlayerPolicy.Parse("0,Title,12,34,1,5000,6000,1,5500,5600").Instances.Single();
+            Assert(row.DisplayName == "Title,12,34,1" && row.ProcessId == 5500);
         });
-        run("ldplayer-compact-external-format-has-no-guessed-pid", () => Assert(LdPlayerPolicy.Parse("3,one").Instances.Single().ProcessId is null));
-        foreach (var invalid in new[] { "error: list unavailable", "-1,bad", "29991,overflow", "0,name,0,0,2,123,456", "0,name\n00,alias", "0,name,0,0,1,not-pid,0" })
+        foreach (var invalid in new[] { "3,one", "error: list unavailable", "-1,bad,0,0,0,-1,-1,1280,720,240",
+            "29991,overflow,0,0,0,-1,-1,1280,720,240", "0,name,0,0,3,123,456,1280,720,240", "0,name,0,0,2,123,456",
+            "0,name,0,0,0,-1,-1,1280,720,240\n00,alias,0,0,0,-1,-1,1280,720,240",
+            "0,name,0,0,1,not-pid,0,1280,720,240", "0,name,0,0,0,-1,-1,1280,720,0" })
             run("ldplayer-reject/" + invalid, () => Reject(() => LdPlayerPolicy.Parse(invalid)));
-        run("nox-official-vm-identity-and-display-selector-remain-distinct", () => {
-            var row = NoxPolicy.Parse("nox,NoxPlayer,2032678,1704928,3567547,7456", [Config("<VirtualBox><Machine><Forwarding name=\"adb\" proto=\"1\" hostport=\"62001\" guestport=\"5555\"/></Machine></VirtualBox>", "nox/nox.vbox")]).Instances.Single();
-            Assert(row.Identity == "nox" && row.ControlName == "NoxPlayer" && row.ProcessId == 7456 && row.CandidatePorts.Single() == 62001);
-        });
-        run("nox-numeric-legacy-list-retains-explicit-index-without-pid-guess", () => {
-            var row = NoxPolicy.Parse("0,Android7,started", []).Instances.Single(); Assert(row.Identity == "Android7" && row.Index == 0 && row.ControlName is null && row.ProcessId is null);
-        });
-        run("nox-labelled-and-whitespace-formats-use-bounded-explicit-fields", () => {
-            Assert(NoxPolicy.Parse("index=1 name=Android7 pid=1234", []).Instances.Single().ProcessId == 1234);
-            Assert(NoxPolicy.Parse("nox  NoxPlayer", []).Instances.Single().Identity == "nox");
-        });
-        run("nox-colon-external-format-retains-index", () => Assert(NoxPolicy.Parse("1:Android7:started", []).Instances.Single().Index == 1));
-        run("nox-negative-index-cannot-become-named-vm", () => Reject(() => NoxPolicy.Parse("-1,Android7,started", []), "nox_index_invalid"));
-        run("nox-only-guest-adb-tcp-loopback-forwarding-counts", () => {
-            var ports = NoxPolicy.Ports("<VirtualBox><Forwarding hostport=\"22\" guestport=\"22\"/><Forwarding proto=\"2\" hostport=\"62002\" guestport=\"5555\"/><Forwarding hostip=\"10.0.0.1\" hostport=\"62003\" guestport=\"5555\"/><Forwarding hostport=\"62001\" guestport=\"5555\"/></VirtualBox>");
-            Assert(ports.SequenceEqual(new[] { 62001 }));
-        });
-        run("nox-identity-does-not-use-path-substring", () => {
-            var row = NoxPolicy.Parse("nox,NoxPlayer,1,2,3,4", [Config("<VirtualBox><Forwarding hostport=\"62001\" guestport=\"5555\"/></VirtualBox>", "nox2/nox2.vbox")]).Instances.Single(); Assert(row.CandidatePorts.Count == 0);
-        });
-        foreach (var invalid in new[] { "<!DOCTYPE VirtualBox [<!ENTITY e SYSTEM 'file:///C:/secret'>]><VirtualBox>&e;</VirtualBox>", "<VirtualBox>", "<VirtualBox><Forwarding hostport=\"65536\" guestport=\"5555\"/></VirtualBox>" })
-            run("nox-vbox-reject/" + invalid.Length, () => Reject(() => NoxPolicy.Ports(invalid)));
-        run("nox-duplicate-vm-mapping-is-ambiguous", () => Reject(() => NoxPolicy.Parse("nox,NoxPlayer,1,2,3,4", [Config("<VirtualBox/>", "nox/nox.vbox", "one"), Config("<VirtualBox/>", "nox/copy.vbox", "two")])));
         run("bluestacks-status-port-precedes-static-port-without-changing-instance-id", () => {
-            var rows = BlueStacksPolicy.Parse(Config("bst.instance.Pie64.adb_port=\"5555\"\nbst.instance.Pie64.status.adb_port=\"5557\"\nbst.instance.Pie64.display_name=\"same display\"\nbst.instance.Nougat32.adb_port=\"5559\"")).Instances;
-            Assert(rows.Count == 2 && rows.Single(row => row.Identity == "Pie64").CandidatePorts.Single() == 5557);
+            var row = BlueStacksPolicy.Parse(Config("bst.instance.Baklava64_u1.adb_port=\"6610\"\nbst.instance.Baklava64_u1.status.adb_port=\"6611\"\nbst.instance.Other.adb_port=\"5559\"", "Baklava64_u1.conf")).Instances.Single();
+            Assert(row.Identity == "Baklava64_u1" && row.DisplayName == row.Identity && row.CandidatePorts.Single() == 6611);
         });
         foreach (var content in new[] { "{\"instance.Pie64.adb_port\":5555}", "{\"Pie64\":{\"adbPort\":5555}}", "{\"bst\":{\"instance\":{\"Pie64\":{\"adb_port\":5555}}}}" })
-            run("bluestacks-external-json-format/" + content.Length, () => Assert(BlueStacksPolicy.Parse(Config(content)).Instances.Single().Identity == "Pie64"));
-        run("bluestacks-unrelated-json-arrays-do-not-remove-known-instance-or-original-bytes", () => {
-            var config = Config("{\"instance.Pie64.adb_port\":5555,\"unknown\":[1,{\"other\":true}]}"); var original = config.Bytes.ToArray();
-            Assert(BlueStacksPolicy.Parse(config).Instances.Single().Identity == "Pie64" && config.Bytes.Span.SequenceEqual(original));
+            run("bluestacks-rejects-legacy-json/" + content.Length, () => Reject(() => BlueStacksPolicy.Parse(Config(content))));
+        run("bluestacks-ignores-legacy-keys-and-other-guests", () => {
+            Assert(BlueStacksPolicy.Parse(Config("instance.Pie64.adb_port=5555\nbst.instance.Pie64.adbPort=5555\nbst.instance.Other.adb_port=5559")).State == "empty");
         });
-        run("bluestacks-zero-port-is-visible-unready-and-status-zero-keeps-static-candidate", () => {
-            var rows = BlueStacksPolicy.Parse(Config("bst.instance.Pie64.adb_port=5555\nbst.instance.Pie64.status.adb_port=0\nbst.instance.Nougat32.adb_port=0")).Instances;
-            Assert(rows.Single(row => row.Identity == "Pie64").CandidatePorts.Single() == 5555 && rows.Single(row => row.Identity == "Nougat32").CandidatePorts.Count == 0);
+        run("bluestacks-requires-the-documented-live-port-field", () => {
+            Assert(BlueStacksPolicy.Parse(Config("bst.instance.Pie64.adb_port=6610")).Instances.Count == 0);
+            Assert(BlueStacksPolicy.Parse(Config("bst.instance.Pie64.adb_port=6610\nbst.instance.Pie64.status.adb_port=0")).Instances.Single().CandidatePorts.Count == 0);
         });
-        foreach (var invalid in new[] { "bst.instance.Pie64.adb_port=\"65536\"", "bst.instance.Pie64.adb_port=\"5555\"\nbst.instance.Pie64.adb_port=\"5555\"", "{\"Pie64\":{\"adbPort\":5555,\"adbPort\":5555}}", "garbage output" })
+        foreach (var invalid in new[] { "bst.instance.Pie64.status.adb_port=5555", "bst.instance.Pie64.status.adb_port=\"65536\"",
+            "bst.instance.Pie64.status.adb_port=6610\nbst.instance.Pie64.status.adb_port=6611", "garbage output" })
             run("bluestacks-reject/" + invalid.Length, () => Reject(() => BlueStacksPolicy.Parse(Config(invalid))));
         run("vendor-empty-output-has-explicit-empty-state", () => {
-            Assert(LdPlayerPolicy.Parse("").State == "empty" && NoxPolicy.Parse("", []).State == "empty" && BlueStacksPolicy.Parse(Config("# comment only")).State == "empty");
+            Assert(LdPlayerPolicy.Parse("").State == "empty" && BlueStacksPolicy.Parse(Config("# comment only")).State == "empty");
         });
     }
 }

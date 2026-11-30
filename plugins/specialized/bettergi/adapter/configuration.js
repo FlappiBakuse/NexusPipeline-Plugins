@@ -31,7 +31,7 @@ function readConfiguration(input) {
   if (document.CompletionAction !== undefined && typeof document.CompletionAction !== 'string')
     throw new Error('bettergi_completion_action_unknown');
   const extra = resources.find(item => item.resourceId === 'extra-user-config');
-  return { document, resource, extra, user: extra ? strictConfigurationJson(extra.content, 'bettergi') : null,
+  return { document, resource, user: extra ? strictConfigurationJson(extra.content, 'bettergi') : null,
     enabled, definitions, named, ordered, keys, executable, cursor, cursorUnknown: !!cursor && !executable.includes(cursor) };
 }
 

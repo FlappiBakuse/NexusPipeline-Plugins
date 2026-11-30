@@ -28,9 +28,10 @@ internal static class FrontendCases
         await run("actual-sdk-frontend-declares-privacy-desktop-and-write-access-distinctly", () => {
             using var fixture = new Fixture(); var operations = fixture.Host.Operations;
             Assert(operations.Select(operation => operation.Name).Distinct().Count() == operations.Count);
-            foreach (var name in new[] { "confirm-reveal", "reveal-credential" }) Assert(operations.Single(operation => operation.Name == name).Access == FrontendAccess.RevealSecret);
+            foreach (var name in new[] { "read-reveal-grant", "confirm-reveal", "reveal-credential" }) Assert(operations.Single(operation => operation.Name == name).Access == FrontendAccess.RevealSecret);
             foreach (var name in new[] { "begin-browser-login", "prepare-tajiduo", "send-tajiduo-code", "login-tajiduo" }) Assert(operations.Single(operation => operation.Name == name).Access == FrontendAccess.Desktop);
-            Assert(operations.Single(operation => operation.Name == "cancel-browser-login").Access == FrontendAccess.Write); return Task.CompletedTask;
+            foreach (var name in new[] { "cancel-browser-login", "discard-editor-logins" }) Assert(operations.Single(operation => operation.Name == name).Access == FrontendAccess.Write);
+            return Task.CompletedTask;
         });
         await run("actual-sdk-frontend-rejects-missing-client-and-operation-id-without-private-read", async () => {
             using var fixture = new Fixture();

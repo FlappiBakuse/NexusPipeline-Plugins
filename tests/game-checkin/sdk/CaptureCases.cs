@@ -20,10 +20,16 @@ internal static class CaptureCases
                 {
                     var token = platform == "cn" ? "cookie_token_v2" : "ltoken_v2"; var id = platform == "cn" ? "account_id_v2" : "ltuid_v2";
                     material.Use(value => Assert(value.SequenceEqual(token + "=synthetic-token; " + id + "=123456")));
-                    var tokenId = policy.Cookies.First(rule => rule.Name == token).Id;
-                    var accountId = policy.Cookies.First(rule => rule.Name == id).Id;
-                    Assert(policy.ReadySets.Any(set => set.Count > 0 && set.All(key => key == tokenId || key == accountId)) &&
-                        !policy.ReadySets.Any(set => set.All(key => key == tokenId)) && policy.EqualSets.Count > 0);
+                    var mid = platform == "cn" ? "account_mid_v2" : "ltmid_v2";
+                    var domains = policy.Cookies.GroupBy(rule => rule.Domain).ToArray();
+                    Assert(domains.Length == (platform == "cn" ? 2 : 1) && policy.ReadySets.Count == domains.Length);
+                    foreach (var domain in domains)
+                    {
+                        Assert(domain.Select(rule => rule.Name).ToHashSet().SetEquals([token, id, mid]));
+                        var pair = domain.Where(rule => rule.Name != mid).Select(rule => rule.Id).ToHashSet();
+                        Assert(policy.ReadySets.Any(set => pair.SetEquals(set)));
+                    }
+                    Assert(policy.EqualSets.Count == (platform == "cn" ? 3 : 0));
                 }
                 foreach (var draft in desktop.Drafts) Cleared(draft);
                 Assert(policy.JsonRequests.All(rule => rule.Method == (platform == "skland" ? "POST" : "GET")));

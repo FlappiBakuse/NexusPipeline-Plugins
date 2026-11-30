@@ -4,27 +4,16 @@ using System.Text.Json;
 
 namespace NexusPipeline.Extensions.GameCheckIn;
 
-internal interface ICheckInCredentialRotation
-{
-    ValueTask<bool> PersistAsync(CredentialMaterial expected, CredentialMaterial replacement, CancellationToken cancellationToken);
-}
-internal sealed class TajiduoCheckIn(ICheckInNetwork network, ICheckInEffects effects, ICheckInCredentialRotation rotation, TimeProvider clock)
+internal sealed class TajiduoCheckIn(ICheckInNetwork network, ICheckInEffects effects, TimeProvider clock)
 {
     internal async Task<CheckInGameResult> SignAsync(CredentialMaterial material, CancellationToken cancellationToken)
     {
-        var submitted = false; var rotationUnknown = false;
+        var submitted = false;
         try
         {
-            var credential = Read(material);
-            if (credential.SdkToken is null || credential.SdkUid is null) return Result("tajiduo_sdk_credential_required");
+            var credential = TajiduoCredential.Read(material);
             var gate = await CheckInEffectGate.BeginAsync(effects, "tajiduo", "nte", cancellationToken);
             if (gate.Result is not null) return gate.Result;
-            if (gate.MaySubmit)
-            {
-                rotationUnknown = true;
-                credential = await RefreshAsync(credential, material, cancellationToken);
-                rotationUnknown = false;
-            }
             using var roles = await RequestAsync(credential, "/usercenter/api/v2/getGameRoles?gameId=1289", false, true, null, cancellationToken);
             if (Code(roles.RootElement) != 0) return Result("api_error");
             var roleId = CheckInRoles.Tajiduo(roles.RootElement, credential.RoleId);
@@ -52,48 +41,20 @@ internal sealed class TajiduoCheckIn(ICheckInNetwork network, ICheckInEffects ef
             return Result("success_unconfirmed", effect: "unknown");
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        { if (submitted || rotationUnknown) throw new CheckInInterrupted(true); throw; }
-        catch (CheckInFailure error) { return Result(submitted ? "success_unconfirmed" : error.Code, effect: submitted || rotationUnknown ? "unknown" : "notSubmitted"); }
+        { if (submitted) throw new CheckInInterrupted(true); throw; }
+        catch (CheckInFailure error)
+        {
+            if (submitted) return Result("success_unconfirmed", effect: "unknown");
+            return Result(error.Code == "credential_not_authenticated" ? "credential_expired" : error.Code);
+        }
         catch (Exception error) when (error is not OutOfMemoryException)
-        { return Result(submitted ? "success_unconfirmed" : CheckInDiagnostics.Failure(error, "TajiduoCheckIn.submit"), effect: submitted || rotationUnknown ? "unknown" : "notSubmitted"); }
-    }
-    private async Task<TajiduoCredential> RefreshAsync(TajiduoCredential credential, CredentialMaterial material, CancellationToken cancellationToken)
-    {
-        if (credential.SdkToken is null || credential.SdkUid is null) throw new CheckInFailure("tajiduo_sdk_credential_required");
-        using var refreshed = await RequestAsync(credential, "/usercenter/api/refreshTokenV2", true, true,
-            new() { ["token"] = credential.SdkToken, ["userIdentity"] = credential.SdkUid, ["appId"] = "10551" }, cancellationToken);
-        if (Code(refreshed.RootElement) != 0) throw new CheckInFailure("credential_expired");
-        var data = CheckInJson.Property(refreshed.RootElement, "data", JsonValueKind.Object);
-        var access = CheckInJson.Property(data, "accessToken", JsonValueKind.String).GetString();
-        var refresh = CheckInJson.Property(data, "refreshToken", JsonValueKind.String).GetString();
-        if (!CredentialWebSession.Header(access, 4096) || !CredentialWebSession.Header(refresh, 4096) ||
-            data.TryGetProperty("uid", out _) && CheckInJson.Id(data, "uid", 40) != credential.Uid)
-            throw new CheckInFailure("verification_state_unknown");
-        credential = credential with { AccessToken = access!, RefreshToken = refresh! };
-        using (var replacement = Encode(credential, material))
-            if (!await rotation.PersistAsync(material, replacement, cancellationToken)) throw new CheckInFailure("credential_changed");
-        return credential;
-    }
-    private static TajiduoCredential Read(CredentialMaterial material)
-    {
-        TajiduoCredential? result = null;
-        material.Use(value => {
-            var bytes = new byte[Encoding.UTF8.GetByteCount(value)]; Encoding.UTF8.GetBytes(value, bytes);
-            try { result = TajiduoCredential.Parse(bytes); } finally { Array.Clear(bytes); }
-        });
-        return result!;
-    }
-    private static CredentialMaterial Encode(TajiduoCredential value, CredentialMaterial original)
-    {
-        var bytes = value.Encode(); var characters = Encoding.UTF8.GetChars(bytes);
-        try { return new(characters, original.Source, original.MaskedAccount); }
-        finally { Array.Clear(bytes); Array.Clear(characters); }
+        { return Result(submitted ? "success_unconfirmed" : CheckInDiagnostics.Failure(error, "TajiduoCheckIn.submit"), effect: submitted ? "unknown" : "notSubmitted"); }
     }
     private Task<JsonDocument> RequestAsync(TajiduoCredential credential, string route, bool post, bool native,
         Dictionary<string, string>? fields, CancellationToken cancellationToken)
     {
         var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["Accept"] = "application/json" };
-        headers[native ? "AuthorizationV2" : "Authorization"] = route.EndsWith("/refreshTokenV2", StringComparison.Ordinal) ? "" : credential.AccessToken;
+        headers[native ? "AuthorizationV2" : "Authorization"] = credential.AccessToken;
         if (native) AddNativeHeaders(headers, credential.Uid, credential.DeviceId, clock.GetUtcNow().ToUnixTimeSeconds(), Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(4)));
         else
         {
@@ -111,8 +72,13 @@ internal sealed class TajiduoCheckIn(ICheckInNetwork network, ICheckInEffects ef
     }
     internal static string Signature(long timestamp, string nonce) => timestamp.ToString(System.Globalization.CultureInfo.InvariantCulture) + "," + nonce + "," +
         Convert.ToHexStringLower(MD5.HashData(Encoding.UTF8.GetBytes(timestamp.ToString(System.Globalization.CultureInfo.InvariantCulture) + nonce + "1.2.7pUds3dfMkl")));
-    private static int Code(JsonElement root) => CheckInJson.Property(root, "code", JsonValueKind.Number).TryGetInt32(out var code)
-        ? code : throw new CheckInFailure("verification_state_unknown");
+    private static int Code(JsonElement root)
+    {
+        if (!CheckInJson.Property(root, "code", JsonValueKind.Number).TryGetInt32(out var code))
+            throw new CheckInFailure("verification_state_unknown");
+        if (code is 401 or 402 or 4011) throw new CheckInFailure("credential_expired");
+        return code;
+    }
     private static bool? Signed(JsonElement root) => Code(root) == 0 && root.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Object &&
         data.TryGetProperty("todaySign", out var value) && value.ValueKind is JsonValueKind.True or JsonValueKind.False ? value.GetBoolean() : null;
     private static CheckInGameResult Result(string code, bool success = false, string effect = "notSubmitted") => CheckInResults.Result("tajiduo", "nte", code, success, effect);

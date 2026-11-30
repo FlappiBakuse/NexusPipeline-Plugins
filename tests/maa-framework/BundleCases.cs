@@ -4,7 +4,7 @@ using NexusPipeline.Extensions.MaaFramework;
 
 internal static class BundleCases
 {
-    internal static readonly MaaCompilationSelection Selection = new("assets/interface.json", "mxu", "zh_cn", new("mxu", "mxu.json", "one"));
+    internal static readonly MaaCompilationSelection Selection = new("assets/interface.json", "mxu", "zh_cn", new("mxu", "config/mxu.json", "one"));
     internal static MaaSourceSet Sources(bool large = false)
     {
         var pi = CompilerFixture.Interface();
@@ -14,7 +14,7 @@ internal static class BundleCases
         var duplicate = instance["tasks"]![0]!.DeepClone(); duplicate["id"] = "task-2";
         duplicate["enabled"] = false; duplicate["enabledByController"]!["PC"] = false;
         instance["tasks"]!.AsArray().Add(duplicate);
-        return new([CompilerFixture.Input("assets/interface.json", pi.ToJsonString()), CompilerFixture.Input("mxu.json", source.ToJsonString())]);
+        return new([CompilerFixture.Input("assets/interface.json", pi.ToJsonString()), CompilerFixture.Input("config/mxu.json", source.ToJsonString())]);
     }
     internal static void Assert(bool value) { if (!value) throw new InvalidOperationException("bundle_assertion_failed"); }
     internal static void Reject(Action action)
@@ -43,7 +43,7 @@ internal static class BundleCases
         });
         run("bundle-four-client-imports-use-one-semantic-owner-and-retain-native-repeat-count", () => {
             var fixtures = new[] {
-                (Kind:"mxu", Inputs: new[] { ("mxu.json", CompilerFixture.Mxu()) }, Path:"mxu.json", Id:"one"),
+                (Kind:"mxu", Inputs: new[] { ("config/mxu.json", CompilerFixture.Mxu()) }, Path:"config/mxu.json", Id:"one"),
                 (Kind:"mfa", Inputs: new[] { ("appsettings.json", new JsonObject()), ("config/config.json", CompilerFixture.Mfa()) }, Path:"config/config.json", Id:"one"),
                 (Kind:"maapicli", Inputs: new[] { ("config/maa_pi_config.json", CompilerFixture.Cli()) }, Path:"config/maa_pi_config.json", Id:"cli"),
                 (Kind:"cfa", Inputs: new[] { ("config/configs/one.json", CompilerFixture.Cfa()),
@@ -61,7 +61,7 @@ internal static class BundleCases
         });
         run("bundle-source-identity-and-available-source-set-are-part-of-frozen-input", () => {
             var same = new[] { CompilerFixture.Input("assets/interface.json", CompilerFixture.Interface().ToJsonString()),
-                CompilerFixture.Input("mxu.json", CompilerFixture.Mxu().ToJsonString()) };
+                CompilerFixture.Input("config/mxu.json", CompilerFixture.Mxu().ToJsonString()) };
             var original = MaaCompilationBundle.Build(new MaaSourceSet(same), Selection);
             var changedIdentity = MaaCompilationBundle.Build(new MaaSourceSet([same[0] with { Identity = "other-physical-file" }, same[1]]), Selection);
             var additionalPath = MaaCompilationBundle.Build(new MaaSourceSet([.. same, CompilerFixture.Input("config/previously-missing.json", "{}")]), Selection);

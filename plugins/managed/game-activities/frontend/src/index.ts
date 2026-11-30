@@ -13,6 +13,7 @@ import type { PluginModal } from '../../../frontend-ui/src/modal.js';
 import { transportPorts, type ActivityFeed, type ActivityPorts, type ActivityState } from './ports.js';
 import { createCarousel } from './carousel-view.js';
 import { openActivityDetails } from './activity-details.js';
+import { activityDetailReads, type ActivityDetailReads } from './activity-detail-reads.js';
 import { openActivitySettings } from './activity-settings.js';
 import { english } from './messages.js';
 import '../../../frontend-ui/src/style.css';
@@ -33,7 +34,8 @@ async function mountCarousel(surface: ExtensionSurface, t: Translate, locale: st
     expanded = false,
     visible = surface.visible,
     refreshing = false;
-  let details: PluginModal | undefined, settings: PluginModal | undefined;
+  let details: ReturnType<typeof openActivityDetails> | undefined, settings: PluginModal | undefined;
+  let preview: ActivityDetailReads | undefined;
   let serverNow = Date.now(),
     origin = performance.now(),
     nextSlideAt = performance.now();
@@ -45,29 +47,47 @@ async function mountCarousel(surface: ExtensionSurface, t: Translate, locale: st
   const reset = () => {
     nextSlideAt = performance.now() + (state?.rotationSeconds ?? 30) * 1000;
   };
+  const clearPreview = () => { preview?.dispose(); preview = undefined; };
+  function detailReads(feed: ActivityFeed, revision: number): ActivityDetailReads {
+    if (preview?.feedId === feed.id && preview.revision === revision) return preview;
+    clearPreview();
+    return preview = activityDetailReads(ports!, feed, revision, panel.signal);
+  }
+  function prepareDetails(intent = false, target?: ActivityFeed): void {
+    const feed = feeds()[active];
+    if (!state || !feed || !visible || document.hidden || details || settings) { clearPreview(); return; }
+    if (!target || target.id === feed.id) detailReads(feed, state.revision).warm(now(), intent);
+  }
   const select = (index: number) => {
     const size = feeds().length;
     active = size ? (index + size) % size : 0;
     view.select(active);
     reset();
+    prepareDetails();
   };
   const showDetails = (feed: ActivityFeed) => {
-    if (details || settings || !state) return;
-    details = openActivityDetails(panel, ports, feed, state, locale, now(), () => {
+    if (details || settings || !state || feeds()[active]?.id !== feed.id) return;
+    const owned = detailReads(feed, state.revision);
+    preview = undefined;
+    details = openActivityDetails(panel, owned, feed, state, locale, now(), () => {
       details = undefined;
       reset();
+      prepareDetails();
     });
   };
   const showSettings = () => {
     if (settings || details || !state) return;
+    clearPreview();
     settings = openActivitySettings(panel, state, locale, commands!, update, () => {
       settings = undefined;
       reset();
+      prepareDetails();
     });
   };
   const view = createCarousel(panel, surface, ports, locale, now, {
     select,
     details: showDetails,
+    detailIntent: feed => prepareDetails(true, feed),
     settings: showSettings,
     refresh: () => {
       if (refreshing) return;
@@ -108,8 +128,13 @@ async function mountCarousel(surface: ExtensionSurface, t: Translate, locale: st
       active = Math.max(0, index);
       view.render(next, feeds(), active);
       view.appearance(expanded, paused);
+      if (details) {
+        const opened = feeds().find(feed => feed.id === details?.feedId);
+        details.replace(opened ? activityDetailReads(ports!, opened, next.revision, panel.signal) : undefined, now());
+      }
       reset();
     } else view.tick();
+    prepareDetails();
     view.status(next);
     const refresh = next.refreshStatus ?? next.refreshOperation?.status;
     const failure =
@@ -181,7 +206,7 @@ async function mountCarousel(surface: ExtensionSurface, t: Translate, locale: st
     details?.setVisible(shown);
     settings?.setVisible(shown);
     reset();
-    if (!shown) { stopDisplay(); return; }
+    if (!shown) { clearPreview(); stopDisplay(); return; }
     if (unsubscribe) return;
     const owner = new AbortController(); reading = owner;
     unsubscribe = ports.subscribe(update, () => {
@@ -191,7 +216,7 @@ async function mountCarousel(surface: ExtensionSurface, t: Translate, locale: st
     });
     rotation = setInterval(rotate, 250);
     countdown = setInterval(() => view.tick(), 1000);
-    if (initialSnapshot) { initialSnapshot = false; return; }
+    if (initialSnapshot) { initialSnapshot = false; prepareDetails(); return; }
     void panel.run(async () => {
       const next = await ports.readState(AbortSignal.any([panel.signal, owner.signal]));
       if (!owner.signal.aborted && reading === owner) update(next);
@@ -207,6 +232,7 @@ async function mountCarousel(surface: ExtensionSurface, t: Translate, locale: st
     stopDisplay();
     stopCommands?.();
     visibility();
+    clearPreview();
     details?.dispose();
     settings?.dispose();
     view.dispose();

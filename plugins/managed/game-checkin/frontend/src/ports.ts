@@ -16,7 +16,6 @@ export interface CheckInTask {
   isRunning: boolean;
   nextRunAt: string | null;
   recentRun: CheckInRun | null;
-  runs?: readonly CheckInRun[];
 }
 
 export interface CheckInRun {
@@ -51,7 +50,7 @@ export interface CheckInState {
   }[];
 }
 
-export type TaskDraft = Omit<CheckInTask, 'id' | 'isRunning' | 'nextRunAt' | 'recentRun' | 'runs'> & {
+export type TaskDraft = Omit<CheckInTask, 'id' | 'isRunning' | 'nextRunAt' | 'recentRun'> & {
   id?: string;
 };
 export type SecretAction = {
@@ -60,7 +59,7 @@ export type SecretAction = {
   value?: string;
   candidateId?: string;
 };
-export interface CredentialField {
+interface CredentialField {
   readonly configured: boolean;
   readonly fieldGeneration: number;
   readonly maskedAccount?: string;
@@ -94,7 +93,9 @@ export interface CheckInPorts {
   openEditor(taskId: string | undefined, signal: AbortSignal, expectedConfigurationRevision?: number): Promise<CredentialEditor>;
   readEditor(editorSessionId: string, signal: AbortSignal): Promise<CredentialEditor>;
   prepareSave?(editorSessionId: string, signal: AbortSignal): Promise<CredentialEditor>;
+  discardEditorLogins(editorSessionId: string): Promise<CredentialEditor>;
   closeEditor(editorSessionId: string): Promise<void>;
+  hasRevealGrant(editorSessionId: string, signal: AbortSignal): Promise<boolean>;
   confirmReveal(editorSessionId: string, signal: AbortSignal): Promise<void>;
   revealCredential(
     platformId: string,
@@ -105,9 +106,10 @@ export interface CheckInPorts {
     platformId: string,
     editorSessionId: string,
     fieldGeneration: number,
+    attemptId: string,
     signal: AbortSignal
   ): Promise<{ candidateId: string; fieldGeneration?: number } | { canceled: true; editor: CredentialEditor }>;
-  cancelBrowserLogin(platformId: string, editorSessionId: string): Promise<void>;
+  cancelBrowserLogin(platformId: string, editorSessionId: string, attemptId: string): Promise<void>;
   prepareTajiduo(
     editorSessionId: string,
     fieldGeneration: number,

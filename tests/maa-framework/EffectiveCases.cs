@@ -8,9 +8,9 @@ internal static class EffectiveCases
         static void Check(bool value) { if (!value) throw new InvalidOperationException("effective_assertion_failed"); }
         (MaaPiProject Project, MaaImportedProfile Profile) Make(JsonObject pi)
         {
-            var sources = new MaaSourceSet([CompilerFixture.Input("assets/interface.json", pi.ToJsonString()), CompilerFixture.Input("mxu.json", CompilerFixture.Mxu().ToJsonString())]);
+            var sources = new MaaSourceSet([CompilerFixture.Input("assets/interface.json", pi.ToJsonString()), CompilerFixture.Input("config/mxu.json", CompilerFixture.Mxu().ToJsonString())]);
             var project = new MaaPiCompiler(sources, "mxu").Compile("assets/interface.json");
-            return (project, new MaaProjectImport(sources, project).Import(new("mxu", "mxu.json", "one")));
+            return (project, new MaaProjectImport(sources, project).Import(new("mxu", "config/mxu.json", "one")));
         }
         run("pretask-effective-values-share-activation-and-selection-but-preserve-raw-input-and-hotkey-strings", () =>
         {

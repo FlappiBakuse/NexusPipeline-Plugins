@@ -59,7 +59,6 @@ const MAAEND_ENTRIES = {
   "StashBackpack": "StashBackpackMain",
   "UseConsumable": "UseConsumableFailureCollectorReset"
 };
-const MAAEND_RETIRED = ['DevTest', 'WebEvent202605'];
 
 const MAAEND_IMPORTS = [
   "tasks/pretasks/LaunchGamePlayCover.json",

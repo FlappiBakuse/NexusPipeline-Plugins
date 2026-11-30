@@ -32,8 +32,8 @@
 }
 .activity-frequency {
   display: grid;
-  gap: 16px;
-  margin-top: 28px;
+  gap: var(--nx-form-label-gap);
+  margin-top: var(--nx-form-group-gap);
   color: var(--nx-color-muted);
   font-size: 12px;
   font-weight: 600;

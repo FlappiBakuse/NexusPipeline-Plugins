@@ -33,8 +33,6 @@ internal sealed class SdkCheckInWork(IWorkTasks tasks, ICheckInPersistence persi
     }
     public ValueTask<IAsyncDisposable> HoldAsync(Guid taskId, long expectedTaskRevision, CancellationToken cancellationToken) =>
         tasks.QuiesceAsync(ProviderId, taskId, expectedTaskRevision, cancellationToken);
-    internal ValueTask<bool> IsStoppedAsync(Guid taskId, Guid runId, Guid attemptId, CancellationToken cancellationToken) =>
-        tasks.HasStoppedAsync(ProviderId, taskId, runId, attemptId, cancellationToken);
     internal async ValueTask RunNowAsync(Guid taskId, long expectedTaskRevision, CancellationToken cancellationToken)
     {
         try { _ = await tasks.RunAsync(ProviderId, taskId, expectedTaskRevision, cancellationToken); }

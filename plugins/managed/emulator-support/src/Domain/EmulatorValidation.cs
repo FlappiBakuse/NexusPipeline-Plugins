@@ -30,8 +30,7 @@ internal static class EmulatorValidation
         installation.Control.Validate(); installation.Adb?.Validate(); foreach (var config in installation.Configurations) config.Validate();
         var control = EmulatorPaths.Name(installation.Control.Path); var adb = installation.Adb is null ? null : EmulatorPaths.Name(installation.Adb.Path);
         var valid = installation.Vendor switch {
-            EmulatorVendors.LdPlayer => control is "ldconsole.exe" or "dnconsole.exe" && (adb is null or "adb.exe"),
-            EmulatorVendors.Nox => control == "noxconsole.exe" && (adb is null or "nox_adb.exe"),
+            EmulatorVendors.LdPlayer => control == "ldconsole.exe" && (adb is null or "adb.exe"),
             EmulatorVendors.BlueStacks => control == "hd-player.exe" && (adb is null or "hd-adb.exe"), _ => false };
         if (!valid || !EmulatorPaths.Within(installation.RootPath, installation.Control.Path) || installation.Adb is not null && !EmulatorPaths.Within(installation.RootPath, installation.Adb.Path))
             throw new EmulatorFailure("emulator_tool_location_invalid");

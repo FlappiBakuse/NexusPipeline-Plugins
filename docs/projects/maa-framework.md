@@ -10,7 +10,7 @@
 
 | 来源 | 配置及身份 | 语义 |
 | --- | --- | --- |
-| MXU 2.8.0 | schema 1.0、所选 instance.id / task.id | 控制器启用缓存须一致；pretask 与正式任务分开，保留顺序和独立选项 |
+| MXU 2.8.0 | `config/mxu-*.json`（具名项目）或 `config/mxu.json`（无项目名），schema 1.0，所选 instance.id / task.id | 控制器启用缓存须一致。pretask 与正式任务分开，保留顺序和独立选项 |
 | MFAAvalonia 2.16.4 | config/instances/id.json 或明确旧共享实例 | 局部非 null、实例前缀、default 前缀、无前缀全局依次继承，不回写全局 |
 | MFW-PyQt6/CFA 4.10.3 | 显式 config_list、bundle 与 item_id | 只取已保存可见设置，保留分支/子选项、数值转换与关闭的 speedrun 元数据 |
 | MaaPiCli 5.14.3 | config/maa_pi_config.json 的来源序号 | 相同任务名/参数仍为独立 occurrence，保留各级保存选项 |

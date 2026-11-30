@@ -51,7 +51,7 @@ const transport = {
       expectedRevision: input.expectedRevision, publicationOperationId: input.publicationOperationId });
     const read = ['read-state', 'read-editor', 'read-publication'].includes(operation);
     if (read ? operationId !== undefined : !operationId) throw Error('fixture_operation_identity_invalid');
-    if (['confirm-reveal', 'reveal-credential'].includes(operation) && !window.isLocal) return fail('secret_read_requires_local_client');
+    if (['read-reveal-grant', 'confirm-reveal', 'reveal-credential'].includes(operation) && !window.isLocal) return fail('secret_read_requires_local_client');
     if (operation === 'read-state') return ok(current());
     if (operation === 'open-editor') {
       if (input.expectedRevision !== window.state.configurationRevision) return fail('checkin_configuration_conflict');
@@ -62,13 +62,20 @@ const transport = {
       window.editors.set(editor.editorSessionId, editor); return ok(structuredClone(editor));
     }
     if (operation === 'read-editor') return ok(structuredClone(requireEditor(input.editorSessionId)));
+    if (operation === 'discard-editor-logins') return ok(structuredClone(requireEditor(input.editorSessionId)));
     if (operation === 'close-editor') { window.editors.delete(input.editorSessionId); return ok({}); }
+    if (operation === 'read-reveal-grant') { requireEditor(input.editorSessionId); return ok({ confirmed: window.confirmed }); }
     if (operation === 'confirm-reveal') { requireEditor(input.editorSessionId); window.confirmed = true; return ok({}); }
     if (operation === 'reveal-credential') {
       requireEditor(input.editorSessionId);
       return window.confirmed ? ok({ value: 'synthetic-sensitive-canary', remainingSeconds: 86400 }) : fail('reveal_confirmation_required');
     }
     if (operation === 'read-publication') return ok({ committed: window.committed.has(input.publicationOperationId) });
+    if (operation === 'prepare-tajiduo' && window.isLocal) {
+      requireEditor(input.editorSessionId);
+      return ok({ operationId: '00000000-0000-4000-8000-000000000001' });
+    }
+    if (operation === 'login-tajiduo' && window.isLocal) return fail(window.tajiduoError);
     if (operation === 'save-task') {
       if (!operationId) throw Error('fixture_missing_operation');
       const editor = requireEditor(input.editorSessionId);
@@ -113,10 +120,19 @@ window.mountFixture = async (withTask = false) => {
   window.calls = []; window.saves = []; window.state = structuredClone(model); window.editors = new Map(); window.configured = new Map();
   window.confirmed = false; window.isLocal = false; window.saveFailure = ''; window.committed.clear(); window.visibility.clear();
   window.credentialSource = 'browser';
+  if (withTask === 'native-login') {
+    window.isLocal = true;
+    window.state.platforms.find(platform => platform.id === 'tajiduo').browserLogin = { ready: true, status: 'ready' };
+  }
   if (withTask) {
     const id = taskId(); window.state.tasks = [{ id, name: 'fixture-task', remark: '', enabled: true, games: { kuro: ['ww'] }, schedules: [],
       notification: { enabled: false, notificationTaskIds: [] }, isRunning: false, nextRunAt: null, recentRun: null, runs: [] }];
-    window.configured.set(id, { kuro: true });
+    window.configured.set(id, { cn: true, kuro: true });
+    if (withTask === 'history') {
+      const run = (id, startedAt, message) => ({ id, startedAt, status: 'success', results: [{ platform: 'kuro', gameCode: 'ww', message }] });
+      const latest = run('latest', '2026-11-28T01:00:00Z', 'latest result');
+      Object.assign(window.state.tasks[0], { recentRun: latest, runs: [latest, run('earlier', '2026-11-27T01:00:00Z', 'earlier result')] });
+    }
   }
   window.scope = new ExtensionScope(); const routes = [];
   const drafts = new EditorDraftStore(error => { throw error; });

@@ -22,7 +22,7 @@ internal static class CredentialCases
         });
         run("capture-header-injection-and-storage-overreach-rejected", () =>
         {
-            Reject(() => LoginCapture.Normalize("os", new([new(".hoyolab.com", "/", "ltoken", "a;evil=b"), new(".hoyolab.com", "/", "ltuid", "1234")], [], [])));
+            Reject(() => LoginCapture.Normalize("os", new([new(".hoyolab.com", "/", "ltoken_v2", "a;evil=b"), new(".hoyolab.com", "/", "ltuid_v2", "1234")], [], [])));
             Reject(() => LoginCapture.Normalize("kuro", new([], [new("https://evil.test", "localStorage", "auth_token", "synthetic")], [])));
             Reject(() => LoginCapture.Normalize("skport", new([], [new("https://www.skland.com", "localStorage", "SK_SHUMEI_DEVICE_ID_KEY", "{}")], [new("passport-token", "synthetic")])));
         });
@@ -49,12 +49,45 @@ internal static class CredentialCases
             using var material = ManualCredentials.Prepare("kuro", "synthetic-new"); Assert(material.Web is null && material.Source == "manual");
             Reject(() => ManualCredentials.Prepare("kuro", "synthetic\r\nheader"));
         });
+        foreach (var (platform, token, account, mid) in new[] {
+            ("cn", "cookie_token_v2", "account_id_v2", "account_mid_v2"),
+            ("os", "ltoken_v2", "ltuid_v2", "ltmid_v2") })
+            run("manual-cookie-repaste-preserves-only-supported-authentication-version/" + platform, () =>
+            {
+                var domain = platform == "cn" ? ".miyoushe.com" : ".hoyolab.com";
+                var cookie = token + "=synthetic%2BToken; " + account + "=123456; " + mid + "=synthetic-mid";
+                using var browser = LoginCapture.Normalize(platform, new([new(domain, "/", token, "synthetic%2BToken"),
+                    new(domain, "/", account, "123456"), new(domain, "/", mid, "synthetic-mid")], [], []));
+                using var manual = ManualCredentials.Prepare(platform, cookie);
+                manual.Use(value => Assert(value.SequenceEqual(cookie)));
+                var before = CredentialIdentityCases.Project(platform, browser);
+                var after = CredentialIdentityCases.Project(platform, manual);
+                try { Assert(before.AsSpan().SequenceEqual(after)); }
+                finally { Array.Clear(before); Array.Clear(after); }
+                Reject(() => ManualCredentials.Prepare(platform, token[..^3] + "=old; " + account[..^3] + "=123456"));
+                Reject(() => ManualCredentials.Prepare(platform, token + "=synthetic-token"));
+                Reject(() => ManualCredentials.Prepare(platform, cookie + "; " + token[..^3] + "=old"));
+            });
         run("tajiduo-native-json-only-no-password-or-cookie", () =>
         {
-            const string value = "{\"accessToken\":\"synthetic-access\",\"refreshToken\":\"synthetic-refresh\",\"uid\":\"12345\",\"deviceId\":\"synthetic-device\",\"roleId\":\"6789\"}";
+            var value = ClientFixtures.Native[..^1] + ",\"roleId\":\"6789\"}";
             using var valid = ManualCredentials.Prepare("tajiduo", value);
             Reject(() => ManualCredentials.Prepare("tajiduo", "cookie=synthetic"));
             Reject(() => ManualCredentials.Prepare("tajiduo", value[..^1] + ",\"password\":\"synthetic\"}"));
+        });
+        run("tajiduo-manual-save-requires-both-sdk-fields", () =>
+        {
+            const string body = """{"accessToken":"synthetic-access","refreshToken":"synthetic-refresh","uid":"12345","deviceId":"synthetic-device"}""";
+            foreach (var suffix in new[] { "", ",\"sdkToken\":\"synthetic-sdk-token\"", ",\"sdkUid\":\"456789\"",
+                ",\"sdkToken\":null,\"sdkUid\":null" })
+            {
+                try
+                {
+                    using var rejected = ManualCredentials.Prepare("tajiduo", body[..^1] + suffix + "}");
+                }
+                catch (CheckInFailure error) when (error.Code == "tajiduo_sdk_credential_required") { continue; }
+                throw new InvalidOperationException("expected_missing_sdk_credentials");
+            }
         });
         run("editor-client-binding-not-shared-by-account", () =>
         {
@@ -140,11 +173,13 @@ internal static class CredentialCases
         run("reveal-confirmation-binds-host-client-and-expires-without-extension", () =>
         {
             var clock = new DraftClock(); var owner = Client(); using var grants = new CredentialRevealGrants(clock);
-            Reject(() => grants.RemainingSeconds(owner)); grants.Confirm(owner); Assert(grants.RemainingSeconds(owner) == 86400);
+            Assert(!grants.IsConfirmed(owner));
+            Reject(() => grants.RemainingSeconds(owner)); grants.Confirm(owner); Assert(grants.IsConfirmed(owner) && grants.RemainingSeconds(owner) == 86400);
+            Assert(!grants.IsConfirmed(owner with { ClientId = Guid.NewGuid() }));
             Reject(() => grants.RemainingSeconds(owner with { ClientId = Guid.NewGuid() }));
             Reject(() => grants.RemainingSeconds(owner with { ActivationScopeId = Guid.NewGuid() }));
             clock.Advance(TimeSpan.FromHours(23)); grants.Confirm(owner); Assert(grants.RemainingSeconds(owner) == 3600);
-            clock.Advance(TimeSpan.FromHours(1)); Reject(() => grants.RemainingSeconds(owner));
+            clock.Advance(TimeSpan.FromHours(1)); Assert(!grants.IsConfirmed(owner)); Reject(() => grants.RemainingSeconds(owner));
             using var restarted = new CredentialRevealGrants(clock); Reject(() => restarted.RemainingSeconds(owner));
         });
         run("unreadable-saved-format-preserves-keep-and-only-allows-explicit-clear", () =>

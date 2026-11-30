@@ -2,11 +2,102 @@ import path from 'node:path';
 import { leaveCheckinSettings } from './checkin-editor-cases.mjs';
 
 export async function checkinLayoutCases({ page, test, hostRoot, reportRoot }) {
+  await test('checkin form spacing follows the Host at both viewport widths', async () => {
+    const viewport = page.viewportSize();
+    try {
+      await page.evaluate(async () => {
+        const task = { id: 'spacing', name: 'Fixture', remark: '', enabled: true, games: {}, schedules: [],
+          notification: { enabled: false, notificationTaskIds: [] }, isRunning: false };
+        const platforms = [
+          { id: 'cn', name: '米游社', games: [{ id: 'cn-game', name: '原神' }],
+            browserLogin: { ready: true, status: 'ready' } },
+          { id: 'tajiduo', name: '塔吉多', games: [{ id: 'tajiduo-game', name: 'Fixture' }],
+            browserLogin: { ready: true, status: 'ready' } }
+        ];
+        const state = { revision: 1, timeZoneId: 'UTC', platforms, notificationTasks: [], tasks: [task] };
+        await window.testMount('game-checkin', { readState: async () => state,
+          openEditor: async () => ({ editorSessionId: 'spacing',
+            fields: { cn: { configured: true, source: 'browser', fieldGeneration: 1 } }, task }),
+          prepareTajiduo: async () => ({ operationId: 'spacing-login' }), cancelTajiduo: async () => {},
+          closeEditor: async () => {} },
+        'route', 'en-US');
+      });
+      await page.getByRole('button', { name: 'Edit check-in', exact: true }).click();
+      const editor = page.locator('.checkin-editor');
+      const entry = editor.locator('.checkin-game-entry');
+      const error = editor.locator('.checkin-game-error');
+      await entry.waitFor();
+      for (const [width, locale] of [[1280, 'en-US'], [360, 'zh-CN']]) {
+        await page.setViewportSize({ width, height: 800 });
+        await page.evaluate(language => window.fixture.setLocale(language), locale);
+        const spacing = await editor.evaluate(element => {
+          const [name, note, enabled] = element.querySelector('.checkin-main-fields').children;
+          const entry = element.querySelector('.checkin-game-entry');
+          const gap = (first, last) => Math.round(last.getBoundingClientRect().top - first.getBoundingClientRect().bottom);
+          return [gap(name.firstElementChild, name.querySelector('nexus-text-input')),
+            gap(note.firstElementChild, note.querySelector('nexus-text-area')),
+            gap(name, note), gap(note, enabled), gap(enabled, entry)];
+        });
+        if (String(spacing) !== '6,6,18,18,18') throw Error(`Unexpected check-in form spacing at ${width}px (${locale}): ${spacing}`);
+      }
+
+      await editor.getByText('保存', { exact: true }).click();
+      await error.waitFor();
+      const feedbackSpacing = await error.evaluate(message => {
+        const entry = message.previousElementSibling;
+        const group = message.parentElement;
+        const gap = (first, last) => Math.round(last.getBoundingClientRect().top - first.getBoundingClientRect().bottom);
+        return [gap(entry, message), gap(group, group.nextElementSibling)];
+      });
+      if (String(feedbackSpacing) !== '8,18') throw Error('The error must stay in the game entry group: ' + feedbackSpacing);
+
+      await entry.click();
+      const gameGrid = editor.locator('.checkin-game-grid');
+      await gameGrid.waitFor();
+      const gameSpacing = await gameGrid.evaluate(grid => {
+        const [first, second] = grid.children;
+        const credential = grid.nextElementSibling;
+        const label = credential.querySelector('.checkin-label');
+        const gap = (before, after) => Math.round(after.getBoundingClientRect().top - before.getBoundingClientRect().bottom);
+        return [gap(first.firstElementChild, first.querySelector('nexus-select')), gap(first, second),
+          gap(grid, credential), gap(label.firstElementChild, label.querySelector('.checkin-credential-controls'))];
+      });
+      if (String(gameSpacing) !== '6,18,18,6') throw Error('Unexpected game and credential form spacing: ' + gameSpacing);
+
+      await page.evaluate(() => window.fixture.setLocale('en-US'));
+      const credential = editor.locator('.checkin-credential-controls').first();
+      const credentialLayout = await credential.evaluate(controls => {
+        const bounds = controls.getBoundingClientRect();
+        const input = controls.querySelector('nexus-text-input').getBoundingClientRect();
+        const eye = controls.querySelector('.checkin-secret-eye').getBoundingClientRect();
+        return { fits: [...controls.children].every(child => child.getBoundingClientRect().right <= bounds.right + 1),
+          inputWidth: input.width, eyeWidth: eye.width, joined: Math.abs(input.right - eye.left) <= 1 };
+      });
+      if (!credentialLayout.fits || !credentialLayout.joined || credentialLayout.inputWidth < credentialLayout.eyeWidth)
+        throw Error('Credential controls do not fit their group: ' + JSON.stringify(credentialLayout));
+
+      await editor.getByText('Tajiduo login', { exact: true }).click();
+      const login = page.locator('.checkin-login');
+      await login.waitFor();
+      const loginSpacing = await login.evaluate(form => {
+        const [mode, phone] = form.querySelectorAll(':scope > .plugin-field');
+        const codeGroup = form.querySelector('.checkin-login-code');
+        const [code, send] = codeGroup.children;
+        const gap = (before, after) => Math.round(after.getBoundingClientRect().top - before.getBoundingClientRect().bottom);
+        return [gap(mode.firstElementChild, mode.querySelector('nexus-select')), gap(phone.firstElementChild, phone.querySelector('nexus-text-input')),
+          gap(code.firstElementChild, code.querySelector('nexus-text-input')), gap(mode, phone), gap(phone, codeGroup), gap(code, send)];
+      });
+      if (String(loginSpacing) !== '6,6,6,18,18,8') throw Error('Unexpected login form spacing: ' + loginSpacing);
+    } finally {
+      await page.setViewportSize(viewport);
+    }
+  });
+
   await test('checkin edit breadcrumb fits at narrow and wide modal sizes', async () => {
     const viewport = page.viewportSize();
     const styles = [];
     try {
-      for (const file of ['styles/theme.css', 'ui/theme.css', 'styles/workspace.css'])
+      for (const file of ['styles/theme.css', 'styles/workspace.css'])
         styles.push(await page.addStyleTag({ path: path.join(hostRoot, 'apps/web/src', file) }));
       await page.evaluate(async () => {
         const task = { id: 'fixture', name: 'Fixture', remark: '', enabled: true, games: { cn: ['game'] },

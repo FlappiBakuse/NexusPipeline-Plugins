@@ -157,13 +157,13 @@ function maaendIntents(input, config) {
   return intents;
 }
 
-function maaendConfiguration(input, config, targetReady) {
+function maaendConfiguration(input, config) {
   const diagnostics = maaDataDiagnostics(config, 'maaend'), configPatches = [], edits = [];
   const add = (code, severity = 'blocking') => diagnostics.push({ code, resourceId: config.main.resourceId, severity });
   if (config.instance.controllerName !== config.controller.name) add('maaend_controller_default_used', 'warning');
   if (config.instance.resourceName !== config.resource.name) add('maaend_resource_default_used', 'warning');
   for (const row of config.rows) {
-    if (!row.known && row.saved.enabled) add(MAAEND_RETIRED.includes(row.saved.taskName) ? 'maaend_retired_task_not_imported' : 'maaend_task_definition_missing', 'warning');
+    if (!row.known && row.saved.enabled) add('maaend_task_definition_missing', 'warning');
     if (row.known && !row.compatible && row.saved.enabled) add('maaend_task_incompatible', 'warning');
     if (row.known && row.compatible && row.saved.enabled) maaendReachableOptions(config, row);
     if (row.saved.taskName === '__MXU_POWER__') {
@@ -178,7 +178,7 @@ function maaendConfiguration(input, config, targetReady) {
       configPatches.push({ format: 'nexus.config.patch', version: 1, operationId: input.operationId, resourceId: config.main.resourceId,
         sourceSha256: config.main.sha256, expectedRevision: config.main.revision, edits });
   }
-  if (config.controller.type === 'Win32' && targetReady !== true) {
+  if (config.controller.type === 'Win32') {
     const launch = config.rows.filter(row => row.saved.taskName === '__MXU_PRETASK__LaunchGamePC' && row.saved.enabled && row.compatible);
     if (launch.length !== 1) add('maaend_launch_game_pc_pretask_required');
     else {

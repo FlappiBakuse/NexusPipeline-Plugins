@@ -24,19 +24,15 @@ internal static class CaptureBoundaryCases
                     new(domain, "/", token + "_v2", "synthetic-token"), new(domain, "/", account + "_v2", "123456"),
                     new(domain, "/", account, "654321")], [], [])));
             });
-        run("capture-incomplete-v2-does-not-replace-complete-legacy-pair", () => {
-            using var material = LoginCapture.Normalize("cn", new([
+        run("capture-incomplete-v2-cannot-use-a-complete-legacy-pair", () =>
+            Reject(() => LoginCapture.Normalize("cn", new([
                 new(".mihoyo.com", "/", "cookie_token_v2", "incomplete-v2"),
                 new(".miyoushe.com", "/", "cookie_token", "complete-legacy"),
-                new(".miyoushe.com", "/", "account_id", "123456")], [], []));
-            material.Use(value => Assert(value.SequenceEqual("cookie_token=complete-legacy; account_id=123456")));
-        });
-        run("capture-complete-v2-replaces-legacy-pair-with-same-account", () => {
-            using var material = LoginCapture.Normalize("cn", new([
+                new(".miyoushe.com", "/", "account_id", "123456")], [], []))));
+        run("capture-rejects-legacy-rules-even-with-a-complete-v2-pair", () =>
+            Reject(() => LoginCapture.Normalize("cn", new([
                 new(".mihoyo.com", "/", "cookie_token_v2", "complete-v2"), new(".mihoyo.com", "/", "account_id_v2", "123456"),
-                new(".miyoushe.com", "/", "cookie_token", "complete-legacy"), new(".miyoushe.com", "/", "account_id", "123456")], [], []));
-            material.Use(value => Assert(value.SequenceEqual("cookie_token_v2=complete-v2; account_id_v2=123456")));
-        });
+                new(".miyoushe.com", "/", "cookie_token", "complete-legacy"), new(".miyoushe.com", "/", "account_id", "123456")], [], []))));
         run("capture-optional-mid-conflict-is-not-hidden-by-complete-pair", () =>
             Reject(() => LoginCapture.Normalize("cn", new([
                 new(".mihoyo.com", "/", "cookie_token_v2", "synthetic-token"), new(".mihoyo.com", "/", "account_id_v2", "123456"),

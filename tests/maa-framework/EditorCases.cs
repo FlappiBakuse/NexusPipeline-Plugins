@@ -27,10 +27,10 @@ internal static class EditorCases
         config["instances"]![0]!["savedDevice"] = new JsonObject { ["token"] = "CONNECTION_PRIVATE_SENTINEL" };
         config["instances"]![0]!["tasks"]!.AsArray().Add(new JsonObject { ["id"] = "unknown-public-id", ["taskName"] = "UNKNOWN_NAME_PRIVATE_SENTINEL",
             ["enabled"] = blocked, ["optionValues"] = new JsonObject() });
-        var inputs = new[] { CompilerFixture.Input("assets/interface.json", pi.ToJsonString()), CompilerFixture.Input("mxu.json", config.ToJsonString()),
+        var inputs = new[] { CompilerFixture.Input("assets/interface.json", pi.ToJsonString()), CompilerFixture.Input("config/mxu.json", config.ToJsonString()),
             CompilerFixture.Input("assets/locale.json", new JsonObject { ["project.description"] = "public-description", ["task.label"] = "public-task", ["plain.label"] = "public-input",
                 ["unreferenced"] = "TRANSLATION_PRIVATE_SENTINEL", ["private-object"] = new JsonObject { ["secret"] = "LOCALE_PRIVATE_SENTINEL" } }.ToJsonString()) };
-        return MaaCompilationBundle.Build(new(inputs, configurationBindings: [new("mxu.json", "main", 7, inputs[1].Sha256, "", 1, new('a', 64), new('b', 64))]), BundleCases.Selection);
+        return MaaCompilationBundle.Build(new(inputs, configurationBindings: [new("config/mxu.json", "main", 7, inputs[1].Sha256, "", 1, new('a', 64), new('b', 64))]), BundleCases.Selection);
     }
     internal static void Run(Action<string, Action> run)
     {
@@ -38,7 +38,7 @@ internal static class EditorCases
             var pi = CompilerFixture.Interface(); pi["option"]!["Mode"]!.AsObject().Remove("default_case");
             var config = CompilerFixture.Mxu(); config["instances"]![0]!["tasks"]![0]!["optionValues"] = new JsonObject();
             var bundle = MaaCompilationBundle.Build(new MaaSourceSet([
-                CompilerFixture.Input("assets/interface.json", pi.ToJsonString()), CompilerFixture.Input("mxu.json", config.ToJsonString())]), BundleCases.Selection);
+                CompilerFixture.Input("assets/interface.json", pi.ToJsonString()), CompilerFixture.Input("config/mxu.json", config.ToJsonString())]), BundleCases.Selection);
             var view = MaaJson.Read(MaaEditorProjection.Build(bundle).Index);
             Assert(view["schema"]!["value"]!["option"]!["Mode"]!["default_case"]!.GetValue<string>() == "A");
             Assert(view["profile"]!["Tasks"]!["value"]![0]!["Options"]!["Mode"] is null);
@@ -130,7 +130,7 @@ internal static class EditorCases
             var config = CompilerFixture.Mxu(); config["instances"]![0]!["tasks"]![0]!["optionValues"]!["Mode"] = new JsonObject {
                 ["type"] = "input", ["values"] = new JsonObject { ["Secret"] = "SAVED_PASSWORD_PRIVATE_SENTINEL" } };
             source.Files["assets/interface.json"] = CompilerFixture.Input("assets/interface.json", pi.ToJsonString());
-            source.Files["mxu.json"] = CompilerFixture.Input("mxu.json", config.ToJsonString());
+            source.Files["config/mxu.json"] = CompilerFixture.Input("config/mxu.json", config.ToJsonString());
             Reject(() => new MaaProjectCompiler().CompileAsync(source, JsonSerializer.SerializeToElement(BundleCases.Selection), default).GetAwaiter().GetResult());
             pi["option"]!["Mode"]!["inputs"]![0]!["default"] = "PASSWORD_DEFAULT_PRIVATE_SENTINEL";
             source.Files["assets/interface.json"] = CompilerFixture.Input("assets/interface.json", pi.ToJsonString());

@@ -13,7 +13,7 @@ function maaendRead(input) {
   const instances = document.instances.filter(item => item.id === id);
   if (instances.length !== 1 || typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(id))
     throw new Error('maaend_auto_start_instance_required');
-  const instance = instances[0], instanceIndex = document.instances.indexOf(instance);
+  const instance = instances[0];
   if (!Array.isArray(instance.tasks) || instance.tasks.length > 4096 || new Set(instance.tasks.map(task => task.id)).size !== instance.tasks.length)
     throw new Error('maaend_task_identity_invalid');
   const definitions = [...(pi.task ?? [])], options = pi.option ?? {};
@@ -44,7 +44,7 @@ function maaendRead(input) {
     return { saved: task, definition, known, compatible, title, logName: title.replace(/<[^>]*>/g, '').trim(), taskId: 'maaend:' + instance.id + '/' + task.id,
       role: maaendCleanup.includes(task.taskName) ? 'cleanup' : maaendTechnical.includes(task.taskName) || definition?.entry === 'MXU_PRETASK' ? 'technical' : 'business' };
   });
-  return { main, document, instance, pi, definitions, options, controller, resource, rows, translations, sourceDiagnostics: metadata.diagnostics };
+  return { main, document, instance, options, controller, resource, rows, sourceDiagnostics: metadata.diagnostics };
 }
 
 function maaendTasks(config) {
@@ -55,7 +55,7 @@ function maaendTasks(config) {
       row.saved.taskName === '__MXU_PRETASK__LaunchGamePC' && row.definition?.exec === 'agent/go-service' &&
       JSON.stringify(row.definition.args) === '["--pretask","LaunchGamePC"]' &&
       (row.saved.optionValues?.LaunchGamePCGameSetting?.caseName ?? config.options.LaunchGamePCGameSetting?.default_case) === 'No';
-    const task = { taskId: row.taskId, executionTaskId: row.executionTaskId, title: row.title, isEnabled: row.saved.enabled,
+    const task = { taskId: row.taskId, title: row.title, isEnabled: row.saved.enabled,
       ...(row.known && !row.saved.customName ? { titleLocales: nexusTaskLocales(row.saved.taskName) } : {}),
       isSelected: row.saved.enabled && row.compatible, retrySafety: row.known && (row.role === 'business' || launch) ? 'safe' : 'unknown',
       dependencies: row.role === 'business' ? dependencies.slice() : [], workflowRole: row.role,

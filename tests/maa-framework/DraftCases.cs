@@ -13,7 +13,7 @@ internal static class DraftCases
             pi["preset"] = new JsonArray(new JsonObject { ["name"] = "DailyOnly", ["task"] = new JsonArray(
                 new JsonObject { ["name"] = "Daily", ["enabled"] = true, ["option"] = new JsonObject { ["Mode"] = "A" } }) });
             var source = new MaaSourceSet([CompilerFixture.Input("assets/interface.json", pi.ToJsonString()),
-                CompilerFixture.Input("mxu.json", CompilerFixture.Mxu().ToJsonString())]);
+                CompilerFixture.Input("config/mxu.json", CompilerFixture.Mxu().ToJsonString())]);
             var preview = MaaCompilationBundle.Build(source, Selection with { Preset = "DailyOnly" });
             var rows = MaaJson.Objects(MaaJson.Read(preview.Artifact)["profile"]!["Tasks"]);
             BundleCases.Assert(rows.Length == 1 && rows[0]["Options"]!["Mode"]!.GetValue<string>() == "A");
@@ -81,7 +81,7 @@ internal static class DraftCases
         run("draft-can-disable-an-unmapped-imported-row-without-erasing-its-source-identity", () =>
         {
             var saved = CompilerFixture.Mxu(); saved["instances"]![0]!["tasks"]![0]!["taskName"] = "Unknown";
-            var source = CompilerFixture.Sources(("mxu.json", saved));
+            var source = CompilerFixture.Sources(("config/mxu.json", saved));
             var blocked = MaaCompilationBundle.Build(source, Selection);
             BundleCases.Assert(!blocked.CanExecute);
             var row = MaaJson.Objects(MaaJson.Read(blocked.Artifact)["profile"]!["Tasks"]).Single();
@@ -111,7 +111,7 @@ internal static class DraftCases
             var pi = CompilerFixture.Interface();
             pi["option"]!["Login"] = new JsonObject { ["type"] = "input", ["inputs"] = new JsonArray(
                 new JsonObject { ["name"] = "user" }, new JsonObject { ["name"] = "password", ["password"] = true }) };
-            var source = new MaaSourceSet([CompilerFixture.Input("assets/interface.json", pi.ToJsonString()), CompilerFixture.Input("mxu.json", CompilerFixture.Mxu().ToJsonString())]);
+            var source = new MaaSourceSet([CompilerFixture.Input("assets/interface.json", pi.ToJsonString()), CompilerFixture.Input("config/mxu.json", CompilerFixture.Mxu().ToJsonString())]);
             var project = new MaaPiCompiler(source).Compile("assets/interface.json");
             var saved = new MaaProjectImport(source, project).Import(Selection.Source) with
                 { GlobalOptions = new JsonObject { ["Login"] = new JsonObject { ["user"] = "before", ["password"] = "protected-original" } } };
@@ -126,7 +126,7 @@ internal static class DraftCases
         run("draft-selection-is-retained-by-the-actual-compiler-choice-parser", () =>
         {
             var value = JsonSerializer.SerializeToElement(new { InterfacePath = "assets/interface.json", ClientKind = "mxu", Language = "zh_cn",
-                Source = new { Kind = "mxu", Path = "mxu.json", InstanceId = "one" }, Profile = new { GlobalOptions = new { Mode = "A" } } });
+                Source = new { Kind = "mxu", Path = "config/mxu.json", InstanceId = "one" }, Profile = new { GlobalOptions = new { Mode = "A" } } });
             var parsed = MaaCompilerChoice.Read(value, true);
             BundleCases.Assert(parsed.Profile!["GlobalOptions"]!["Mode"]!.GetValue<string>() == "A");
         });

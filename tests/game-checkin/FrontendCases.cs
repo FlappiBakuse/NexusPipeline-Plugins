@@ -74,20 +74,41 @@ internal static class FrontendCases
         {
             using var fixture = new FrontendFixture(native: true); var editor = fixture.Editors.Add(fixture.Client, null, 0, new Dictionary<string, SavedCredentialField>());
             fixture.Capture.Reply = FrontendFixture.CaptureCn();
-            var accepted = fixture.Browser.BeginAsync(fixture.Client, editor.Id, "cn", 0, default).Result;
+            var attemptId = Guid.NewGuid();
+            var accepted = fixture.Browser.BeginAsync(fixture.Client, editor.Id, "cn", 0, attemptId, default).Result;
             var field = editor.View(fixture.Client).Fields["cn"];
             Assert(field.MaskedAccount == "cn · 12**56" && field.CandidateId == accepted.CandidateId && fixture.Persistence.Writes == 0);
-            fixture.Browser.CancelAsync(fixture.Client, editor.Id, "cn", default).GetAwaiter().GetResult();
+            fixture.Browser.CancelAsync(fixture.Client, editor.Id, "cn", attemptId, default).GetAwaiter().GetResult();
             Assert(editor.View(fixture.Client).Fields["cn"].CandidateId is null && fixture.Capture.Cancels == 1);
+        });
+        run("discard-editor-logins-clears-previous-candidate-and-preserves-original-cas", () =>
+        {
+            using var fixture = new FrontendFixture(native: true); var task = Guid.NewGuid();
+            var saved = new Dictionary<string, SavedCredentialField> { ["cn"] = new(4, true, "manual", "cn · 12**56") };
+            var editor = fixture.Editors.Add(fixture.Client, task, 9, saved);
+            fixture.Capture.Reply = FrontendFixture.CaptureCn();
+            var first = fixture.Browser.BeginAsync(fixture.Client, editor.Id, "cn", 0, Guid.NewGuid(), default).Result;
+            _ = fixture.Browser.BeginAsync(fixture.Client, editor.Id, "cn", first.FieldGeneration, Guid.NewGuid(), default).Result;
+            var payload = CheckInJson.Bytes(new { editorSessionId = editor.Id });
+            Reject(() => fixture.Frontend.InvokeAsync("discard-editor-logins", Guid.NewGuid(), fixture.Client with { ClientId = Guid.NewGuid() },
+                payload, default).AsTask().GetAwaiter().GetResult(), "credential_editor_owner_mismatch");
+            var restored = (CredentialEditorView)fixture.Frontend.InvokeAsync("discard-editor-logins", Guid.NewGuid(), fixture.Client, payload, default).Result;
+            var field = restored.Fields["cn"];
+            Assert(restored.EditorSessionId == editor.Id && editor.DocumentRevision == 9 && field.Configured &&
+                field.Source == "manual" && field.CandidateId is null && fixture.Persistence.Writes == 0);
+            var clear = new Dictionary<string, CredentialAction> { ["cn"] = new("clear", field.FieldGeneration, null, null) };
+            saved["cn"] = new(5, true, "manual", "cn · 12**56");
+            Reject(() => editor.Reserve(fixture.Client, task, clear, saved), "credential_saved_conflict");
         });
         run("browser-late-capture-after-cancel-cannot-replace-new-flow", () =>
         {
             using var fixture = new FrontendFixture(native: true); var editor = fixture.Editors.Add(fixture.Client, null, 0, new Dictionary<string, SavedCredentialField>());
             fixture.Capture.Pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
-            var late = fixture.Browser.BeginAsync(fixture.Client, editor.Id, "cn", 0, default).AsTask();
-            fixture.Browser.CancelAsync(fixture.Client, editor.Id, "cn", default).GetAwaiter().GetResult();
+            var attemptId = Guid.NewGuid();
+            var late = fixture.Browser.BeginAsync(fixture.Client, editor.Id, "cn", 0, attemptId, default).AsTask();
+            fixture.Browser.CancelAsync(fixture.Client, editor.Id, "cn", attemptId, default).GetAwaiter().GetResult();
             var pending = fixture.Capture.Pending; fixture.Capture.Pending = null; fixture.Capture.Reply = FrontendFixture.CaptureCn();
-            var current = fixture.Browser.BeginAsync(fixture.Client, editor.Id, "cn", editor.View(fixture.Client).Fields["cn"].FieldGeneration, default).Result;
+            var current = fixture.Browser.BeginAsync(fixture.Client, editor.Id, "cn", editor.View(fixture.Client).Fields["cn"].FieldGeneration, Guid.NewGuid(), default).Result;
             pending.SetResult(FrontendFixture.CaptureCn());
             try { late.GetAwaiter().GetResult(); throw new InvalidOperationException("late_capture_accepted"); } catch (OperationCanceledException) { }
             var field = editor.View(fixture.Client).Fields["cn"];
@@ -98,7 +119,7 @@ internal static class FrontendCases
             using var fixture = new FrontendFixture(native: true);
             var editor = fixture.Editors.Add(fixture.Client, null, 0, new Dictionary<string, SavedCredentialField>());
             fixture.Capture.Reply = FrontendFixture.CaptureCn();
-            var accepted = fixture.Browser.BeginAsync(fixture.Client, editor.Id, "cn", 0, default).Result;
+            var accepted = fixture.Browser.BeginAsync(fixture.Client, editor.Id, "cn", 0, Guid.NewGuid(), default).Result;
             fixture.Capture.Pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
             var payload = CheckInJson.Bytes(new { editorSessionId = editor.Id, platformId = "cn", fieldGeneration = accepted.FieldGeneration });
             var pending = fixture.Frontend.InvokeAsync("begin-browser-login", Guid.NewGuid(), fixture.Client, payload, default).AsTask();
@@ -110,7 +131,26 @@ internal static class FrontendCases
             var current = field.GetProperty("fieldGeneration").GetInt64();
             Assert(current > accepted.FieldGeneration && fixture.Persistence.Writes == 0);
             fixture.Capture.Pending = null;
-            Assert(fixture.Browser.BeginAsync(fixture.Client, editor.Id, "cn", current, default).Result.FieldGeneration > current);
+            Assert(fixture.Browser.BeginAsync(fixture.Client, editor.Id, "cn", current, Guid.NewGuid(), default).Result.FieldGeneration > current);
+        });
+        run("late-browser-cancel-only-targets-the-original-login-attempt", () =>
+        {
+            using var fixture = new FrontendFixture(native: true);
+            var editor = fixture.Editors.Add(fixture.Client, null, 0, new Dictionary<string, SavedCredentialField>());
+            var firstId = Guid.NewGuid(); var secondId = Guid.NewGuid();
+            byte[] Begin(long generation) => CheckInJson.Bytes(new { editorSessionId = editor.Id, platformId = "cn", fieldGeneration = generation });
+            void Cancel(Guid attemptId) => fixture.Frontend.InvokeAsync("cancel-browser-login", Guid.NewGuid(), fixture.Client,
+                CheckInJson.Bytes(new { editorSessionId = editor.Id, platformId = "cn", loginAttemptId = attemptId }), default).GetAwaiter().GetResult();
+            fixture.Capture.Reply = FrontendFixture.CaptureCn();
+            var first = (CheckInLoginCandidate)fixture.Frontend.InvokeAsync("begin-browser-login", firstId, fixture.Client, Begin(0), default).Result;
+            fixture.Capture.Pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            var pending = fixture.Frontend.InvokeAsync("begin-browser-login", secondId, fixture.Client, Begin(first.FieldGeneration), default).AsTask();
+            Cancel(firstId);
+            fixture.Capture.Pending.SetResult(FrontendFixture.CaptureCn());
+            var second = (CheckInLoginCandidate)pending.GetAwaiter().GetResult();
+            Assert(fixture.Capture.Cancels == 0 && editor.View(fixture.Client).Fields["cn"].CandidateId == second.CandidateId);
+            Cancel(secondId);
+            Assert(fixture.Capture.Cancels == 1 && editor.View(fixture.Client).Fields["cn"].CandidateId == first.CandidateId);
         });
         run("reveal-candidate-requires-same-client-confirmation-and-no-document-write", () =>
         {
@@ -118,7 +158,15 @@ internal static class FrontendCases
             var binding = editor.Prepare(fixture.Client, "kuro", 0); editor.Accept(fixture.Client, binding, new("synthetic-sensitive-canary", "browser", "kuro · 12**56"));
             var payload = JsonSerializer.Serialize(new { platformId = "kuro", editorSessionId = editor.Id });
             Reject(() => fixture.Invoke("reveal-credential", payload), "reveal_confirmation_required");
-            fixture.Invoke("confirm-reveal", JsonSerializer.Serialize(new { editorSessionId = editor.Id }));
+            string EditorInput(string id) => JsonSerializer.Serialize(new { editorSessionId = id });
+            bool Confirmed(string id) {
+                using var status = CheckInJson.Parse(CheckInJson.Bytes(fixture.Invoke("read-reveal-grant", EditorInput(id))));
+                return status.RootElement.GetProperty("confirmed").GetBoolean();
+            }
+            Assert(!Confirmed(editor.Id));
+            fixture.Invoke("confirm-reveal", EditorInput(editor.Id));
+            var reopened = fixture.Editors.Add(fixture.Client, null, 0, new Dictionary<string, SavedCredentialField>());
+            Assert(Confirmed(editor.Id) && Confirmed(reopened.Id) && fixture.Persistence.SecretReads == 0);
             var revealed = (CheckInRevealed)fixture.Invoke("reveal-credential", payload);
             Assert(revealed.Value == "synthetic-sensitive-canary" && revealed.RemainingSeconds == 86400 && fixture.Persistence.Writes == 0);
         });
