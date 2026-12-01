@@ -83,9 +83,6 @@ async function compileFrontend() {
   const installed = path.join(workRoot, 'node_modules/esbuild/package.json');
   if (!fs.existsSync(installed) || JSON.parse(fs.readFileSync(installed)).version !== '0.25.12') {
     const env = { ...process.env, npm_config_cache: path.join(workRoot, 'npm-cache') };
-    const inheritedPath = Object.keys(env).find(key => key.toLowerCase() === 'path');
-    if (inheritedPath) delete env[inheritedPath];
-    env.Path = `${path.dirname(process.execPath)}${path.delimiter}${process.env.Path ?? process.env.PATH ?? ''}`;
     const npm = process.platform === 'win32'
       ? path.join(path.dirname(process.execPath), 'node_modules/npm/bin/npm-cli.js') : 'npm';
     const result = process.platform === 'win32'

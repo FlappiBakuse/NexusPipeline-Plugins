@@ -48,7 +48,8 @@ def verify_component(repo, args, run, native_path):
     environment = os.environ.copy()
     environment.update(TEMP=str(args.work_root / 'tmp'), TMP=str(args.work_root / 'tmp'),
                        NUGET_PACKAGES=str(args.work_root / 'nuget'), DOTNET_CLI_HOME=str(args.work_root / 'dotnet-home'),
-                       DOTNET_CLI_TELEMETRY_OPTOUT='1', DOTNET_GENERATE_ASPNET_CERTIFICATE='false')
+                       DOTNET_ADD_GLOBAL_TOOLS_TO_PATH='false', DOTNET_CLI_TELEMETRY_OPTOUT='1',
+                       DOTNET_GENERATE_ASPNET_CERTIFICATE='false')
     (args.work_root / 'tmp').mkdir(parents=True, exist_ok=True)
     commands = []
 

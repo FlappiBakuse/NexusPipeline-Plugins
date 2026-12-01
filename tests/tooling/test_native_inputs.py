@@ -2,6 +2,7 @@
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -52,6 +53,48 @@ class NativeInputTests(unittest.TestCase):
         archive.write_bytes(b"changed")
         with self.assertRaisesRegex(ValueError, "digest or size"):
             self.invoke(root, output, asset)
+
+    def test_extracts_bytes_from_the_verified_archive(self):
+        root, output, archive, asset = self.prepare(["bin/MaaFramework.dll"])
+        reader = zipfile.ZipFile
+        def replace_then_open(source, *args, **kwargs):
+            with reader(archive, "w") as replacement:
+                replacement.writestr("bin/MaaFramework.dll", b"replacement")
+            return reader(source, *args, **kwargs)
+        with patch.object(native_inputs.zipfile, "ZipFile", side_effect=replace_then_open):
+            receipt = json.loads(self.invoke(root, output, asset).read_bytes())
+        self.assertEqual(hashlib.sha256(b"controlled native input").hexdigest(), receipt["files"][0]["sha256"])
+
+    def test_failed_download_can_be_retried_without_a_partial_cache_entry(self):
+        root, output, archive, asset = self.prepare(["bin/MaaFramework.dll"])
+        pinned = archive.read_bytes()
+        archive.unlink()
+        metadata = json.dumps(asset).encode()
+        with patch.object(native_inputs.urllib.request, "urlopen", side_effect=[io.BytesIO(metadata), io.BytesIO(b"partial")]):
+            with self.assertRaisesRegex(ValueError, "digest or size"):
+                native_inputs.maa_runtime(root, output)
+        self.assertFalse(archive.exists())
+        with patch.object(native_inputs.urllib.request, "urlopen", side_effect=[io.BytesIO(metadata), io.BytesIO(pinned)]):
+            receipt = native_inputs.maa_runtime(root, output)
+        self.assertEqual(pinned, archive.read_bytes())
+        self.assertEqual("VERIFIED_BINARY_INPUT_ONLY", json.loads(receipt.read_bytes())["status"])
+
+    def test_reuses_verified_library_and_repairs_changed_or_missing_bytes(self):
+        root, output, _, asset = self.prepare(["bin/MaaFramework.dll"])
+        receipt = self.invoke(root, output, asset)
+        target = output / "runtime/bin/MaaFramework.dll"
+        for path in (receipt, target):
+            os.utime(path, (1000000000, 1000000000))
+        prior = [p.stat().st_mtime_ns for p in (receipt, target)]
+        self.invoke(root, output, asset)
+        self.assertEqual(prior, [p.stat().st_mtime_ns for p in (receipt, target)])
+        original = target.read_bytes()
+        target.write_bytes(original[::-1])
+        self.invoke(root, output, asset)
+        self.assertEqual(original, target.read_bytes())
+        target.unlink()
+        self.invoke(root, output, asset)
+        self.assertEqual(original, target.read_bytes())
 
     def test_rejects_missing_library(self):
         root, output, _, asset = self.prepare(["bin/other.dll"])

@@ -83,7 +83,8 @@ def main():
     cache = output / "cache"
     env = os.environ.copy()
     env.update(TEMP=str(run), TMP=str(run), DOTNET_CLI_HOME=str(cache / "dotnet-home"),
-               DOTNET_CLI_UI_LANGUAGE="en-US", DOTNET_CLI_TELEMETRY_OPTOUT="1", DOTNET_NOLOGO="1")
+               DOTNET_ADD_GLOBAL_TOOLS_TO_PATH="false", DOTNET_CLI_UI_LANGUAGE="en-US",
+               DOTNET_CLI_TELEMETRY_OPTOUT="1", DOTNET_NOLOGO="1")
     component = managed_inputs(Path(source['exportRoot']), plugin, source, package, manifest, env)
     dotnet = component['context']['path']
     command = [dotnet, "build", str(projects[0]), "--configuration", "Release", "--nologo", "--disable-build-servers", "--no-incremental", "-m:1",

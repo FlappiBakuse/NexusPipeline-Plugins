@@ -1,16 +1,16 @@
 {
   "sdkVersion": "0.1.0",
-  "contractFingerprint": "923721f5f27ad2164a740e757867e7c0fc7b699e8a3ce73beefa6c01ae10a41e",
+  "contractFingerprint": "76d632a28ffcc22ae4be294b3cbbddc330e837516ee17ddd3897757d3227bfbe",
   "sourceMode": "local-uncommitted",
   "sourceCommit": null,
   "sourceTree": null,
-  "sourceSnapshotHash": "3c18aab13693823285c72e86b70f4e4710b279b8b132098c569dda91679d4d62",
-  "sourceManifestSha256": "3c18aab13693823285c72e86b70f4e4710b279b8b132098c569dda91679d4d62",
+  "sourceSnapshotHash": "69e4cd589405485149840c0d4fb35a464c89051db36c47927cfebb5dcaf8e670",
+  "sourceManifestSha256": "69e4cd589405485149840c0d4fb35a464c89051db36c47927cfebb5dcaf8e670",
   "sourceManifestAlgorithm": "nexus-source-manifest-sha256-v2-lf",
-  "dotnetPackageSha256": "c4ae42effedcb2486d8748950f3dd2f23371269917ba1e83b9f466e8bea84f98",
-  "consumerReceiptSha256": "86d71f035e4e880ff09a2eda1642e0ee9ba436ddff15e1e2c662dd75aa9b1eda",
+  "dotnetPackageSha256": "6f726badd794789e92d985071a5f443f8eaa2d782597afd2403fc6f06d28f037",
+  "consumerReceiptSha256": "a2d1bb75b632a30567b85feb2106eff75dbcf12b4941919ff099b6a599c1e8fa",
   "exportedContracts": {
-    "contracts/fingerprint.json": "acf0963befc352a708f71e2d8a3038009c9fd586527f3a07bf679d4dd2de11fc",
+    "contracts/fingerprint.json": "ffbcdeae1a864fc896478ec5f756f929fd6702e61527c2ae18f6a51374451de2",
     "contracts/schemas/adapter-instance-policy.schema.json": "01b9333a5364973307463b9cdd9d456e5a7d4053c29f37bf14b0286ed682d141",
     "contracts/schemas/adapter-source-policy.schema.json": "76b7d5573ddd3e740220f3ad13e3f8a55380b6ad34b5b5aff5ba6adb7bb3427c",
     "contracts/schemas/common.schema.json": "463ddce27f07d6a2fe17da02faa1d9c6ee438cb57f42cc85744bfc862de521f8",
@@ -53,7 +53,7 @@
     "contracts/schemas/task-adapter.schema.json": "a570705c5368a7adc767a70cc7744328018c58d0f37de913ddb5cfe47059cb0a",
     "contracts/schemas/task-definitions.schema.json": "ca62139f87bfb8c8538e0b3f5b9e23a5dae0bd0486917d27a1f82abeebb5b503",
     "contracts/schemas/task-log-event.schema.json": "2fddb3ba74c11fb0ad2b130c16a911f18a8e41207c2c1a250474f76aaafe2a60",
-    "contracts/sdk-frontend-api.json": "fc22c89463ad11f014bddfa1b10ca34801542ae5675c5c6771c13689f61827c9",
+    "contracts/sdk-frontend-api.json": "3d7a5c557cf87b1ebc1117ac2f7ea37a4394af7e321a101abc9256c42506d126",
     "contracts/sdk-public-api.json": "e2a5e90d2411cd15dc6b00c13debc0d8a5afbc48e8e3c22eeb7778c67827e4ff",
     "contracts/ui-elements.json": "79d161a6fdf29424655d046c2d8c50458a11d3e342db480d28f20023295e8f55",
     "contracts/ui-elements/nexus-action-group.json": "7d684e725d914d62db168f6ac7684cc4c986a89c9a7cd27ee3cb19df6c321a86",
@@ -62,7 +62,7 @@
     "contracts/ui-elements/nexus-card.json": "0485aa8cb5e4a5248596b164c71443d1d14f1c33fe70fc180d760ada2c1edde0",
     "contracts/ui-elements/nexus-collapsible-card.json": "3811595d1857ea0acf48f2216cb9f4d22d3b6060da737b3f4ae078749aa6ff98",
     "contracts/ui-elements/nexus-color-picker.json": "915845d499a892852321a4654b9270fc275131d86a794f2f37fa483a9671a23d",
-    "contracts/ui-elements/nexus-confirm-dialog.json": "bec53f1c87b8701601bfaec871fc05bdaeacd3a7c8838ce950d376947edbfb6d",
+    "contracts/ui-elements/nexus-confirm-dialog.json": "ec8ace31d4eaf1c28305d680df8beaac9677be15b8aadea7328e935d778393b3",
     "contracts/ui-elements/nexus-date-range-picker.json": "582ff9fab576b16bddf85a0f33cd620f1a30541aa72ac454163a978be0e90afe",
     "contracts/ui-elements/nexus-dialog-popover.json": "2a1288a93dda784ff789f33849df0ca73ff95d133c25a3715b63e92e3c79e6e9",
     "contracts/ui-elements/nexus-drag-handle.json": "00f2d9e6713a51e4de26154741eed290f6203a12ee29158e604ac549296e483a",
@@ -96,7 +96,7 @@
     "contracts/ui-elements/nexus-time-picker.json": "491b4e1bbe8f04b9540f73e7ed6b14a3942f1fc8bfed01580be25275928b6223",
     "contracts/ui-elements/nexus-toast.json": "84b9c8eb921cb8f96eadb849a685d2299712b797e56c9ecb311442f177d61cdf",
     "contracts/ui-elements/nexus-tooltip.json": "8e477e6812a430190ed87cab4153a61e521bc7faa0becaecc6cf5d539eb41ba4",
-    "contracts/ui-types.json": "c1f284f334c72bd2d2319e12b96316a6e15ea2e9c736d1f1531e9eef58fe0082"
+    "contracts/ui-types.json": "2ffd01fbf942e9ec1d934adacbe7a7169b69374b15a44bfef2ed8e45c83bf85b"
   },
   "publication": "local-only-unpublished"
 }

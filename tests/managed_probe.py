@@ -98,7 +98,8 @@ def verify_probe(root, args, project, files, scenarios, scope, *, input_field="i
     run = output / "runs" / datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
     run.mkdir(parents=True)
     env = {**os.environ, "TEMP": str(run), "TMP": str(run), "DOTNET_CLI_HOME": str(args.cache / "dotnet-home"),
-           "DOTNET_CLI_TELEMETRY_OPTOUT": "1", "DOTNET_CLI_UI_LANGUAGE": "en-US", "DOTNET_NOLOGO": "1"}
+           "DOTNET_ADD_GLOBAL_TOOLS_TO_PATH": "false", "DOTNET_CLI_TELEMETRY_OPTOUT": "1",
+           "DOTNET_CLI_UI_LANGUAGE": "en-US", "DOTNET_NOLOGO": "1"}
     commands, cases = [], []
     started = time.monotonic()
 

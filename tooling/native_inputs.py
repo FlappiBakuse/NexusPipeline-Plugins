@@ -1,26 +1,43 @@
 """Prepare plugin-owned, pinned native inputs for package assembly."""
 import hashlib
+from io import BytesIO
 import json
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 import urllib.request
 import zipfile
+from source_snapshot import ordinary_path
 
-def download(url, target, digest, size=None):
+
+def replace_bytes(target, data):
     target.parent.mkdir(parents=True, exist_ok=True)
-    if not target.exists():
-        request = urllib.request.Request(url, headers={"User-Agent": "NexusPipeline-CI"})
-        with urllib.request.urlopen(request, timeout=120) as response, target.open("xb") as stream:
-            total = 0
-            while block := response.read(1024 * 1024):
-                total += len(block)
-                if total > (size if size is not None else 1024 * 1024 * 1024):
-                    raise ValueError("Pinned binary input exceeds its size bound")
-                stream.write(block)
-    with target.open("rb") as stream:
-        actual = hashlib.file_digest(stream, "sha256").hexdigest()
-    if actual != digest or size is not None and target.stat().st_size != size:
+    staging = NamedTemporaryFile(dir=target.parent, delete=False)
+    replacement = Path(staging.name)
+    try:
+        with staging:
+            staging.write(data)
+        replacement.replace(target)
+    finally:
+        replacement.unlink(missing_ok=True)
+
+
+def download(url, target, digest, size):
+    target = ordinary_path(target.absolute())
+    cached = target.is_file()
+    if type(size) is not int or size <= 0 or (cached and target.stat().st_size != size):
         raise ValueError("Pinned binary input digest or size differs")
-    return target
+    if cached:
+        with target.open("rb") as stream:
+            data = stream.read(size + 1)
+    else:
+        request = urllib.request.Request(url, headers={"User-Agent": "NexusPipeline-CI"})
+        with urllib.request.urlopen(request, timeout=120) as response:
+            data = response.read(size + 1)
+    if len(data) != size or hashlib.sha256(data).hexdigest() != digest:
+        raise ValueError("Pinned binary input digest or size differs")
+    if not cached:
+        replace_bytes(target, data)
+    return target, data
 
 
 def maa_runtime(plugins, output):
@@ -34,11 +51,11 @@ def maa_runtime(plugins, output):
     if asset["id"] != pin["assetId"] or asset["name"] != pin["assetName"] or \
             asset["browser_download_url"] != url or asset.get("digest") != "sha256:" + pin["assetSha256"]:
         raise ValueError("Official binary asset differs from its fixed release pin")
-    archive = download(url, output / pin["assetName"], pin["assetSha256"], asset["size"])
+    archive, archive_bytes = download(url, output / pin["assetName"], pin["assetSha256"], asset["size"])
     runtime = output / "runtime"
     declarations = json.loads((plugin / "extension.json").read_bytes())["managed"]["nativeLibraries"]
     files = []
-    with zipfile.ZipFile(archive) as package:
+    with zipfile.ZipFile(BytesIO(archive_bytes)) as package:
         for declaration in declarations:
             name = Path(declaration).name
             if declaration != "runtime/win-x64/" + name or not name.endswith(".dll"):
@@ -47,13 +64,20 @@ def maa_runtime(plugins, output):
             if package.namelist().count(relative) != 1:
                 raise ValueError("Missing or duplicate pinned runtime binary")
             data = package.read(relative)
-            target = runtime / relative
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(data)
-            files.append({"path": relative, "sizeBytes": len(data), "sha256": hashlib.sha256(data).hexdigest()})
+            target = ordinary_path((runtime / relative).absolute())
+            digest = hashlib.sha256(data).hexdigest()
+            matches = False
+            if target.is_file() and target.stat().st_size == len(data):
+                with target.open("rb") as existing:
+                    matches = hashlib.file_digest(existing, "sha256").hexdigest() == digest
+            if not matches:
+                replace_bytes(target, data)
+            files.append({"path": relative, "sizeBytes": len(data), "sha256": digest})
     receipt = {"status": "VERIFIED_BINARY_INPUT_ONLY", "releaseId": pin["releaseId"], "tag": pin["tag"],
                "sourceCommit": pin["sourceCommit"], "asset": asset, "archive": str(archive),
                "runtime": str(runtime), "files": files}
-    path = output / "runtime-receipt.json"
-    path.write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
+    path = ordinary_path((output / "runtime-receipt.json").absolute())
+    encoded = (json.dumps(receipt, indent=2) + "\n").encode("utf-8")
+    if not path.is_file() or path.read_bytes() != encoded:
+        replace_bytes(path, encoded)
     return path

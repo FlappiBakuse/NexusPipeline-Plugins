@@ -8,6 +8,7 @@ from pathlib import Path
 import sys
 import time
 import unittest
+from unittest.mock import patch
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -66,6 +67,15 @@ class RuntimeTests(unittest.TestCase):
     def test_archive_digest(self):
         self.archive.write_bytes(b"changed")
         with self.assertRaises(ValueError): self.invoke()
+
+    def test_packages_bytes_from_the_verified_archive(self):
+        reader = zipfile.ZipFile
+        def replace_then_open(source, *args, **kwargs):
+            self.archive.write_bytes(b"replacement")
+            return reader(source, *args, **kwargs)
+        with patch.object(zipfile, "ZipFile", side_effect=replace_then_open):
+            members, _ = self.invoke()
+        self.assertEqual((self.runtime / "bin/MaaFramework.dll").read_bytes(), members["runtime/win-x64/MaaFramework.dll"])
 
     def test_runtime_bytes(self):
         (self.runtime / "bin/MaaFramework.dll").write_bytes(b"changed")

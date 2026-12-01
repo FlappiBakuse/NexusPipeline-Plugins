@@ -31,8 +31,9 @@ def import_sdk(root, receipt_path):
     path = ordinary_path(package["path"])
     if sha(path.read_bytes()) != package["sha256"]:
         raise ValueError("SDK package differs from its consumer proof")
-    lock_path = root / "contracts/sdk-source-lock.json"
-    previous = json.loads(lock_path.read_bytes()) if lock_path.exists() else None
+    lock_path = ordinary_path(root / "contracts/sdk-source-lock.json")
+    previous_bytes = lock_path.read_bytes() if lock_path.exists() else None
+    previous = json.loads(previous_bytes) if previous_bytes is not None else None
     owned = previous.get("exportedContracts") if previous else {}
     if owned is None:
         raise ValueError("Existing contract mirror requires a verified export-membership lock")
@@ -78,7 +79,9 @@ def import_sdk(root, receipt_path):
             "dotnetPackageSha256": package["sha256"], "consumerReceiptSha256": sha(receipt_path.read_bytes()),
             "exportedContracts": {relative: sha(data) for relative, data in sorted(exported.items())},
             "publication": "local-only-unpublished"}
-    (root / "contracts/sdk-source-lock.json").write_bytes(encode(lock))
+    encoded = encode(lock)
+    if previous_bytes != encoded:
+        lock_path.write_bytes(encoded)
     return lock
 
 

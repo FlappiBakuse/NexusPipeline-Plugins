@@ -4,6 +4,8 @@
 
 ## SDK 输入
 
+重复导入同一回执时仍校验源码清单、SDK 整包、镜像成员与指纹。锁文件的编码结果一致时保留原文件。MAA 原生准备器核对官方元数据、归档与成员。准备和打包各自从本次已验证 SHA-256 的归档字节读取成员。已展开 DLL 同长度且 SHA-256 一致时直接使用，缺失或损坏的受管成员逐文件替换。
+
 Host 的 `contracts/schemas`、公共 .NET/前端 SDK 与 UI 元数据为权威。Plugins 的 `contracts` 是 [import_sdk.py](../../tooling/import_sdk.py) 按真实 SDK 包导入的镜像，[sdk-source-lock.json](../../contracts/sdk-source-lock.json)绑定来源及摘要。
 
 在配套 Host 根使用现役入口生成 SDK；只编译/打包可选择 compile-only：

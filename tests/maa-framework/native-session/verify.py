@@ -93,7 +93,8 @@ def main():
                   f"-p:RestorePackagesPath={args.cache / 'native-session-packages'}"]
     env = os.environ.copy()
     env.update(TEMP=str(run), TMP=str(run), DOTNET_CLI_HOME=str(args.cache / "dotnet-home"),
-               DOTNET_CLI_UI_LANGUAGE="en-US", DOTNET_CLI_TELEMETRY_OPTOUT="1", DOTNET_NOLOGO="1")
+               DOTNET_ADD_GLOBAL_TOOLS_TO_PATH="false", DOTNET_CLI_UI_LANGUAGE="en-US",
+               DOTNET_CLI_TELEMETRY_OPTOUT="1", DOTNET_NOLOGO="1")
     env.pop("NEXUS_NATIVE_CASES", None)
     if args.selected_cases:
         env["NEXUS_NATIVE_CASES"] = json.dumps(args.selected_cases)
