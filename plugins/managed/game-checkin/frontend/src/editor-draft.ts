@@ -7,14 +7,16 @@ interface EditorDraft {
   discardLogins?: { settled: Promise<void>; pending?: Promise<void> };
   draft?: TaskDraft;
   baseline?: string;
+  configurationRevision: number;
   busy: boolean;
+  observing?: Promise<void>;
   pending?: { operationId: string; committed: boolean };
 }
 
 export function editorDraft(parent: EditorDraftScope, id: string | undefined, ports: CheckInPorts) {
   const scope = parent.child(id || 'new');
   const state = scope.retain('editor', () => {
-    const state: EditorDraft = { busy: false };
+    const state: EditorDraft = { busy: false, configurationRevision: 0 };
     scope.guardCancel(() => !state.busy && !state.pending);
     scope.onSettled(() => {
       if (state.editor) void ports.closeEditor(state.editor.editorSessionId)
@@ -32,6 +34,7 @@ export async function openDraft(scope: EditorDraftScope, state: EditorDraft, por
     state.busy = true;
     state.opening ??= ports.openEditor(task?.id, scope.signal, catalog.configurationRevision).then(editor => {
       state.editor = editor;
+      state.configurationRevision = catalog.configurationRevision;
       return editor;
     }).finally(() => { state.busy = false; state.opening = undefined; scope.changed(); });
     await state.opening;

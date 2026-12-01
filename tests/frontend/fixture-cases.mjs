@@ -119,32 +119,67 @@ export async function runAdditionalCases({ page, test, reportRoot }) {
   await test('wallpaper overdue retry bound and subscription recovery', async () => {
     const result = await page.evaluate(async () => {
       const nativeTimeout = window.setTimeout;
-      window.setTimeout = (callback, delay, ...args) =>
-        nativeTimeout(callback, delay === 1000 ? 1 : delay, ...args);
+      const nativeClear = window.clearTimeout;
+      const nativeDecode = window.createImageBitmap;
+      const timers = new Map();
+      let timerId = 0;
+      let finishDecode;
+      const decoded = new Promise(resolve => { finishDecode = resolve; });
+      const settle = () => new Promise(resolve => nativeTimeout(resolve, 0));
+      const runRotationTimer = async () => {
+        const [id, run] = timers.entries().next().value;
+        timers.delete(id);
+        run();
+        await settle();
+      };
+      window.setTimeout = (callback, delay, ...args) => {
+        if (delay !== 1000) return nativeTimeout(callback, delay, ...args);
+        const id = --timerId;
+        timers.set(id, () => callback(...args));
+        return id;
+      };
+      window.clearTimeout = id => { if (!timers.delete(id)) nativeClear(id); };
+      window.createImageBitmap = async (...args) => {
+        const bitmap = await nativeDecode(...args);
+        finishDecode();
+        return bitmap;
+      };
       let reads = 0;
       let push;
+      let releaseAsset;
       const state = { revision: 1, enabled: true, effectiveEnabled: true,
         assets: [{ id: 'a', name: 'A', sizeBytes: 1 }], order: ['a'], currentId: 'a',
         rotation: { mode: 'timer', intervalMinutes: 1,
           nextSwitchAt: new Date(Date.now() - 1000).toISOString() },
         effects: { blurPx: 0, dimPercent: 0, surfaceTransparencyPercent: 0, secondaryTransparency: true } };
-      await window.testMount('custom-wallpaper', {
-        connectionKind: async () => 'remote',
-        readState: async () => { if (reads++ === 0) return state; throw Error('offline'); },
-        advanceRotation: async () => state, subscribe: listener => { push = listener; return () => {}; },
-        readAsset: async () => window.fixturePng(), setAppearance: () => {}, clearAppearance: () => {},
-      }, 'settings.panels');
-      const initialReads = reads;
-      await new Promise(resolve => nativeTimeout(resolve, 120));
-      const bounded = reads - initialReads;
-      await new Promise(resolve => nativeTimeout(resolve, 120));
-      const stopped = reads === initialReads + bounded;
-      push({ ...state, revision: 2, rotation: { ...state.rotation, mode: 'off' } });
-      await new Promise(resolve => nativeTimeout(resolve, 10));
-      window.setTimeout = nativeTimeout;
-      return { bounded, stopped, recovered: !window.fixture.element.textContent.includes('壁纸读取失败') };
+      try {
+        await window.testMount('custom-wallpaper', {
+          connectionKind: async () => 'remote',
+          readState: async () => { if (reads++ === 0) return state; throw Error('offline'); },
+          advanceRotation: async () => state, subscribe: listener => { push = listener; return () => {}; },
+          readAsset: () => new Promise(resolve => { releaseAsset = resolve; }),
+          setAppearance: () => {}, clearAppearance: () => {},
+        }, 'settings.panels');
+        if (!releaseAsset || timers.size !== 1) throw new Error('Initial asset was not held with a due rotation timer');
+        const initialReads = reads;
+        await runRotationTimer();
+        const stalledReads = reads - initialReads;
+        releaseAsset(window.fixturePng());
+        await decoded;
+        await settle();
+        for (let attempt = 0; timers.size && attempt < 9; attempt++) await runRotationTimer();
+        const bounded = reads - initialReads;
+        const stopped = timers.size === 0;
+        push({ ...state, revision: 2, rotation: { ...state.rotation, mode: 'off' } });
+        await settle();
+        return { stalledReads, bounded, stopped, recovered: !window.fixture.element.textContent.includes('壁纸读取失败') };
+      } finally {
+        window.setTimeout = nativeTimeout;
+        window.clearTimeout = nativeClear;
+        window.createImageBitmap = nativeDecode;
+      }
     });
-    if (result.bounded < 1 || result.bounded > 8 || !result.stopped || !result.recovered)
+    if (result.stalledReads !== 0 || result.bounded < 1 || result.bounded > 8 || !result.stopped || !result.recovered)
       throw new Error(`Overdue retry/recovery mismatch: ${JSON.stringify(result)}`);
   });
 

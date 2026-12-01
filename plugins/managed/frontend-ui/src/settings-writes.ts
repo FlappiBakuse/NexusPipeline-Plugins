@@ -40,6 +40,7 @@ export class SettingsWrites<T extends object> {
     port.signal.addEventListener('abort', () => this.listeners.clear(), { once: true });
   }
   get snapshot(): T { return this.confirmed; }
+  get busy(): boolean { return !!this.work; }
   observe(value: T): void {
     this.confirmed = copy(value);
     if (!this.work && !this.pending && !equal(this.value, value)) { this.value = copy(value); this.notify(); }
@@ -118,6 +119,7 @@ export class SettingsWrites<T extends object> {
   async resume(): Promise<void> {
     if (this.work || !this.pending) return;
     this.work = this.inspect().finally(() => { this.work = undefined; this.notify(); });
+    this.notify();
     await this.work;
   }
 }

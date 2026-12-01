@@ -50,10 +50,10 @@ export async function mountEditor(page, delayed = false) {
       sendTajiduoCode: (id, _phone, signal) => new Promise(resolve => window.tajiduoSends.push({ id, signal, resolve })),
       loginTajiduo: (id, _phone, _value, _mode, _session, signal) => new Promise(resolve => window.tajiduoResults.push({ id, signal, resolve })),
       cancelTajiduo: async id => { window.tajiduoCancels.push(id); },
-      readPublication: async () => false,
+      readPublication: async () => null,
       saveTask: async (operationId, draft, session, secrets) => {
         window.editorWrites.push(structuredClone({ operationId, draft, session, secrets }));
-        return { ...state, revision: 2, tasks: [{ ...draft, id: 'saved', isRunning: false }] };
+        return { ...state, revision: 2, configurationRevision: 2, tasks: [{ ...draft, id: 'saved', isRunning: false }] };
       },
     }, 'route');
   }, delayed);
@@ -352,19 +352,19 @@ export async function checkinEditorCases({ page, test }) {
         window.unknownWrites.push({ operationId, draft: structuredClone(draft) });
         throw Object.assign(new Error('controlled response lost'), { uncertain: true });
       };
-      window.fixture.ports.readPublication = async id => { window.publicationReads.push(id); return window.publicationCommitted; };
+      window.fixture.ports.readPublication = async id => { window.publicationReads.push(id); return window.publicationCommitted ? 2 : null; };
+      const read = window.fixture.ports.readState;
+      window.fixture.ports.readState = async signal => ({ ...await read(signal), configurationRevision: window.publicationCommitted ? 2 : 1 });
     });
     const editor = page.locator('.checkin-editor');
     await editor.getByRole('button', { name: '保存', exact: true }).click();
     await page.waitForFunction(() => window.unknownWrites.length === 1);
-    if (!await editor.getByRole('button', { name: '保存', exact: true }).isDisabled()) throw Error('Unknown write allowed another save');
+    if (!await editor.locator('nexus-button[data-action=save] button').isDisabled()) throw Error('Unknown write allowed another save');
     await page.evaluate(() => { window.fixture.hide(); window.fixture.show(); });
     if (await page.getByRole('textbox', { name: '任务名称', exact: true }).inputValue() !== 'Unknown save') throw Error('Unknown draft lost on hide');
-    await editor.getByRole('button', { name: '检查保存结果', exact: true }).click();
-    await page.waitForFunction(() => window.publicationReads.length === 1);
+    await page.waitForFunction(() => window.publicationReads.length >= 1);
     if (!await page.evaluate(() => window.unknownWrites.length === 1 && window.publicationReads[0] === window.unknownWrites[0].operationId)) throw Error('Check replaced or replayed the operation');
     await page.evaluate(() => { window.publicationCommitted = true; });
-    await editor.getByRole('button', { name: '检查保存结果', exact: true }).click();
     await editor.waitFor({ state: 'detached' });
     if (!await page.evaluate(() => window.unknownWrites.length === 1 && window.publicationReads.length > 0 &&
       window.publicationReads.every(id => id === window.unknownWrites[0].operationId))) throw Error('Committed reconciliation sent another save');

@@ -32,9 +32,13 @@ internal sealed class FrontendFixture : IDisposable
 internal sealed class FrontendRuntime : ICheckInRuntime
 {
     internal bool Running;
-    internal int Runs;
-    public ValueTask<CheckInRuntimeSnapshot> ReadAsync(CheckInTaskStore store, CancellationToken cancellationToken) => ValueTask.FromResult(new CheckInRuntimeSnapshot("UTC",
-        store.Tasks.Select(task => new CheckInTaskFact(task.Id, Running, null, null, [])).ToArray(), [new("target-one", "one", "webhook", true, true)]));
+    internal int Reads, Runs;
+    public ValueTask<CheckInRuntimeSnapshot> ReadAsync(CheckInTaskStore store, CancellationToken cancellationToken)
+    {
+        Reads++;
+        return ValueTask.FromResult(new CheckInRuntimeSnapshot("UTC", store.Tasks.Select(task =>
+            new CheckInTaskFact(task.Id, Running, null, null, [])).ToArray(), [new("target-one", "one", "webhook", true, true)]));
+    }
     public ValueTask RunNowAsync(Guid taskId, long expectedTaskRevision, CancellationToken cancellationToken) { Runs++; return ValueTask.CompletedTask; }
     public ValueTask<IAsyncDisposable> HoldAsync(Guid taskId, long expectedTaskRevision, CancellationToken cancellationToken) => new EditingQuiescence().HoldAsync(taskId, expectedTaskRevision, cancellationToken);
 }

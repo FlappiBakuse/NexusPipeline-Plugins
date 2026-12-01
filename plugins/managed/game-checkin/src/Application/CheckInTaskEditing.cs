@@ -9,10 +9,13 @@ internal sealed record CheckInEditorOpened(CredentialEditorView Editor, CheckInT
 
 internal sealed class CheckInTaskEditing(ICheckInPersistence persistence, CheckInEditors editors, ICheckInTaskQuiescence quiescence)
 {
-    internal async ValueTask<bool> ReadPublicationAsync(CheckInClient client, Guid operationId, CancellationToken cancellationToken)
+    internal async ValueTask<CheckInPublication?> ReadPublicationAsync(CheckInClient client, Guid operationId, CancellationToken cancellationToken)
     {
         client.Require(); RequireOperation(operationId);
-        return await persistence.ReadPublicationAsync(operationId, cancellationToken) is not null;
+        var publication = await persistence.ReadPublicationAsync(operationId, cancellationToken);
+        client.Require();
+        if (publication is not null && publication.OperationId != operationId) throw new CheckInFailure("checkin_publication_unknown");
+        return publication;
     }
     internal async ValueTask<CheckInEditorOpened> OpenAsync(CheckInClient client, Guid? taskId, long expectedRevision, CancellationToken cancellationToken)
     {
@@ -21,6 +24,9 @@ internal sealed class CheckInTaskEditing(ICheckInPersistence persistence, CheckI
         var task = taskId is null ? null : snapshot.Store.Tasks.SingleOrDefault(task => task.Id == taskId) ??
             throw new CheckInFailure("checkin_task_not_found");
         var saved = taskId is null ? new Dictionary<string, SavedCredentialField>() : await ReadFieldsAsync(taskId.Value, cancellationToken);
+        var current = await persistence.ReadTasksAsync(cancellationToken);
+        RequireRevision(current.Revision, snapshot.Revision);
+        cancellationToken.ThrowIfCancellationRequested(); client.Require();
         var editor = editors.Add(client, taskId, snapshot.Revision, saved);
         return new(editor.View(client), task);
     }

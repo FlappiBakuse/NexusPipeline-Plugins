@@ -96,6 +96,8 @@ export const english: Readonly<Record<string, string>> = {
   隐藏时暂停: 'Pause when hidden',
   交互时暂停: 'Pause during interaction',
   保存: 'Save',
+  '正在保存…': 'Saving…',
+  '正在确认…': 'Confirming…',
   取消: 'Cancel',
   '轮播间隔须为 -1 或 10–120 秒': 'Carousel interval must be -1 or 10–120 seconds'
 };

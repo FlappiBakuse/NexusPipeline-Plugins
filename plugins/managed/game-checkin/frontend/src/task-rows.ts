@@ -7,6 +7,7 @@ interface TaskRow {
   element: HTMLLIElement;
   owner: AbortController;
   fingerprint: string;
+  synchronize(): void;
 }
 const statusLabels: Record<string, string> = {
   success: '全部成功',
@@ -33,6 +34,7 @@ function recordSummary(panel: Panel, title: string): HTMLElement {
 
 export class TaskRows {
   private readonly rows = new Map<string, TaskRow>();
+  private readonly active = new Map<string, string>();
   constructor(
     private readonly panel: Panel,
     private readonly list: HTMLElement,
@@ -176,8 +178,20 @@ export class TaskRows {
       'info'
     );
     copy.append(meta);
+    const feedback = document.createElement('span');
+    feedback.setAttribute('role', 'status');
+    feedback.className = 'checkin-task-feedback';
+    const feedbackText = () => { feedback.textContent = this.active.get(task.id) === 'run' ? panel.t('正在提交签到…') : ''; };
+    bindLocale(panel.t, signal, feedback, 'textContent', feedbackText);
+    copy.append(feedback);
     const actions = document.createElement('div');
     actions.className = 'checkin-task-actions';
+    const synchronize = () => {
+      feedbackText();
+      actions.querySelectorAll<UiElement<'nexus-icon-button'>>('nexus-icon-button').forEach(control => {
+        control.disabled = this.active.has(task.id) || (task.isRunning && control.dataset.action !== 'delete');
+      });
+    };
     for (const [id, icon, label, action] of [
       ['run', 'dispatch', '立即签到', this.actions.run],
       ['edit', 'edit', '编辑签到', this.actions.edit],
@@ -187,20 +201,15 @@ export class TaskRows {
       control.icon = icon;
       bindLocale(panel.t, signal, control, 'label', () => { control.label = panel.t(label); });
       control.dataset.action = id;
-      control.disabled = task.isRunning && id !== 'delete';
       control.addEventListener('click', () => { void panel.run(async () => {
-        if (task.isRunning && id !== 'delete') return;
-        const controls = actions.querySelectorAll<UiElement<'nexus-icon-button'>>('nexus-icon-button');
-        controls.forEach((item) => {
-          item.disabled = true;
-        });
+        if (this.active.has(task.id) || task.isRunning && id !== 'delete') return;
+        this.active.set(task.id, id);
+        synchronize();
         try {
           await action(task);
         } finally {
-          if (!signal.aborted)
-            controls.forEach((item) => {
-              item.disabled = task.isRunning && item.dataset.action !== 'delete';
-            });
+          this.active.delete(task.id);
+          this.rows.get(task.id)?.synchronize();
         }
       }); }, { signal });
       actions.append(control);
@@ -208,7 +217,8 @@ export class TaskRows {
     head.append(handle, avatar, copy, actions);
     element.append(head);
     if (task.recentRun) element.append(this.record(panel, task.recentRun, state));
-    return { element, owner, fingerprint: '' };
+    synchronize();
+    return { element, owner, fingerprint: '', synchronize };
   }
 
   private record(panel: Panel, run: CheckInRun, state: CheckInState): HTMLDetailsElement {

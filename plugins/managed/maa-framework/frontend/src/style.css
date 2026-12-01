@@ -63,6 +63,10 @@
 .maa-actions > nexus-button {
   --nx-color-border: var(--border);
 }
+.maa-save-status:not(:empty) {
+  align-self: center;
+  color: var(--nx-color-muted);
+}
 .maa-secret-action {
   display: grid;
 }

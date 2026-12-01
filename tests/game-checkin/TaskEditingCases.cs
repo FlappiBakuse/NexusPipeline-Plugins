@@ -160,11 +160,11 @@ internal sealed class EditingPersistence(CheckInTaskStore initial) : ICheckInPer
     internal Guid? Subject;
     internal readonly List<Guid> QueriedOperations = [];
     internal CredentialMutation[] Mutations = [];
-    internal Action? BeforeWrite;
+    internal Action? BeforeWrite, ReadCredential;
     private CheckInPublication? commit;
     public ValueTask<CheckInTaskSnapshot> ReadTasksAsync(CancellationToken cancellationToken) => ValueTask.FromResult(new CheckInTaskSnapshot(Revision, Store.Validate()));
     public ValueTask<CheckInCredentialRead> ReadCredentialAsync(Guid taskId, string platform, CancellationToken cancellationToken)
-    { SecretReads++; return ValueTask.FromResult(new CheckInCredentialRead(0, false, null)); }
+    { SecretReads++; ReadCredential?.Invoke(); return ValueTask.FromResult(new CheckInCredentialRead(0, false, null)); }
     public ValueTask<CheckInPublication> PublishAsync(Guid operationId, long expectedDocumentRevision, ReadOnlyMemory<byte> document,
         Guid? secretSubjectId, IReadOnlyList<CredentialMutation> changes, CancellationToken cancellationToken)
     {

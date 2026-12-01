@@ -28,7 +28,9 @@ export async function mountProject(page, surface = 'automation.binding.editor') 
           Tasks: inline(profile.Tasks), Pretasks: inline(profile.Pretasks), GlobalOptions: inline(profile.GlobalOptions),
           ResourceOptions: inline(profile.ResourceOptions), ControllerOptions: inline(profile.ControllerOptions) } };
     };
-    const transport = { connectionKind: 'local', subscribe: () => () => {},
+    const listeners = new Set();
+    state.wake = () => listeners.forEach(listener => listener());
+    const transport = { connectionKind: 'local', subscribe: listener => { listeners.add(listener); return () => listeners.delete(listener); },
       async project(_context, action, input, _signal, operationId) {
         state.calls.push({ action, input: structuredClone(input), operationId });
         if (action === 'context') return { providerId: 'maa-framework', compilerId: 'project', ...(surface === 'automation.script.editor' ? { scriptRevision: 1 } : { bindingRevision: 1 }),
@@ -49,13 +51,26 @@ export async function mountProject(page, surface = 'automation.binding.editor') 
         }
         if (action === 'release') return { released: state.previews.delete(input.previewId) };
         if (action === 'result') {
+          if (state.denyResult) throw Object.assign(Error('fixture_read_forbidden'), { status: 403 });
+          if (state.protectedPending && input.operationId === state.protectedPending.operationId) {
+            if (!input.finish) return { operationId: input.operationId, found: false, pending: true, outcome: 'pending' };
+            state.selection = structuredClone(input.selection);
+            state.commits++;
+            state.protectedPending = undefined;
+            return { operationId: input.operationId, found: true, pending: false, outcome: 'committed', revision: ++state.revision };
+          }
           const value = state.results.get(input.operationId);
           if (value && JSON.stringify(value.input) !== JSON.stringify({ expectedBindingRevision: input.expectedBindingRevision,
             expectedSelectionRevision: input.expectedSelectionRevision, providerId: input.providerId, selection: input.selection })) throw Error('fixture_operation_conflict');
-          return { operationId: input.operationId, found: Boolean(value), revision: value?.revision ?? null };
+          return { operationId: input.operationId, found: Boolean(value), pending: !value,
+            outcome: value ? 'committed' : 'pending', revision: value?.revision ?? null };
         }
         if (action !== 'select' || !operationId) throw Error('fixture_operation_unbound');
         state.attempts.push({ operationId, input: structuredClone(input) });
+        if (state.mode === 'protected-unknown') {
+          state.protectedPending = { operationId };
+          throw Object.assign(Error('fixture_protected_publication_pending'), { status: 409, code: 'project_secret_publication_pending' });
+        }
         const previous = state.results.get(operationId);
         if (previous) return { operationId, revision: previous.revision, isNew: false };
         if (state.mode === 'missing-unknown') {
@@ -117,7 +132,19 @@ export async function maaProjectCases({ page, test }) {
     await choose(page.locator('nexus-select[aria-label="添加任务条目"]'), 'Daily');
     await page.locator('.maa-occurrence').nth(1).waitFor();
     await page.getByRole('textbox', { name: 'Daily · 重复次数', exact: true }).first().fill('2');
-    await page.getByRole('textbox', { name: 'Credentials / user', exact: true }).fill('edited-user');
+    await page.evaluate(() => {
+      const clone = window.structuredClone;
+      window.maaProfileClones = 0;
+      window.structuredClone = (value, options) => {
+        if (value?.profileId && Array.isArray(value.taskOccurrences)) window.maaProfileClones++;
+        return clone(value, options);
+      };
+      window.restoreMaaClone = () => { window.structuredClone = clone; };
+    });
+    try {
+      await page.getByRole('textbox', { name: 'Credentials / user', exact: true }).fill('edited-user');
+      if (!await page.evaluate(() => window.maaProfileClones === 1)) throw Error('Maa input did not use one isolated profile copy');
+    } finally { await page.evaluate(() => window.restoreMaaClone()); }
     await page.getByRole('textbox', { name: '原生 DLL 相对目录', exact: true }).fill('runtime/native');
     await page.locator('.maa-runtime-inputs summary').click();
     await page.getByRole('button', { name: '添加运行程序', exact: true }).click();
@@ -167,20 +194,58 @@ export async function maaProjectCases({ page, test }) {
       await mountProject(page);
       await page.getByRole('textbox', { name: 'Credentials / user', exact: true }).fill('frozen-user');
       await previewSave(page, mode);
-      await page.getByText('保存结果待确认，请保留草稿并读取原操作结果。', { exact: true }).waitFor();
-      await page.getByRole('button', { name: '读取原保存结果', exact: true }).click();
       if (mode === 'missing-unknown') {
-        await page.getByText('原操作仍未确认，请继续读取原保存结果。', { exact: true }).waitFor();
-        await page.getByRole('textbox', { name: 'Credentials / user', exact: true }).fill('later-draft');
-        await page.getByRole('button', { name: '按原操作重试', exact: true }).click();
+        await page.getByRole('button', { name: '重试保存 Maa 配置', exact: true }).click();
+        await confirm(page);
       }
       await page.getByText('已保存', { exact: true }).waitFor();
       if (!await page.evaluate(mode => {
         const state = window.maaProject;
-        return state.commits === 1 && state.selection.Profile.GlobalOptions.Login.user === 'frozen-user' &&
+        const reads = state.calls.filter(call => call.action === 'result');
+        return reads.length > 0 && reads.every(read => !Object.hasOwn(read.input, 'finish') && read.input.operationId === state.attempts[0].operationId) &&
+          state.commits === 1 && state.selection.Profile.GlobalOptions.Login.user === 'frozen-user' &&
           state.attempts.length === (mode === 'missing-unknown' ? 2 : 1) &&
           state.attempts.every(attempt => attempt.operationId === state.attempts[0].operationId &&
             JSON.stringify(attempt.input) === JSON.stringify(state.attempts[0].input));
       }, mode)) throw Error('Unknown result caused a different operation or lost its frozen input');
     });
+
+  await test('Production Maa frontend requires authorization to finish a protected save', async () => {
+    await mountProject(page);
+    const secret = await page.evaluate(() => crypto.randomUUID());
+    await page.getByRole('textbox', { name: 'Credentials / secret', exact: true }).fill(secret);
+    await page.getByRole('button', { name: '使用新密钥草稿', exact: true }).click();
+    await previewSave(page, 'protected-unknown');
+    await page.waitForFunction(() => window.maaProject.calls.filter(call => call.action === 'result').length >= 2);
+    if (await page.getByRole('button', { name: '重试保存 Maa 配置', exact: true }).isVisible())
+      throw Error('The protected action offered to resend submitted input');
+    await page.getByRole('button', { name: '完成 Maa 配置保存', exact: true }).click();
+    if (!await page.evaluate(() => window.maaProject.calls.filter(call => call.action === 'result').every(call => !Object.hasOwn(call.input, 'finish'))))
+      throw Error('Observation began recovery before user authorization');
+    await confirm(page);
+    await page.getByText('已保存', { exact: true }).waitFor();
+    if (!await page.evaluate(secret => {
+      const state = window.maaProject, reads = state.calls.filter(call => call.action === 'result');
+      const frozen = state.attempts[0];
+      return state.attempts.length === 1 && state.commits === 1 && frozen.input.protectedInputs[0].value === secret &&
+        reads.filter(call => call.input.finish === true).length === 1 && reads.every(call =>
+          call.input.operationId === frozen.operationId && call.input.protectedInputs[0].intent === 'set' && !JSON.stringify(call).includes(secret));
+    }, secret)) throw Error('Protected save recovery replayed the write or submitted secret bytes to the result route');
+  });
+
+  await test('Production Maa frontend resumes the original read when permission returns', async () => {
+    await mountProject(page);
+    await page.getByRole('textbox', { name: 'Credentials / user', exact: true }).fill('preserved-user');
+    await page.evaluate(() => { window.maaProject.denyResult = true; });
+    await previewSave(page, 'committed-unknown');
+    await page.getByText('恢复读取权限后将继续确认。', { exact: true }).waitFor();
+    if (!await page.locator('nexus-button[data-action=save] button').isDisabled() ||
+        !await page.evaluate(() => window.maaProject.calls.filter(call => call.action === 'result').length === 1))
+      throw Error('Denied read repeated or released the save lock');
+    await page.evaluate(() => { window.maaProject.denyResult = false; window.maaProject.wake(); });
+    await page.getByText('已保存', { exact: true }).waitFor();
+    if (!await page.evaluate(() => window.maaProject.attempts.length === 1 && window.maaProject.commits === 1 &&
+        window.maaProject.calls.filter(call => call.action === 'result').every(call => call.input.operationId === window.maaProject.attempts[0].operationId)))
+      throw Error('Permission recovery changed the original save identity');
+  });
 }

@@ -89,16 +89,18 @@ export async function draftLifecycleCases({ page, test }) {
     await leaveCheckinSettings(page);
     await page.evaluate(() => {
       const save = window.fixture.ports.saveTask;
-      window.fixture.ports.saveTask = async (...args) => { await save(...args); throw Object.assign(Error('lost reply'), { uncertain: true }); };
+      window.fixture.ports.saveTask = async (...args) => { window.committedCheckin = await save(...args); throw Object.assign(Error('lost reply'), { uncertain: true }); };
     });
     await page.locator('.checkin-editor').getByRole('button', { name: '保存', exact: true }).click();
-    await page.getByRole('button', { name: '检查保存结果', exact: true }).waitFor();
+    await page.getByRole('button', { name: '正在确认…', exact: true }).waitFor();
     await page.evaluate(() => window.fixture.remount());
     await page.getByRole('button', { name: '添加签到任务', exact: true }).click();
-    if (await input().inputValue() || !await page.locator('.checkin-editor').getByRole('button', { name: '保存', exact: true }).isDisabled())
+    if (await input().inputValue() || !await page.locator('.checkin-editor nexus-button[data-action=save] button').isDisabled())
       throw Error('An unknown checkin save retained plaintext or lost its write lock');
-    await page.evaluate(() => { window.fixture.ports.readPublication = async id => id === window.editorWrites[0].operationId; });
-    await page.getByRole('button', { name: '检查保存结果', exact: true }).click();
+    await page.evaluate(() => {
+      window.fixture.ports.readPublication = async id => id === window.editorWrites[0].operationId ? window.committedCheckin.configurationRevision : null;
+      window.fixture.ports.readState = async () => window.committedCheckin;
+    });
     await page.locator('.checkin-editor').waitFor({ state: 'detached' });
     if (await page.evaluate(() => window.editorWrites.length) !== 1) throw Error('Checkin result inspection replayed a save');
     await page.getByRole('button', { name: '添加签到任务', exact: true }).click();
@@ -232,10 +234,9 @@ export async function draftLifecycleCases({ page, test }) {
     await page.getByRole('button', { name: '保存用户配置', exact: true }).click(); await confirm(page);
     await page.waitForFunction(() => window.maaWrites.length === 1);
     await page.evaluate(() => window.fixture.remount());
-    if (await input().inputValue() !== secret || !await page.getByRole('button', { name: '保存用户配置', exact: true }).isDisabled())
+    if (await input().inputValue() !== secret || !await page.locator('.maa-editor nexus-button[data-action=save] button').isDisabled())
       throw Error('Maa unknown save lost its secret draft or original operation lock');
     await page.evaluate(() => { window.fixture.ports.readSave = async () => true; });
-    await page.getByRole('button', { name: '读取原保存结果', exact: true }).click();
     await page.waitForFunction(() => !document.querySelector('nexus-text-input[aria-label="Credentials / secret"]').value);
     if (await page.evaluate(() => window.maaWrites.length) !== 1) throw Error('Maa inspection replayed the original save');
     await input().fill(secret);

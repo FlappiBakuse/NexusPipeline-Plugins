@@ -13,7 +13,7 @@ export class MaaHostPorts implements MaaPorts {
   private sourceId = '';
   private name = '';
 
-  constructor(transport: FrontendTransport, private readonly context: SurfaceContext) {
+  constructor(private readonly transport: FrontendTransport, private readonly context: SurfaceContext) {
     this.client = new MaaProjectClient(transport, context);
   }
 
@@ -108,6 +108,11 @@ export class MaaHostPorts implements MaaPorts {
   close(): Promise<void> { return this.client.close(); }
   readSave(signal: AbortSignal): ReturnType<NonNullable<MaaPorts['readSave']>> { return this.client.result(signal); }
   retrySave(signal: AbortSignal): Promise<void> { return this.client.retry(signal); }
+  finishSave(signal: AbortSignal): ReturnType<NonNullable<MaaPorts['finishSave']>> { return this.client.result(signal, true); }
+  subscribe(listener: () => void): () => void { return this.transport.subscribe(listener); }
+  savedFields(): Pick<MaaProfile, 'revision' | 'protectedInputs'> {
+    return { revision: this.client.selectionVersion, protectedInputs: this.client.protectedStates };
+  }
 
   private empty(id: string): MaaProfile {
     return { schemaVersion: 1, profileId: id, revision: this.client.selectionVersion, packageRoot: this.name,

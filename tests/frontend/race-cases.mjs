@@ -106,7 +106,10 @@ export async function runRaceCases({page,test}) {
     await page.waitForFunction(()=>window.smsCalls===1);
     if(!await login.getByRole('textbox',{name:'手机号',exact:true}).isDisabled()
       ||!await login.locator('nexus-select').evaluate(element=>element.inert))throw Error('Pending SMS kept editable fields');
-    await login.locator('nexus-button').filter({hasText:'发送验证码'}).evaluate(element=>element.click());
+    const sending = login.getByRole('button', {name: '正在发送…', exact: true});
+    if (await sending.getAttribute('aria-busy') !== 'true' || await login.getByRole('button', {name: '登录', exact: true}).getAttribute('aria-busy') !== 'false')
+      throw Error('Sending a verification code did not keep busy feedback on its own action');
+    await login.locator('nexus-button').filter({hasText:'正在发送…'}).evaluate(element=>element.click());
     if(await page.evaluate(()=>window.smsCalls)!==1)throw Error('SMS send repeated during a pending request');
     await page.evaluate(()=>window.smsReject(new Error('fixture_network_error')));
     await login.getByRole('alert').filter({hasText:'登录未完成'}).waitFor();

@@ -19,7 +19,7 @@ export function rowOwnership(): { checks: string[]; counts: number[] } {
   const rows = new TaskRows(panel, list, language, { edit: async () => {}, run: async () => {}, remove: async () => {} });
   const task = (id: string): CheckInTask => ({ id, name: id, remark: '', enabled: true, games: { kuro: ['ww'] },
     schedules: [], notification: { enabled: false, notificationTaskIds: [] }, isRunning: false });
-  let state: CheckInState = { revision: 1, timeZoneId: 'UTC', tasks: [task('one'), task('two')], platforms: [], notificationTasks: [] };
+  let state: CheckInState = { revision: 1, configurationRevision: 1, timeZoneId: 'UTC', tasks: [task('one'), task('two')], platforms: [], notificationTasks: [] };
   const check = (condition: boolean, name: string) => { if (!condition) throw new Error(name); checks.push(name); };
   try {
     rows.render(state); const initial = listeners.size; counts.push(baseline, initial);

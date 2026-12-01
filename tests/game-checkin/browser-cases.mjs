@@ -191,7 +191,6 @@ export async function browserCases(page, checks, output, limit) {
   await check('lost saved reply reads only original publication and never repeats write', async () => {
     await reset(); await openNew(); await enterSettings(); await choose(); await leaveSettings();
     await page.evaluate(() => { window.saveFailure = 'committedReplyLost'; }); await save();
-    await editorButton('检查保存结果').click();
     await page.locator('.checkin-editor').waitFor({ state: 'detached' });
     if (!await page.evaluate(() => { const writes = window.calls.filter(call => call.operation === 'save-task'), reads = window.calls.filter(call => call.operation === 'read-publication');
       return writes.length === 1 && reads.length === 1 && writes[0].operationId === reads[0].publicationOperationId && window.state.tasks.length === 1; })) throw Error('Publication recovery changed operation identity');
@@ -199,10 +198,9 @@ export async function browserCases(page, checks, output, limit) {
   await check('unresolved publication remains unknown and disables new save', async () => {
     await reset(); await openNew(); await enterSettings(); await choose(); await leaveSettings();
     await page.evaluate(() => { window.saveFailure = 'unknown'; }); await save();
-    await editorButton('检查保存结果').click();
-    await editor.getByText('保存结果仍待确认，请保留草稿并稍后检查。', { exact: true }).waitFor();
+    await editor.getByText('保存结果待确认，草稿已保留。', { exact: true }).waitFor();
     assert.equal(await editorButton('保存').isDisabled(), true);
-    if (!await page.evaluate(() => window.calls.filter(call => call.operation === 'save-task').length === 1 && window.calls.filter(call => call.operation === 'read-publication').length === 1 &&
+    if (!await page.evaluate(() => window.calls.filter(call => call.operation === 'save-task').length === 1 && window.calls.filter(call => call.operation === 'read-publication').length === 4 &&
       window.state.tasks.length === 0)) throw Error('Unknown save was replayed or presented as completed');
   });
   await check('running task still offers delete through Host quiescence command', async () => {

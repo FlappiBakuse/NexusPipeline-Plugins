@@ -90,7 +90,7 @@ function mountPage(surface: ExtensionSurface, t: Translate, provided?: CheckInPo
         ports,
         state,
         task,
-        update,
+        next => { update(next); panel.say('签到任务已保存。'); },
         t
       );
       if (!panel.alive() || owner.signal.aborted || generation !== editorGeneration) {
@@ -118,7 +118,10 @@ function mountPage(surface: ExtensionSurface, t: Translate, provided?: CheckInPo
   };
   const rows = new TaskRows(panel, list, locale, {
     edit,
-    run: async (task) => update(await ports.runTask(task.id, surface.signal)),
+    run: async (task) => {
+      update(await ports.runTask(task.id, surface.signal));
+      panel.say('签到请求已受理。');
+    },
     remove: async (task) => {
       const expectedRevision = state?.configurationRevision;
       const message = t('删除「{name}」也会移除该任务的签到计划和凭据。').replace('{name}', () => task.name);

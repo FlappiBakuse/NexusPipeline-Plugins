@@ -19,7 +19,7 @@ internal sealed record CheckInGameView(string Id, string Name);
 internal sealed record CheckInBrowserAvailability(bool Ready, string Status);
 internal sealed record CheckInState(long Revision, long ConfigurationRevision, string TimeZoneId, CheckInTaskView[] Tasks,
     CheckInPlatformView[] Platforms, CheckInNotificationTarget[] NotificationTasks);
-internal sealed record CheckInEditorState(string EditorSessionId, long Revision, Dictionary<string, CredentialFieldView> Fields, CheckInTaskView? Task);
+internal sealed record CheckInEditorState(string EditorSessionId, long Revision, Dictionary<string, CredentialFieldView> Fields, CheckInTaskDraft? Task);
 
 internal sealed class CheckInViews(ICheckInPersistence persistence, ICheckInRuntime runtime, ICheckInNativeLogin native)
 {

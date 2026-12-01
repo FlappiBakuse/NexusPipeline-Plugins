@@ -15,18 +15,14 @@ internal sealed class CheckInFrontend(CheckInTaskEditing editing, CheckInViews v
             case "read-state": return await views.StateAsync(client, cancellationToken);
             case "read-publication":
                 var publication = CheckInJson.Read<CheckInFrontendInputs.Publication>(payload);
-                return new { committed = await editing.ReadPublicationAsync(client, publication.PublicationOperationId, cancellationToken) };
+                var commit = await editing.ReadPublicationAsync(client, publication.PublicationOperationId, cancellationToken);
+                return new { operationId = publication.PublicationOperationId, committed = commit is not null, revision = commit?.Revision };
             case "open-editor":
                 var open = CheckInJson.Read<CheckInFrontendInputs.Open>(payload);
                 var opened = await editing.OpenAsync(client, open.TaskId, open.ExpectedRevision, cancellationToken);
-                try
-                {
-                    var state = await views.StateAsync(client, cancellationToken);
-                    if (state.ConfigurationRevision != open.ExpectedRevision) throw new CheckInFailure("checkin_configuration_conflict");
-                    return new CheckInEditorState(opened.Editor.EditorSessionId, opened.Editor.Revision, opened.Editor.Fields,
-                        opened.Task is null ? null : state.Tasks.Single(task => task.Id == opened.Task.Id));
-                }
-                catch { editors.Close(client, opened.Editor.EditorSessionId); throw; }
+                var task = opened.Task;
+                return new CheckInEditorState(opened.Editor.EditorSessionId, opened.Editor.Revision, opened.Editor.Fields,
+                    task is null ? null : new(task.Id, task.Name, task.Remark, task.Enabled, task.Games, task.Schedules, task.Notification));
             case "read-editor":
                 var read = CheckInJson.Read<CheckInFrontendInputs.Editor>(payload); return editors.Get(client, read.EditorSessionId).View(client);
             case "discard-editor-logins":

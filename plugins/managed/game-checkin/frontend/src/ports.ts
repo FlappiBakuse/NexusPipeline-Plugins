@@ -37,7 +37,7 @@ export interface CheckInPlatform {
 
 export interface CheckInState {
   readonly revision: number;
-  readonly configurationRevision?: number;
+  readonly configurationRevision: number;
   readonly timeZoneId: string;
   readonly tasks: readonly CheckInTask[];
   readonly platforms: readonly CheckInPlatform[];
@@ -72,14 +72,14 @@ export interface CredentialEditor {
   readonly editorSessionId: string;
   readonly revision?: number;
   readonly fields: Readonly<Record<string, CredentialField>>;
-  readonly task?: CheckInTask;
+  readonly task?: (TaskDraft & { id: string }) | null;
 }
 
 export interface CheckInPorts {
   readonly canReveal: boolean;
   readState(signal: AbortSignal): Promise<CheckInState>;
   subscribe(listener: () => void): () => void;
-  readPublication(operationId: string, signal: AbortSignal): Promise<boolean>;
+  readPublication(operationId: string, signal: AbortSignal): Promise<number | null>;
   saveTask(
     operationId: string,
     draft: TaskDraft,

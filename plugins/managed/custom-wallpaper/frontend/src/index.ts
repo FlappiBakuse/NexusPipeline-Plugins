@@ -102,12 +102,19 @@ function createRuntime(ports: WallpaperPorts, signal: AbortSignal) {
       overdueReads = 0;
     }
     if (due <= Date.now() && overdueReads++ >= 8) return;
-    timer = setTimeout(
+    const scheduled = setTimeout(
       () => {
-        void refresh().catch(() => {});
+        const readDueState = () => {
+          if (signal.aborted || timer !== scheduled) return;
+          timer = undefined;
+          void refresh().catch(() => {});
+        };
+        if (inFlight) void inFlight.then(readDueState, readDueState);
+        else readDueState();
       },
       Math.min(Math.max(1000, due - Date.now()), 2_147_483_647)
     );
+    timer = scheduled;
   };
   const publish = async (next: WallpaperState) => {
     if (signal.aborted || (state && next.revision < state.revision)) return;

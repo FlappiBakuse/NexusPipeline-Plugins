@@ -49,14 +49,15 @@ export function taskFields(
     'nexus-reorder',
     (event) => {
       const ids = (event as CustomEvent<{ ids: string[] }>).detail.ids;
+      const occurrences = new Map(profile.taskOccurrences.map(item => [item.occurrenceId, item]));
       if (
         ids.length !== profile.taskOccurrences.length ||
         new Set(ids).size !== ids.length ||
-        ids.some((id) => !profile.taskOccurrences.some((item) => item.occurrenceId === id))
+        ids.some(id => !occurrences.has(id))
       )
         return;
       profile.taskOccurrences = ids.map((id, order) => ({
-        ...profile.taskOccurrences.find((item) => item.occurrenceId === id)!,
+        ...occurrences.get(id)!,
         order
       }));
       changed(true);

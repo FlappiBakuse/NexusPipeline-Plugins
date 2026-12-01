@@ -1,6 +1,7 @@
 import type { FrontendTransport, SurfaceContext } from '@nexuspipeline/extension-sdk';
 import { createIdentity } from '../../../frontend-ui/src/identity.js';
 import type { MaaProtectedEdit, MaaSecretState } from './secret-drafts.js';
+import type { MaaSaveOutcome } from './ports.js';
 
 export function record(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('maa_editor_response_invalid');
@@ -24,7 +25,7 @@ export class MaaProjectClient {
   private assets = new Map<string, { bytes: number; sha: string }>();
   private reads = 0;
   private bytes = 0;
-  private pending: { id: string; input: Record<string, unknown>; protected: boolean } | undefined;
+  private pending: { id: string; input: Record<string, unknown>; protected: boolean; observed: boolean } | undefined;
   private states: MaaSecretState[] = [];
 
   constructor(private readonly transport: FrontendTransport, private readonly context: SurfaceContext) {}
@@ -53,15 +54,15 @@ export class MaaProjectClient {
 
   async select(selection: Record<string, unknown>, signal: AbortSignal, protectedInputs: readonly MaaProtectedEdit[] = []): Promise<void> {
     if (this.context.surfaceId === 'automation.script.editor' && protectedInputs.length) throw new Error('脚本项目的受保护字段请在账号绑定中配置。');
-    if (this.pending) throw new Error('保存结果待确认：' + this.pending.id);
+    if (this.pending) throw new Error('保存结果待确认，草稿已保留。');
     const input = { ...this.revisionInput, expectedSelectionRevision: this.choiceRevision, providerId: 'maa-framework',
       selection: structuredClone(selection), ...(protectedInputs.length ? { protectedInputs: protectedInputs.map(({ value: _value, ...intent }) => intent) } : {}) };
-    this.pending = { id: createIdentity(), input, protected: protectedInputs.length > 0 };
+    this.pending = { id: createIdentity(), input, protected: protectedInputs.length > 0, observed: false };
     await this.submit(signal, protectedInputs.length ? { ...input, protectedInputs: protectedInputs.map(item => ({ ...item })) } : input);
   }
 
   async retry(signal: AbortSignal): Promise<void> {
-    if (this.pending?.protected) throw Object.assign(new Error('受保护保存仅可读取原结果，不能重发秘密写入。'), { uncertain: true });
+    if (!this.pending?.observed || this.pending.protected) throw new Error('maa_editor_operation_unbound');
     await this.submit(signal);
   }
 
@@ -69,38 +70,52 @@ export class MaaProjectClient {
     const pending = this.pending;
     if (!pending) throw new Error('maa_editor_operation_missing');
     try {
-      const value = record(await this.transport.project(this.context, 'select', initial ?? structuredClone(pending.input), signal, pending.id));
+      const response = await this.transport.project(this.context, 'select', initial ?? structuredClone(pending.input), signal, pending.id);
       try {
+        signal.throwIfAborted();
+        const value = record(response);
         if (value.operationId !== pending.id) throw new Error('maa_editor_operation_unbound');
-        this.choiceRevision = sequence(value.revision);
-        this.applyProtected(pending.input);
+        this.accept(value, pending);
       } catch { throw Object.assign(new Error('maa_editor_operation_unbound'), { uncertain: true }); }
-      this.pending = undefined;
     } catch (error) {
-      if (pending.protected) throw Object.assign(new Error('受保护保存结果待确认，请读取原保存结果。'), { uncertain: true });
-      if (!(error as { uncertain?: boolean }).uncertain) this.pending = undefined;
+      const failure = error as { uncertain?: boolean; status?: number; code?: string };
+      if (!initial || failure.uncertain || failure.status === 0 || Number(failure.status) >= 500 || failure.code === 'project_secret_publication_pending')
+        throw Object.assign(new Error('保存结果待确认，草稿已保留。'), { uncertain: true, cause: error });
+      this.pending = undefined;
       throw error;
     }
   }
 
-  async result(signal: AbortSignal): Promise<boolean | 'notAccepted' | 'recoveryPending'> {
+  async result(signal: AbortSignal, finish = false): Promise<MaaSaveOutcome> {
     const pending = this.pending;
     if (!pending) throw new Error('maa_editor_operation_missing');
+    if (finish && (!pending.protected || !pending.observed)) throw new Error('maa_editor_operation_unbound');
     const value = record(await this.transport.project(this.context, 'result', { ...structuredClone(pending.input), operationId: pending.id,
-      ...(pending.protected ? { finish: true } : {}) }, signal));
-    if (value.operationId !== pending.id || typeof value.found !== 'boolean') throw new Error('maa_editor_operation_unbound');
-    if (value.found) {
-      this.choiceRevision = sequence(value.revision);
-      this.applyProtected(pending.input);
-      this.pending = undefined;
+      ...(finish ? { finish: true } : {}) }, signal));
+    signal.throwIfAborted();
+    if (value.operationId !== pending.id) throw new Error('maa_editor_operation_unbound');
+    if (value.outcome === (this.isDraft ? 'staged' : 'committed') && value.found === true && value.pending === false) {
+      if (this.isDraft && value.candidateId !== pending.id) throw new Error('maa_editor_operation_unbound');
+      this.accept(value, pending);
+      return true;
     }
-    if (value.outcome === 'notAccepted') {
-      if (value.found || value.pending !== false) throw new Error('maa_editor_operation_unbound');
+    if (value.outcome === 'notAccepted' && value.found === false && value.pending === false) {
       this.pending = undefined;
       return 'notAccepted';
     }
-    if (pending.protected && value.outcome === 'pending' && value.pending === true) return 'recoveryPending';
-    return value.found;
+    if (value.outcome !== 'pending' || value.found !== false || value.pending !== true) throw new Error('maa_editor_operation_unbound');
+    pending.observed = true;
+    return pending.protected ? 'recoveryPending' : 'retryable';
+  }
+
+  private accept(value: Record<string, unknown>, pending: NonNullable<MaaProjectClient['pending']>): void {
+    const revision = sequence(value.revision);
+    if (revision !== (this.isDraft ? 1 : Number(pending.input.expectedSelectionRevision) + 1) || this.pending !== pending ||
+        (this.isDraft && value.candidateId !== pending.id))
+      throw new Error('maa_editor_operation_unbound');
+    this.choiceRevision = revision;
+    this.applyProtected(pending.input);
+    this.pending = undefined;
   }
 
   private applyProtected(input: Record<string, unknown>): void {

@@ -38,7 +38,7 @@ export async function openTajiduo(
   modal.body.className = 'checkin-login';
   const child = { ...panel, signal: modal.signal, alive: () => callbacks.current() && modal.alive() };
   const values = { sms: '', password: '' };
-  let busy = false, sentAt: number | null = null;
+  let busy: 'send' | 'login' | undefined, sentAt: number | null = null;
   const status = surfaceToast(modal.body, panel.t, modal.signal);
   child.run = async (action) => {
     try {
@@ -77,34 +77,36 @@ export async function openTajiduo(
   codeGroup.className = 'checkin-login-code';
   modal.body.append(codeGroup);
   const value = field(child, codeGroup, '短信验证码', '', value => { values[loginMode()] = value; }, 'password', valueLabel);
-  const setBusy = (next: boolean) => {
+  const setBusy = (next?: 'send' | 'login') => {
     busy = next;
-    (mode as UiElement<'nexus-select'>).toggleAttribute('inert', next);
-    (phone as UiElement<'nexus-text-input'>).disabled = next;
-    (value as UiElement<'nexus-text-input'>).disabled = next;
+    (mode as UiElement<'nexus-select'>).toggleAttribute('inert', !!next);
+    (phone as UiElement<'nexus-text-input'>).disabled = !!next;
+    (value as UiElement<'nexus-text-input'>).disabled = !!next;
     updateSend();
-    (submit as UiElement<'nexus-button'>).disabled = next;
+    submit.busy = next === 'login';
+    submit.disabled = next === 'send';
     bindLocale(panel.t, modal.signal, submit, 'textContent', () => {
-      submit.textContent = panel.t(next ? '正在登录…' : '登录');
+      submit.textContent = panel.t(next === 'login' ? '正在登录…' : '登录');
     });
   };
   const send = button(child, codeGroup, '发送验证码', async () => {
     if (busy || loginMode() !== 'sms' || (sentAt !== null && Date.now() - sentAt < 60_000)) return;
-    setBusy(true);
+    setBusy('send');
     try {
       await ports.sendTajiduoCode(prepared.operationId, phone.value.trim(), modal.signal);
       if (!child.alive()) return;
       sentAt = Date.now();
       status.show('验证码已发送，请输入收到的验证码。60 秒内请勿重复发送。');
     } finally {
-      if (child.alive()) setBusy(false);
+      if (child.alive()) setBusy();
     }
-  });
+  }) as UiElement<'nexus-button'>;
   function updateSend(): void {
     const seconds = sentAt === null ? 0 : Math.max(0, Math.ceil((sentAt + 60_000 - Date.now()) / 1000));
-    (send as UiElement<'nexus-button'>).disabled = busy || seconds > 0;
+    send.busy = busy === 'send';
+    send.disabled = busy === 'login' || seconds > 0;
     bindLocale(panel.t, modal.signal, send, 'textContent', () => {
-      send.textContent = panel.t('发送验证码') + (seconds > 0 ? ' (' + seconds + 's)' : '');
+      send.textContent = panel.t(busy === 'send' ? '正在发送…' : '发送验证码') + (seconds > 0 ? ' (' + seconds + 's)' : '');
     });
   }
   updateSend();
@@ -112,7 +114,7 @@ export async function openTajiduo(
   button(child, modal.footer, '取消', () => modal.close('cancel'));
   const submit = button(child, modal.footer, '登录', async () => {
     if (busy) return;
-    setBusy(true);
+    setBusy('login');
     try {
       const result = await ports.loginTajiduo(
         prepared.operationId,
@@ -130,10 +132,10 @@ export async function openTajiduo(
       accepted = true;
       modal.close('saved');
     } finally {
-      if (child.alive()) setBusy(false);
+      if (child.alive()) setBusy();
     }
-  });
-  (submit as UiElement<'nexus-button'>).tone = 'info';
+  }) as UiElement<'nexus-button'>;
+  submit.tone = 'info';
   modal.element.append(modal.footer);
   modal.signal.addEventListener('abort', () => {
     phone.value = value.value = values.sms = values.password = '';

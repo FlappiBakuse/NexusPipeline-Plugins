@@ -108,6 +108,10 @@
   display: flex;
   gap: 6px;
 }
+.checkin-task-feedback:not(:empty) {
+  color: var(--nx-color-muted);
+  font-size: 12px;
+}
 .checkin-task-actions > nexus-icon-button {
   --size: 40px;
   inline-size: var(--size);

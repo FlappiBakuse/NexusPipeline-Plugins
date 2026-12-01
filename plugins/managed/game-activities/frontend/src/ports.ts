@@ -1,5 +1,6 @@
 import type { FrontendTransport } from '@nexuspipeline/extension-sdk';
 import { createIdentity } from '../../../frontend-ui/src/identity.js';
+import { transportInvalidations } from '../../../frontend-ui/src/transport-invalidations.js';
 
 export interface TimePoint {
   readonly instantUtc: string | null;
@@ -81,6 +82,7 @@ export interface ActivityPorts {
 }
 
 export function transportPorts(transport: FrontendTransport): ActivityPorts {
+  const invalidations = transportInvalidations(transport);
   const decode = (input: unknown): ActivityState => {
     const state = input as ActivityState;
     if (!state || !Number.isSafeInteger(state.revision) || !Number.isSafeInteger(state.settingsRevision) ||
@@ -128,10 +130,11 @@ export function transportPorts(transport: FrontendTransport): ActivityPorts {
       try { signal.throwIfAborted(); return decode(result); }
       catch (error) { throw Object.assign(error instanceof Error ? error : new Error('activity_save_outcome_unknown'), { uncertain: true }); }
     },
-    async refreshAll(signal) {
-      await transport.invoke('refresh-all', {}, signal, createIdentity());
-      return readState(signal);
-    },
+    refreshAll: signal => invalidations.useReply(async () => {
+      const value = await transport.invoke('refresh-all', {}, signal, createIdentity());
+      signal.throwIfAborted();
+      return decode(value);
+    }),
     async readCover(id, signal) {
       const image = await transport.image('read-cover', id, signal);
       try { return image.blob.slice(0, image.blob.size, image.blob.type); }
@@ -164,7 +167,7 @@ export function transportPorts(transport: FrontendTransport): ActivityPorts {
           if (again) { again = false; void refresh(); }
         }
       };
-      const unsubscribe = transport.subscribe(() => void refresh());
+      const unsubscribe = invalidations.subscribe(() => void refresh());
       return () => { controller.abort(); void unsubscribe(); };
     }
   };

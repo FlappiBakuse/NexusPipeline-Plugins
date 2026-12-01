@@ -8,6 +8,7 @@ import { gameSettingsEntry, taskBasicFields, taskGameFields, taskSchedules } fro
 import { createIdentity } from '../../../frontend-ui/src/identity.js';
 import { draftPresentation } from '../../../frontend-ui/src/draft-presentation.js';
 import { credentialDraft, discardDraftLogins, editorDraft, openDraft } from './editor-draft.js';
+import { observeOperation, type Observation } from '../../../frontend-ui/src/operation-observer.js';
 
 export async function openTaskEditor(
   surface: ExtensionSurface,
@@ -22,13 +23,15 @@ export async function openTaskEditor(
   let visible = surface.visible,
     modal: PluginModal | undefined,
     credentials: CredentialFields | undefined,
-    showPage: ((visible: boolean) => void) | undefined;
+    showPage: ((visible: boolean) => void) | undefined,
+    observeVisibility: ((visible: boolean) => void) | undefined;
   const visibility = surface.onVisibilityChanged((value) => {
     visible = value;
     if (!value) showPage?.(false);
     modal?.setVisible(value);
     if (value) showPage?.(true);
     if (!value) presentation.detach(); else if (modal) presentation.attach(modal.body);
+    observeVisibility?.(value);
   });
   let editor;
   try {
@@ -41,7 +44,7 @@ export async function openTaskEditor(
     visibility();
     return () => {};
   }
-  task = editor.task ?? task;
+  const taskDraft = editor.task ?? task;
   let closed = false, loginSettlement: Promise<void> | undefined;
   const releaseEditor = () => {
     if (scope.signal.aborted || retained.busy || retained.pending) return;
@@ -65,7 +68,7 @@ export async function openTaskEditor(
     if (credentials?.dispose()) loginSettlement = credentials.waitForPending();
     releaseEditor();
   };
-  const title = task ? '编辑签到任务' : '新建签到任务';
+  const title = taskDraft ? '编辑签到任务' : '新建签到任务';
   const owner = createPanel(surface, title, t);
   owner.drafts = scope;
   owner.card.classList.add('checkin-modal-owner');
@@ -95,15 +98,15 @@ export async function openTaskEditor(
     }
   };
   dialog.body.prepend(owner.status);
-  const draft: TaskDraft = retained.draft ??= task
+  const draft: TaskDraft = retained.draft ??= taskDraft
     ? {
-        id: task.id,
-        name: task.name,
-        remark: task.remark,
-        enabled: task.enabled,
-        games: structuredClone(task.games),
-        schedules: structuredClone(task.schedules),
-        notification: structuredClone(task.notification)
+        id: taskDraft.id,
+        name: taskDraft.name,
+        remark: taskDraft.remark,
+        enabled: taskDraft.enabled,
+        games: structuredClone(taskDraft.games),
+        schedules: structuredClone(taskDraft.schedules),
+        notification: structuredClone(taskDraft.notification)
       }
     : {
         name: '',
@@ -114,11 +117,11 @@ export async function openTaskEditor(
         notification: { enabled: false, notificationTaskIds: [] }
       };
   retained.baseline ??= JSON.stringify(draft);
+  const credentialsDraft = credentialDraft(scope);
   presentation.edited = () => {
-    const values = credentialDraft(scope);
     return JSON.stringify(retained.draft) !== retained.baseline || presentation.state.changed ||
-      [...values.inputs.values()].some(value => !!value) ||
-      [...values.actions.values()].some(action => action.action !== 'keep') || !!retained.pending;
+      [...credentialsDraft.inputs.values()].some(value => !!value) ||
+      [...credentialsDraft.actions.values()].some(action => action.action !== 'keep') || !!retained.pending;
   };
   credentials = new CredentialFields(panel, ports, editor, false, next => { retained.editor = next; });
   const pages = taskEditorPages(panel, dialog, title, state, draft, credentials, () => visible,
@@ -126,6 +129,36 @@ export async function openTaskEditor(
   showPage = pages.visibility;
   presentation.attach(dialog.body, visible);
   dialog.signal.addEventListener('abort', () => presentation.detach(), { once: true });
+  const feedback = document.createElement('span');
+  feedback.setAttribute('role', 'status');
+  dialog.footer.append(feedback);
+  let observation: Observation = 'checking';
+  let observing = false;
+  const finish = (next: CheckInState) => {
+    retained.pending = undefined;
+    scope.settle('saved');
+    saved(next);
+    if (dialog.alive()) dialog.close('saved');
+  };
+  const observer = observeOperation(AbortSignal.any([dialog.signal, scope.signal]), () => !!retained.pending && !retained.busy, async signal => {
+    const pending = retained.pending!;
+    if (retained.observing) { await retained.observing; return; }
+    retained.observing = (async () => {
+      if (!pending.committed) {
+        const revision = await ports.readPublication(pending.operationId, signal);
+        signal.throwIfAborted();
+        if (revision !== retained.configurationRevision + 1) return;
+        pending.committed = true;
+        update();
+      }
+      const next = await ports.readState(signal);
+      signal.throwIfAborted();
+      if (next.configurationRevision <= retained.configurationRevision) return;
+      finish(next);
+    })();
+    try { await retained.observing; } finally { retained.observing = undefined; }
+  }, phase => { observation = phase; update(); });
+  observeVisibility = observer.setVisible;
   const save = button(panel, dialog.footer, '保存', async () => {
     if (retained.busy || retained.pending) return;
     if (!validate(draft, state)) {
@@ -135,9 +168,7 @@ export async function openTaskEditor(
     const command = structuredClone(draft);
     let secrets: Record<string, SecretAction> = {};
     retained.busy = true;
-    dialog.element.locked = true;
-    save.busy = true;
-    dialog.body.inert = true;
+    update();
     try {
       await credentials!.waitForPending();
       if (ports.prepareSave)
@@ -145,64 +176,26 @@ export async function openTaskEditor(
       secrets = credentials!.prepare();
       retained.pending = { operationId: createIdentity(), committed: false };
       const next = await ports.saveTask(retained.pending.operationId, command, editor.editorSessionId, secrets, scope.signal);
-      retained.pending = undefined;
-      scope.settle('saved');
-      if (!closed && dialog.alive()) {
-        saved(next);
-        dialog.close('saved');
+      scope.signal.throwIfAborted();
+      if (next.configurationRevision <= retained.configurationRevision) {
+        retained.pending.committed = true;
+        credentials!.clearPlaintext();
+      } else {
+        finish(next);
       }
     } catch (error) {
-      const uncertain = (error as { uncertain?: boolean }).uncertain === true;
+      const uncertain = !!retained.pending && (error as { uncertain?: boolean }).uncertain === true;
       if (uncertain) credentials!.clearPlaintext();
       if (!uncertain) retained.pending = undefined;
-      save.disabled = !!retained.pending;
-      check.hidden = !retained.pending;
-      if (!closed)
-        owner.say(
-          uncertain
-            ? '保存结果待确认，请保留草稿并读取原操作结果。'
-            : error instanceof Error
-              ? error.message
-              : '签到任务保存失败。',
-          true
-        );
+      if (!closed && !uncertain) owner.say(error instanceof Error ? error.message : '签到任务保存失败。', true);
     } finally {
       for (const secret of Object.values(secrets)) if (secret.value !== undefined) secret.value = '';
       retained.busy = false;
       if (closed) releaseEditor();
-      save.busy = false;
-      dialog.element.locked = false;
       scope.changed();
     }
   }) as UiElement<'nexus-button'>;
-  const check = button(panel, dialog.footer, '检查保存结果', async () => {
-    if (retained.busy || !retained.pending) return;
-    retained.busy = true;
-    check.busy = true;
-    dialog.element.locked = true;
-    try {
-      if (!retained.pending.committed) retained.pending.committed = await ports.readPublication(retained.pending.operationId, scope.signal);
-      if (!retained.pending.committed) {
-        owner.say('保存结果仍待确认，请保留草稿并稍后检查。', true);
-        return;
-      }
-      owner.say('已提交，正在刷新。');
-      const next = await ports.readState(scope.signal);
-      retained.pending = undefined;
-      scope.settle('saved');
-      if (!closed && dialog.alive()) {
-        saved(next);
-        dialog.close('saved');
-      }
-    } catch {
-      if (!closed) owner.say(retained.pending?.committed ? '已提交，刷新失败，请再次检查。' : '保存结果仍待确认，请稍后检查。', true);
-    } finally {
-      retained.busy = false;
-      check.busy = false;
-      dialog.element.locked = false;
-    }
-  }) as UiElement<'nexus-button'>;
-  check.hidden = !retained.pending;
+  save.dataset.action = 'save';
   save.tone = 'info';
   const cancel = button(panel, dialog.footer, '取消', () => {
     if (scope.canCancel()) { scope.settle('cancel'); dialog.close('cancel'); }
@@ -211,19 +204,36 @@ export async function openTaskEditor(
   cancel.classList.add('checkin-secondary-action');
   back.classList.add('checkin-secondary-action');
   dialog.element.append(dialog.footer);
+  let feedbackLabel = '';
+  let saveLabel = '保存';
+  bindLocale(panel.t, panel.signal, feedback, 'textContent', () => { feedback.textContent = feedbackLabel ? panel.t(feedbackLabel) : ''; });
+  bindLocale(panel.t, panel.signal, save, 'textContent', () => { save.textContent = panel.t(saveLabel); });
   const update = () => {
+    if (!dialog.alive()) return;
     const settings = pages.showingGames();
+    const pending = retained.pending;
+    const checking = !!pending && observation === 'checking';
+    const nextSave = retained.busy ? '正在保存…' : checking ? pending.committed ? '正在刷新…' : '正在确认…' : '保存';
+    const nextFeedback = !pending || checking || retained.busy ? '' : observation === 'offline' ? '等待连接…' :
+      observation === 'permission' ? '恢复读取权限后将继续确认。' : pending.committed ? '签到任务已保存，列表等待更新。' : '保存结果待确认，草稿已保留。';
+    if (nextSave !== saveLabel) save.textContent = panel.t(saveLabel = nextSave);
+    if (nextFeedback !== feedbackLabel) feedback.textContent = (feedbackLabel = nextFeedback) ? panel.t(feedbackLabel) : '';
     save.hidden = cancel.hidden = settings;
     back.hidden = !settings;
-    save.disabled = retained.busy || !!retained.pending;
+    save.busy = visible && (retained.busy || checking);
+    save.disabled = !!pending && !save.busy;
     cancel.disabled = !scope.canCancel();
-    check.hidden = settings || !retained.pending;
     dialog.element.locked = retained.busy;
-    dialog.body.inert = retained.busy || !!retained.pending;
+    dialog.body.inert = retained.busy || !!pending;
+    const shouldObserve = !!pending && !retained.busy;
+    if (shouldObserve !== observing) { observing = shouldObserve; observer.resume(); }
   };
   const stop = scope.onChanged(update);
-  dialog.signal.addEventListener('abort', () => { stop(); }, { once: true });
+  const invalidations = ports.subscribe(observer.wake);
+  const settlement = scope.onSettled(reason => { if (reason === 'saved') dialog.close('saved'); });
+  dialog.signal.addEventListener('abort', () => { stop(); invalidations(); settlement(); }, { once: true });
   update();
+  observer.setVisible(visible);
   return dialog.close;
 }
 

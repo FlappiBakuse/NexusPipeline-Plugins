@@ -1,15 +1,33 @@
 import type { FrontendTransport } from '@nexuspipeline/extension-sdk';
 import { createIdentity } from '../../../frontend-ui/src/identity.js';
+import { transportInvalidations } from '../../../frontend-ui/src/transport-invalidations.js';
 import type { CheckInPorts, CheckInState, CredentialEditor } from './ports.js';
 
 type Reply<T> = { ok: true; value: T } | { ok: false; error: { code: string } };
+const credentialInputErrors: Readonly<Record<string, string>> = {
+  credential_value_invalid: '凭据格式无效，请检查输入。',
+  credential_format_unsupported: '凭据格式无效，请检查输入。',
+  credential_web_context_invalid: '凭据格式无效，请检查输入。',
+  credential_action_invalid: '凭据草稿已更新，请重新打开编辑器。',
+  credential_candidate_mismatch: '凭据草稿已更新，请重新打开编辑器。',
+  credential_fields_missing: 'Cookie 缺少当前版本要求的账号和令牌字段。',
+  credential_identity_invalid: 'Cookie 格式无效，请检查字段和账号值。',
+  credential_identity_duplicate: 'Cookie 包含重复字段，请重新复制当前 Cookie。',
+  credential_capture_ambiguous: 'Cookie 混用了不同版本的认证字段，请重新复制当前 Cookie。',
+  tajiduo_native_credential_required: '请重新登录塔吉多，或填写完整的原生凭据 JSON。',
+  tajiduo_sdk_credential_required: '请重新登录塔吉多，或填写包含 sdkToken 和 sdkUid 的原生 JSON。',
+  checkin_json_size_invalid: '请检查所填凭据的 JSON 格式。',
+  checkin_json_syntax_invalid: '请检查所填凭据的 JSON 格式。',
+  checkin_json_duplicate: '请检查所填凭据的 JSON 格式。',
+  checkin_response_shape_unknown: '请检查所填凭据的 JSON 格式。'
+};
 const errorMessages: Readonly<Record<string, string>> = {
+  ...credentialInputErrors,
   reveal_confirmation_required: '显示凭据前需要确认。',
   credential_editor_expired: '凭据编辑会话已过期，请重新打开。',
   credential_field_stale: '凭据草稿已更新，请重新打开编辑器。',
   credential_login_busy: '请等待登录窗口关闭。',
   credential_saved_conflict: '任务或凭据已更新，请重新读取。',
-  tajiduo_sdk_credential_required: '请重新登录塔吉多，或填写包含 sdkToken 和 sdkUid 的原生 JSON。',
   tajiduo_sms_cooldown: '60 秒内请勿重复发送验证码',
   tajiduo_login_input_invalid: '请核对手机号和验证码或密码的格式。',
   tajiduo_sms_send_rejected: '账号服务拒绝了本次验证码发送请求。',
@@ -18,6 +36,7 @@ const errorMessages: Readonly<Record<string, string>> = {
   tajiduo_community_login_rejected: '账号认证已通过，塔吉多社区拒绝了本次登录请求。',
   tajiduo_login_expired: '塔吉多登录会话已过期，请重新打开登录窗口。',
   checkin_revision_conflict: '任务或凭据已更新，请重新读取。',
+  checkin_configuration_conflict: '任务或凭据已更新，请重新读取。',
   credential_editor_owner_mismatch: '凭据编辑会话不属于当前客户端。',
   client_not_supported: '当前客户端不支持官方网页登录，请手动填写凭据。'
 };
@@ -29,6 +48,7 @@ export class CheckInError extends Error {
 }
 
 export function transportPorts(transport: FrontendTransport): CheckInPorts {
+  const invalidations = transportInvalidations(transport);
   const cancellations = new Map<string, Promise<void>>();
   const call = async <T>(operation: string, input: unknown, signal: AbortSignal, write = false, operationId?: string): Promise<T> => {
     const reply = await transport.invoke(operation, input, signal, write ? operationId ?? createIdentity() : undefined) as Reply<T>;
@@ -70,36 +90,40 @@ export function transportPorts(transport: FrontendTransport): CheckInPorts {
   return {
     get canReveal() { return transport.connectionKind === 'local'; },
     readState: signal => state('read-state', {}, signal),
-    subscribe: listener => {
-      const stop = transport.subscribe(listener);
-      return () => { void stop(); };
-    },
+    subscribe: invalidations.subscribe,
     async readPublication(operationId, signal) {
-      const result = await call<{ committed: boolean }>('read-publication', { publicationOperationId: operationId }, signal);
-      if (!result || typeof result.committed !== 'boolean') throw new CheckInError('checkin_reply_invalid');
-      return result.committed;
+      const result = await call<{ operationId: string; committed: boolean; revision: number | null }>(
+        'read-publication', { publicationOperationId: operationId }, signal);
+      if (result?.operationId !== operationId || (result.committed !== true || !Number.isSafeInteger(result.revision) || result.revision! <= 0) &&
+          (result.committed !== false || result.revision !== null)) throw new CheckInError('checkin_reply_invalid');
+      return result.revision;
     },
     async saveTask(operationId, draft, editorSessionId, secrets, signal) {
       try { return await state('save-task', { draft: { ...draft, id: draft.id ?? null }, editorSessionId, secrets }, signal, true, operationId); }
       catch (error) {
-        if (error instanceof CheckInError && ['credential_editor_expired', 'credential_editor_owner_mismatch',
-          'credential_saved_conflict', 'credential_field_stale', 'credential_login_busy', 'credential_task_mismatch', 'checkin_revision_conflict'].includes(error.code)) throw error;
+        if (error instanceof CheckInError && (Object.hasOwn(credentialInputErrors, error.code) ||
+          ['credential_editor_expired', 'credential_editor_owner_mismatch',
+          'credential_saved_conflict', 'credential_field_stale', 'credential_login_busy', 'credential_task_mismatch',
+          'checkin_revision_conflict', 'checkin_configuration_conflict', 'checkin_task_invalid', 'checkin_task_name_duplicate',
+          'checkin_plan_limit', 'checkin_schedule_invalid', 'checkin_schedule_duplicate', 'checkin_games_invalid',
+          'checkin_notification_invalid'].includes(error.code))) throw error;
         throw new CheckInError('checkin_publication_unknown');
       }
     },
     deleteTask: (id, signal, expected) => state('delete-task', { taskId: id, expectedRevision: revision(expected) }, signal, true),
     reorderTasks: (ids, signal, expected) => state('reorder-tasks', { taskIds: ids, expectedRevision: revision(expected) }, signal, true),
     runTask: (id, signal) => state('run-task', { taskId: id }, signal, true),
-    openEditor: (taskId, signal, expected) => editor('open-editor', { taskId: taskId ?? null, expectedRevision: revision(expected) }, signal, true),
+    openEditor: (taskId, signal, expected) => invalidations.useReply(() =>
+      editor('open-editor', { taskId: taskId ?? null, expectedRevision: revision(expected) }, signal, true)),
     readEditor: currentEditor,
     prepareSave: currentEditor,
     async discardEditorLogins(editorSessionId) {
       await cancellations.get(editorSessionId)?.catch(() => {});
-      return editor('discard-editor-logins', { editorSessionId }, AbortSignal.timeout(5000), true);
+      return invalidations.useReply(() => editor('discard-editor-logins', { editorSessionId }, AbortSignal.timeout(5000), true));
     },
     async closeEditor(editorSessionId) {
       await cancellations.get(editorSessionId)?.catch(() => {});
-      await call('close-editor', { editorSessionId }, AbortSignal.timeout(5000), true);
+      await invalidations.useReply(() => call('close-editor', { editorSessionId }, AbortSignal.timeout(5000), true));
     },
     async hasRevealGrant(editorSessionId, signal) {
       const result = await call<{ confirmed: boolean }>('read-reveal-grant', { editorSessionId }, signal, true);

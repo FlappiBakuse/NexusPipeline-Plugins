@@ -1,6 +1,6 @@
 import type { ExtensionSurface, UiElement } from '@nexuspipeline/extension-sdk';
 import { button, createPanel, type Panel } from '../../../frontend-ui/src/elements.js';
-import { type Translate } from '../../../frontend-ui/src/localize.js';
+import { bindLocale, type Translate } from '../../../frontend-ui/src/localize.js';
 import type { MaaPorts } from './ports.js';
 import { drawSchema, maskSchemaSecrets } from './schema-view.js';
 import { MaaFields } from './maa-fields.js';
@@ -26,6 +26,7 @@ export class MaaEditor {
   private visible: boolean;
   private reading = true;
   private readonly saver: MaaSave;
+  private syncSave?: () => void;
 
   constructor(
     private readonly surface: ExtensionSurface,
@@ -40,7 +41,16 @@ export class MaaEditor {
     this.panel.signal.addEventListener('abort', () => this.presentation.detach(), { once: true });
     this.panel.card.classList.add('maa-editor');
     this.view = this.panel;
-    this.saver = new MaaSave(this.panel, surface, ports, this.secrets, () => this.draft.editor?.isDraft === true);
+    this.saver = new MaaSave(this.panel, surface, ports, this.secrets, () => this.draft.editor?.isDraft === true,
+      () => this.syncSave?.(), fields => {
+        if (fields && this.draft.profile) Object.assign(this.draft.profile, {
+          revision: fields.revision, protectedInputs: fields.protectedInputs
+        });
+        maskSchemaSecrets(this.panel.body);
+        this.secrets.refresh();
+        this.draft.preview = undefined;
+        this.draft.previewProfile = '';
+      });
     this.fields = new MaaFields(this.panel, () => this.changed());
     this.imports = new MaaImport(
       this.panel,
@@ -64,15 +74,17 @@ export class MaaEditor {
       this.visible = value;
       if (!value) { maskSchemaSecrets(this.panel.body); this.presentation.detach(); }
       else { this.presentation.attach(this.panel.body); this.draw(); }
+      this.saver.visibility(value);
     });
     this.draw();
     const stop = surface.drafts.onParentSaved(() => this.panel.say('实例定义已保存，当前项目草稿已保留。'));
-    const changed = surface.drafts.onChanged(() => { if (this.visible && this.panel.alive()) this.draw(); });
+    const changed = surface.drafts.onChanged(() => { this.syncSave?.(); this.saver.wake(); });
     this.panel.signal.addEventListener('abort', () => { stop(); changed(); }, { once: true });
     void this.panel.run(async () => {
       try { await this.start(); }
       finally { this.reading = false; if (this.panel.alive() && !this.draft.editor) this.draw(); }
     });
+    this.saver.visibility(this.visible);
   }
   private async start(): Promise<void> {
     if (this.draft.profile && this.draft.editor) { this.draw(); return; }
@@ -116,7 +128,7 @@ export class MaaEditor {
     this.draft.previewProfile = '';
     this.imports.invalidate();
     this.output.textContent = '';
-    this.ports.publishDraft(this.surface.context, structuredClone(this.draft.profile), this.draft.sources.id);
+    this.ports.publishDraft(this.surface.context, this.draft.profile, this.draft.sources.id);
     if (redraw) this.draw();
   }
   private current(version: number): boolean {
@@ -138,10 +150,11 @@ export class MaaEditor {
     this.draft.sources.accept(profile, next);
     this.draft.schema = next.schema;
     this.draw();
-    this.ports.publishDraft(this.surface.context, structuredClone(profile), this.draft.sources.id);
+    this.ports.publishDraft(this.surface.context, profile, this.draft.sources.id);
   }
 
   private draw(): void {
+    this.syncSave = undefined;
     this.renderOwner.abort();
     this.renderOwner = new AbortController();
     this.secrets.begin();
@@ -231,21 +244,43 @@ export class MaaEditor {
     });
     button(panel, actions, '预览显式导入', () => this.imports.preview());
     button(panel, actions, '使用已预览映射', () => this.imports.apply());
+    const otherActions = Array.from(actions.children) as HTMLElement[];
     const label = this.draft.editor?.isDraft ? '保留到草稿' : this.draft.editor?.mode === 'script' ? '保存脚本项目配置' : '保存用户配置';
-    const save = button(panel, actions, label, () => this.save(save)) as UiElement<'nexus-button'>;
-    save.disabled = this.saver.uncertain;
-    button(panel, actions, '读取原保存结果', async () => {
-      try {
-        await this.saver.read();
-        if (!this.saver.uncertain && this.draft.profile) {
-          const state = await this.ports.readEditor(this.surface.context, this.panel.signal);
-          if (state && this.panel.alive()) { this.draft.profile.protectedInputs = state.profile.protectedInputs; this.secrets.refresh(); }
-        }
-      } finally { save.disabled = this.saver.uncertain; }
-    });
-    button(panel, actions, '按原操作重试', async () => {
-      try { await this.saver.retry(); } finally { save.disabled = this.saver.uncertain; }
-    });
+    const save = button(panel, actions, label, () => this.save()) as UiElement<'nexus-button'>;
+    save.dataset.action = 'save';
+    const retry = button(panel, actions, '重试保存 Maa 配置', () => this.saver.resolve('retry')) as UiElement<'nexus-button'>;
+    const recover = button(panel, actions, '完成 Maa 配置保存', () => this.saver.resolve('recover')) as UiElement<'nexus-button'>;
+    const feedback = document.createElement('span');
+    feedback.className = 'maa-save-status';
+    feedback.setAttribute('role', 'status');
+    actions.append(feedback);
+    const affected = [...Array.from(panel.body.children).filter(node => node !== actions), ...otherActions] as HTMLElement[];
+    let previous = '';
+    this.syncSave = () => {
+      if (!panel.alive()) return;
+      const { action, writing, uncertain, observation, next } = this.saver;
+      const checking = uncertain && observation === 'checking' && !action;
+      save.busy = this.visible && (action === 'save' && writing || checking);
+      save.disabled = uncertain && !save.busy;
+      retry.hidden = next !== 'retry';
+      recover.hidden = next !== 'recover';
+      retry.busy = this.visible && action === 'retry' && writing;
+      recover.busy = this.visible && action === 'recover' && writing;
+      retry.disabled = recover.disabled = observation === 'offline' || observation === 'permission';
+      affected.forEach(element => { element.inert = uncertain || writing; });
+      bindLocale(panel.t, panel.signal, save, 'textContent', () => {
+        save.textContent = panel.t(action === 'save' && writing ? '正在保存…' : checking ? '正在确认…' : label);
+      });
+      bindLocale(panel.t, panel.signal, retry, 'textContent', () => { retry.textContent = panel.t(retry.busy ? '正在保存…' : '重试保存 Maa 配置'); });
+      bindLocale(panel.t, panel.signal, recover, 'textContent', () => { recover.textContent = panel.t(recover.busy ? '正在恢复保存…' : '完成 Maa 配置保存'); });
+      const message = !uncertain || checking || writing ? '' : observation === 'offline' ? '等待连接…' :
+        observation === 'permission' ? '恢复读取权限后将继续确认。' : next === 'recover' ? 'Maa 保存仍待确认，可完成原保存。' : '保存结果待确认，草稿已保留。';
+      if (previous !== message) {
+        previous = message;
+        bindLocale(panel.t, panel.signal, feedback, 'textContent', () => { feedback.textContent = message ? panel.t(message) : ''; });
+      }
+    };
+    this.syncSave();
   }
   private async inspect(): Promise<void> {
     this.fields.check();
@@ -288,7 +323,7 @@ export class MaaEditor {
       this.output.textContent = JSON.stringify(result, null, 2);
     }
   }
-  private async save(control: UiElement<'nexus-button'>): Promise<void> {
+  private async save(): Promise<void> {
     if (this.saver.locked) return;
     this.fields.check();
     if (this.draft.preview === undefined || this.draft.previewProfile !== JSON.stringify(this.draft.profile))
@@ -297,15 +332,12 @@ export class MaaEditor {
       source = this.draft.sources.id,
       version = this.draft.version;
     await this.saver.save(
-      control,
       profile,
       source,
       () =>
         this.visible && this.current(version) && source === this.draft.sources.id && this.draft.previewProfile === JSON.stringify(profile),
-      () => secretEdits(this.secrets),
-      () => maskSchemaSecrets(this.panel.body)
+      () => secretEdits(this.secrets)
     );
-    if (!this.saver.uncertain && this.draft.profile) { this.draft.profile.protectedInputs = profile.protectedInputs; this.secrets.refresh(); }
   }
   dispose(): void {
     this.visibility();

@@ -1,6 +1,42 @@
 import { choose } from './controls.mjs';
 
 export async function activitySurfaceCases({page,test}) {
+  await test('activity refresh adopts the returned state and catches a concurrent external revision', async () => {
+    await page.evaluate(async () => {
+      const feed = { id: 'feed', game: 'Game', server: 'CN', progressionId: 'cn', contentLocale: 'zh-CN', enabled: true,
+        overview: { title: 'Initial activity' }, events: [] };
+      let state = { revision: 1, settingsRevision: 1, feeds: [feed], selectedFeedIds: ['feed'], gameOrder: ['Game'],
+        rotationSeconds: -1, pauseOnHover: true, pauseWhenHidden: true };
+      const listeners = new Set();
+      const notify = () => listeners.forEach(listener => listener());
+      const revise = (base, title) => ({ ...base, revision: base.revision + 1, feeds: [{ ...feed, overview: { title } }] });
+      window.activityRefresh = { reads: 0, writes: [], external: false };
+      await window.testMount('game-activities', {
+        connectionKind: 'local', subscribe: listener => { listeners.add(listener); return () => listeners.delete(listener); },
+        async invoke(operation, _input, _signal, operationId) {
+          if (operation === 'read-state') { window.activityRefresh.reads++; return state; }
+          if (operation !== 'refresh-all' || !operationId) throw Error('unexpected_activity_operation');
+          window.activityRefresh.writes.push(operationId);
+          const reply = revise(state, 'Refresh result');
+          state = window.activityRefresh.external ? revise(reply, 'Concurrent change') : reply;
+          if (window.activityRefresh.external) notify();
+          notify();
+          return reply;
+        }
+      }, 'overview.cards', 'zh-CN', true);
+    });
+    await page.getByText('Initial activity', { exact: true }).waitFor();
+    await page.getByRole('button', { name: '刷新', exact: true }).click();
+    await page.getByText('Refresh result', { exact: true }).waitFor();
+    if (!await page.evaluate(() => window.activityRefresh.reads === 1 && window.activityRefresh.writes.length === 1))
+      throw Error('Refresh read back a state already in its reply');
+    await page.evaluate(() => { window.activityRefresh.external = true; });
+    await page.getByRole('button', { name: '刷新', exact: true }).click();
+    await page.getByText('Concurrent change', { exact: true }).waitFor();
+    if (!await page.evaluate(() => window.activityRefresh.reads === 2 && new Set(window.activityRefresh.writes).size === 2))
+      throw Error('Concurrent activity change was lost or queried repeatedly');
+  });
+
   await test('activity settings apply only on Save and discard Cancel or Close', async () => {
     for (const action of ['取消', '关闭', '保存']) {
       await mount();

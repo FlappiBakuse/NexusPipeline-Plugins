@@ -34,7 +34,7 @@ export function mountSettings(surface: ExtensionSurface, ports: WallpaperPorts |
       next => runtime.publish(next), ids => queue({ order: ids }));
   const update = () => {
     const value = current();
-    controls.update(value, !!writer?.unknown, runtime?.error || writer?.error || '');
+    controls.update(value, !!writer?.busy, !!writer?.unknown, runtime?.error || writer?.error || '');
     assets?.render(value);
     const writeError = visible ? writer?.error || '' : '';
     if (writeError !== presentedError) {
@@ -196,18 +196,18 @@ function wallpaperControls(
   const assets = document.createElement('div');
   assets.className = 'wallpaper-assets';
   body.append(assets);
-  const update = (state: WallpaperState | undefined, busy: boolean, error: string) => {
+  const update = (state: WallpaperState | undefined, busy: boolean, unknown: boolean, error: string) => {
     bindLocale(panel.t, panel.signal, badge, 'label', () => {
       badge.label = panel.t(
-        busy ? '保存中' : error ? '读取失败' : state?.effectiveEnabled ? '已启用' : '未启用'
+        busy ? unknown ? '正在确认…' : '保存中' : unknown ? '设置结果待确认' : error ? '读取失败' : state?.effectiveEnabled ? '已启用' : '未启用'
       );
     });
-    badge.tone = busy ? 'info' : error ? 'danger' : state?.effectiveEnabled ? 'success' : 'neutral';
+    badge.tone = busy ? 'info' : unknown ? 'warning' : error ? 'danger' : state?.effectiveEnabled ? 'success' : 'neutral';
     if (!state) {
       rotations.inert = switches.inert = effects.inert = true;
       return;
     }
-    rotations.inert = switches.inert = effects.inert = busy;
+    rotations.inert = switches.inert = effects.inert = unknown;
     enabled.value = state.enabled;
     secondary.value = state.effects.secondaryTransparency;
     mode.value = state.rotation.mode;

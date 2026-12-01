@@ -6,7 +6,7 @@ import { createFrontend } from '/plugin.js';
 registerElements();
 const model = await (await fetch('/model.json')).json();
 let editorSequence = 0, taskSequence = 0, viewRevision = model.revision - 1;
-window.calls = []; window.saves = []; window.visibility = new Set(); window.committed = new Set();
+window.calls = []; window.saves = []; window.visibility = new Set(); window.committed = new Map();
 const ok = value => ({ ok: true, value });
 const fail = code => ({ ok: false, error: { code } });
 const taskId = () => `00000000-0000-4000-8000-${String(++taskSequence).padStart(12, '0')}`;
@@ -70,7 +70,10 @@ const transport = {
       requireEditor(input.editorSessionId);
       return window.confirmed ? ok({ value: 'synthetic-sensitive-canary', remainingSeconds: 86400 }) : fail('reveal_confirmation_required');
     }
-    if (operation === 'read-publication') return ok({ committed: window.committed.has(input.publicationOperationId) });
+    if (operation === 'read-publication') {
+      const revision = window.committed.get(input.publicationOperationId) ?? null;
+      return ok({ operationId: input.publicationOperationId, committed: revision !== null, revision });
+    }
     if (operation === 'prepare-tajiduo' && window.isLocal) {
       requireEditor(input.editorSessionId);
       return ok({ operationId: '00000000-0000-4000-8000-000000000001' });
@@ -93,7 +96,8 @@ const transport = {
           fieldGeneration: action.fieldGeneration, hasValue: typeof action.value === 'string', hasCandidate: typeof action.candidateId === 'string' }])) });
       const index = window.state.tasks.findIndex(task => task.id === id);
       if (index < 0) window.state.tasks.push(task); else window.state.tasks[index] = task;
-      window.configured.set(id, configured); window.state.configurationRevision++; window.editors.delete(input.editorSessionId); window.committed.add(operationId);
+      window.configured.set(id, configured); window.state.configurationRevision++; window.editors.delete(input.editorSessionId);
+      window.committed.set(operationId, window.state.configurationRevision);
       if (window.saveFailure === 'committedReplyLost') throw Error('synthetic_committed_response_lost');
       return ok(current());
     }

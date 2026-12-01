@@ -49,17 +49,12 @@ export function accentHex(value: string | undefined): string | undefined {
   );
 }
 
-export async function derivePalette(blob: Blob): Promise<Record<string, string>> {
-  const bitmap = await createImageBitmap(blob);
+export function derivePalette(bitmap: ImageBitmap): Record<string, string> {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 64;
   const context = canvas.getContext('2d', { willReadFrequently: true });
-  if (!context) {
-    bitmap.close();
-    throw new Error('无法读取图片像素');
-  }
+  if (!context) throw new Error('无法读取图片像素');
   context.drawImage(bitmap, 0, 0, 64, 64);
-  bitmap.close();
   const pixels = context.getImageData(0, 0, 64, 64).data;
   const totals = [0, 0, 0];
   let weight = 0;

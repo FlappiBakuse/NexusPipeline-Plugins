@@ -140,8 +140,8 @@ export async function maaEditorCases({ page, test }) {
     await page.locator('.maa-output').filter({ hasText: '"ready": true' }).waitFor();
     const save = page.getByRole('button', { name: '保存用户配置', exact: true });
     await save.click(); await confirm(page);
-    await page.getByText('保存结果待确认，请保留草稿并读取原操作结果。', { exact: true }).waitFor();
-    if (!await save.isDisabled() || await page.getByRole('textbox', { name: 'Credentials / user', exact: true }).inputValue() !== 'saved-user'
+    await page.getByText('保存结果待确认，草稿已保留。', { exact: true }).waitFor();
+    if (!await save.isDisabled() || await page.locator('nexus-text-input[aria-label="Credentials / user"] input').inputValue() !== 'saved-user'
       || !await page.evaluate(() => window.maaWrites.length === 1 && window.maaWrites[0].options.credentials.user === 'saved-user'))
       throw Error('Unknown save lost its draft or did not retain exactly one frozen write');
   });

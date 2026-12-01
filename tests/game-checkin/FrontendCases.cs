@@ -34,14 +34,34 @@ internal static class FrontendCases
             var payload = CheckInJson.Bytes(new { draft = new { id = (string?)null, name = "new", remark = "", enabled = true,
                 games = new { kuro = new[] { "ww" } }, schedules = Array.Empty<object>(), notification = new { enabled = false, notificationTaskIds = Array.Empty<string>() } },
                 editorSessionId = opened.EditorSessionId, secrets = new { kuro = new { action = "set", fieldGeneration = 0, value = "synthetic-token" } } });
-            var saved = (CheckInState)fixture.Frontend.InvokeAsync("save-task", Guid.NewGuid(), fixture.Client, payload, default).Result;
+            var operationId = Guid.NewGuid();
+            var saved = (CheckInState)fixture.Frontend.InvokeAsync("save-task", operationId, fixture.Client, payload, default).Result;
             Assert(saved.Tasks.Single().Name == "new" && saved.ConfigurationRevision == 1 && fixture.Persistence.Mutations.Count(change => change.Action == "set") == 1);
+            var observed = JsonSerializer.SerializeToElement(fixture.Invoke("read-publication", JsonSerializer.Serialize(new { publicationOperationId = operationId })));
+            Assert(observed.GetProperty("operationId").GetGuid() == operationId && observed.GetProperty("committed").GetBoolean() &&
+                observed.GetProperty("revision").GetInt64() == 1 && fixture.Persistence.Writes == 1);
             var id = saved.Tasks.Single().Id;
             var reordered = (CheckInState)fixture.Invoke("reorder-tasks", JsonSerializer.Serialize(new { taskIds = new[] { id }, expectedRevision = 1 }));
             Assert(reordered.ConfigurationRevision == 2 && fixture.Persistence.Mutations.Length == 0);
             var deleted = (CheckInState)fixture.Invoke("delete-task", JsonSerializer.Serialize(new { taskId = id, expectedRevision = 2 }));
             Assert(deleted.Tasks.Length == 0 && fixture.Persistence.Mutations.All(change => change.Action == "clear"));
             _ = fixture.Invoke("close-editor", JsonSerializer.Serialize(new { editorSessionId = opened.EditorSessionId }));
+        });
+        run("frontend-editor-reads-only-editable-task-and-rechecks-the-document-after-credentials", () =>
+        {
+            using var fixture = new FrontendFixture();
+            var tasks = Enumerable.Range(0, 128).Select(index => FrontendFixture.Task($"task {index}")).ToArray();
+            var target = tasks[^1];
+            fixture.Persistence.Store = new() { Tasks = tasks };
+            var input = JsonSerializer.Serialize(new { taskId = target.Id, expectedRevision = 0 });
+            var editor = (CheckInEditorState)fixture.Invoke("open-editor", input);
+            Assert(editor.Task?.Id == target.Id && editor.Task.Name == target.Name && editor.Task.Games["kuro"].Single() == "ww");
+            Assert(fixture.Runtime.Reads == 0 && fixture.Persistence.SecretReads == CheckInCatalog.Platforms.Length);
+            var newTask = (CheckInEditorState)fixture.Invoke("open-editor", "{\"taskId\":null,\"expectedRevision\":0}");
+            Assert(newTask.Task is null && fixture.Runtime.Reads == 0 && fixture.Persistence.SecretReads == CheckInCatalog.Platforms.Length);
+            fixture.Persistence.ReadCredential = () => fixture.Persistence.Revision = 1;
+            Reject(() => fixture.Invoke("open-editor", input), "checkin_configuration_conflict");
+            Assert(fixture.Runtime.Reads == 0 && fixture.Persistence.Writes == 0);
         });
         run("frontend-private-editor-isolation-and-untrusted-task-membership", () =>
         {

@@ -7,6 +7,11 @@
 .checkin-editor > [slot='footer'] > nexus-button {
   min-width: 80px;
 }
+.checkin-editor > [slot='footer'] > [role='status']:not(:empty) {
+  align-self: center;
+  margin-inline-end: auto;
+  color: var(--nx-color-muted);
+}
 .checkin-editor .checkin-secondary-action {
   --nx-button-fill: var(--content-control);
   --nx-color-border: var(--border);

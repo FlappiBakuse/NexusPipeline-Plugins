@@ -251,7 +251,7 @@ await test('wallpaper settings and appearance', async () => {
       saveSettings: async patch => { state = { ...state, ...patch, revision: state.revision + 1 }; callbacks.forEach(fn => fn(state)); return state; },
       uploadAsset: async file => { state = { ...state, revision: state.revision + 1,
         assets: [...state.assets, { id: file.name, name: file.name, sizeBytes: file.size }] }; return state; },
-      savePalette: async (id, palette) => { state = { ...state, revision: state.revision + 1,
+      savePalette: async (id, palette) => { window.uploadedWallpaperPalette = palette; state = { ...state, revision: state.revision + 1,
         assets: state.assets.map(asset => asset.id === id ? { ...asset, palette } : asset) }; return state; },
       deleteAsset: async id => { state = { ...state, revision: state.revision + 1,
         assets: state.assets.filter(item => item.id !== id) }; return state; },
@@ -279,10 +279,29 @@ await test('wallpaper settings and appearance', async () => {
   await page.locator('nexus-sortable-list nexus-drag-handle').last().press('ArrowUp');
   await page.waitForTimeout(150);
   if (!await page.locator('nexus-file-picker').count()) throw new Error(`Picker absent after reorder: ${await page.locator('#app').innerHTML()}`);
-  const fileInput = await page.locator('nexus-file-picker').evaluateHandle(element => element.shadowRoot.querySelector('input'));
-  await fileInput.asElement().setInputFiles({ name: 'C.png', mimeType: 'image/png',
-    buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC', 'base64') });
-  await page.locator('.wallpaper-item-copy').getByText('C.png', { exact: true }).waitFor();
+  await page.evaluate(() => {
+    const create = window.createImageBitmap;
+    window.uploadedWallpaperPalette = undefined; window.wallpaperFileDecodes = 0; window.wallpaperFileCloses = 0;
+    window.createImageBitmap = async (source, ...args) => {
+      const bitmap = await create(source, ...args);
+      if (source instanceof File && source.name === 'C.png') {
+        window.wallpaperFileDecodes++;
+        const close = bitmap.close.bind(bitmap);
+        bitmap.close = () => { window.wallpaperFileCloses++; close(); };
+      }
+      return bitmap;
+    };
+    window.restoreImageDecode = () => { window.createImageBitmap = create; };
+  });
+  try {
+    const fileInput = await page.locator('nexus-file-picker').evaluateHandle(element => element.shadowRoot.querySelector('input'));
+    await fileInput.asElement().setInputFiles({ name: 'C.png', mimeType: 'image/png',
+      buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC', 'base64') });
+    await page.locator('.wallpaper-item-copy').getByText('C.png', { exact: true }).waitFor();
+    await page.waitForFunction(() => window.uploadedWallpaperPalette?.['--accent']);
+    if (!await page.evaluate(() => window.wallpaperFileDecodes === 1 && window.wallpaperFileCloses === 1))
+      throw Error('Wallpaper upload decoded or released the same input more than once');
+  } finally { await page.evaluate(() => window.restoreImageDecode()); }
   await page.getByText('删除', { exact: true }).last().click();
   await page.locator('.wallpaper-item-copy').getByText('C.png', { exact: true }).waitFor({ state: 'detached' });
   if (await page.locator('nexus-confirm-dialog').count()) throw Error('Wallpaper deletion added a confirmation absent from the legacy flow');
@@ -335,7 +354,7 @@ await test('activities carousel and details', async () => {
 
 await test('checkin task editor and secret draft', async () => {
   await page.evaluate(async () => {
-    let state = { revision: 1, timeZoneId: 'Asia/Shanghai', tasks: [],
+    let state = { revision: 1, configurationRevision: 1, timeZoneId: 'Asia/Shanghai', tasks: [],
       platforms: [{ id: 'cn', name: '米游社', games: [{ id: 'game', name: '游戏' }],
         browserLogin: { ready: true, status: 'ready' } },
         { id: 'tajiduo', name: '塔吉多', games: [{ id: 'game', name: '游戏' }],
@@ -350,7 +369,7 @@ await test('checkin task editor and secret draft', async () => {
       hasRevealGrant: async () => window.revealGranted === true,
       confirmReveal: async () => { window.revealGranted = true; },
       cancelBrowserLogin: async () => {},
-      saveTask: async (_operationId, draft, session, secrets) => { window.savedSecrets = structuredClone(secrets); state = { ...state, revision: state.revision + 1,
+      saveTask: async (_operationId, draft, session, secrets) => { window.savedSecrets = structuredClone(secrets); state = { ...state, revision: state.revision + 1, configurationRevision: state.configurationRevision + 1,
         tasks: [{ ...draft, id: 'task', isRunning: false, nextRunAt: null, recentRun: null }] }; return state; },
       deleteTask: async () => state, reorderTasks: async () => state, runTask: async () => state,
       beginBrowserLogin: async () => ({ candidateId: 'candidate' }), cancelTajiduo: async () => {},

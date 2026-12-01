@@ -1,7 +1,6 @@
 import type { FrontendTransport } from '@nexuspipeline/extension-sdk';
 import type { WallpaperPorts, WallpaperState } from './ports.js';
 import { createIdentity } from '../../../frontend-ui/src/identity.js';
-import { boundedImage } from '../../../frontend-ui/src/image-bound.js';
 
 export function wallpaperPorts(transport: FrontendTransport): WallpaperPorts {
   const readState = async (signal: AbortSignal): Promise<WallpaperState> =>
@@ -21,7 +20,6 @@ export function wallpaperPorts(transport: FrontendTransport): WallpaperPorts {
     },
     saveSettings: (patch, revision, signal, id) => write('save-settings', { patch, revision }, signal, id),
     async uploadAsset(file, signal) {
-      await boundedImage(file);
       signal.throwIfAborted();
       return decodeState(await transport.upload('upload-asset', file, signal, createIdentity()));
     },

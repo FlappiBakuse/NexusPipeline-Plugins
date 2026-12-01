@@ -139,7 +139,7 @@ export function openActivitySettings(
         zone +
         ')';
   }, modal.signal);
-  const toast = surfaceToast(modal.body, panel.t, modal.signal);
+  const toast = surfaceToast(modal.footer, panel.t, modal.signal);
   function valid(): boolean {
     const seconds = interval.value;
     if (interval.getAttribute('aria-invalid') === 'true' || seconds === null ||
@@ -163,15 +163,25 @@ export function openActivitySettings(
       if (modal.alive() && !writer.error)
         toast.show(reason instanceof Error ? reason.message : String(reason), 'danger');
     } finally { saving = false; synchronize(); }
-  }, modal.signal);
-  save.setAttribute('tone', 'info');
+  }, modal.signal) as UiElement<'nexus-button'>;
+  save.tone = 'info';
+  let submitted = false;
   let lastError = '';
   const synchronize = () => {
     if (!modal.alive()) return;
     list.disabled = saving || writer.unknown; modal.body.inert = saving || writer.unknown;
-    save.toggleAttribute('disabled', saving || writer.unknown);
+    save.busy = saving || writer.unknown && writer.busy;
+    save.disabled = writer.unknown && !save.busy;
+    bindLocale(panel.t, modal.signal, save, 'textContent', () => {
+      save.textContent = panel.t(save.busy ? writer.unknown ? '正在确认…' : '正在保存…' : '保存');
+    });
     if (writer.error && writer.error !== lastError) toast.show(writer.error, 'danger');
     lastError = writer.error || '';
+    if (writer.unknown && saving) submitted = true;
+    if (submitted && !saving && !writer.unknown && !writer.error) {
+      update(writer.snapshot);
+      modal.close('saved');
+    }
   };
   const stop = writer.listen(synchronize);
   modal.signal.addEventListener('abort', stop, { once: true });

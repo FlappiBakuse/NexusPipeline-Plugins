@@ -2,6 +2,12 @@ const MEGABYTE = 1024 * 1024;
 const imageTypes = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/svg+xml']);
 
 export async function boundedImage(blob: Blob, maxBytes = 8 * MEGABYTE): Promise<Blob> {
+  const bitmap = await decodeBoundedImage(blob, maxBytes);
+  bitmap.close();
+  return blob;
+}
+
+export async function decodeBoundedImage(blob: Blob, maxBytes = 8 * MEGABYTE): Promise<ImageBitmap> {
   if (blob.size === 0 || blob.size > maxBytes || !imageTypes.has(blob.type))
     throw new Error('图片格式或大小不符合预览限制');
   if (blob.type === 'image/png') {
@@ -13,11 +19,11 @@ export async function boundedImage(blob: Blob, maxBytes = 8 * MEGABYTE): Promise
     if (!width || !height || width * height * 4 > 64 * MEGABYTE) throw new Error('图片像素超过预览限制');
   }
   const bitmap = await createImageBitmap(blob);
-  try {
-    if (!bitmap.width || !bitmap.height || bitmap.width * bitmap.height * 4 > 64 * MEGABYTE)
-      throw new Error('图片像素超过预览限制');
-  } finally { bitmap.close(); }
-  return blob;
+  if (!bitmap.width || !bitmap.height || bitmap.width * bitmap.height * 4 > 64 * MEGABYTE) {
+    bitmap.close();
+    throw new Error('图片像素超过预览限制');
+  }
+  return bitmap;
 }
 
 export async function loadedImages(element: HTMLElement, signal: AbortSignal): Promise<void> {
