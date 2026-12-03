@@ -101,6 +101,12 @@ class PluginReleasePlanTests(unittest.TestCase):
         self.write('docs/release.md', 'Review instructions')
         self.write('tooling/release.py', 'raise RuntimeError("Must never execute candidate tools")')
         self.write('plugins/managed/frontend-ui/README.md', 'Shared UI documentation')
+        self.write('contracts/sdk-source-lock.json', json.dumps({'contractFingerprint': 'a' * 64, 'dotnetPackageSha256': '1' * 64}))
+        self.fixture_lock_commit = self.commit()
+        self.state['sourceCommit'] = self.fixture_lock_commit
+        self.metadata()
+        self.distribution = self.commit()
+        self.write('contracts/sdk-source-lock.json', json.dumps({'contractFingerprint': 'a' * 64, 'dotnetPackageSha256': '2' * 64}))
         path = self.repo / 'plugins/managed/alpha/Slice.csproj'
         path.write_text(path.read_text().replace('../SDK/Public.csproj', '$(HostRoot)/SDK/Public.csproj'), encoding='utf-8')
         self.commit()
@@ -114,11 +120,13 @@ class PluginReleasePlanTests(unittest.TestCase):
         self.assertEqual(['Alpha'], self.plan()['requiresPackage'])
 
     def test_scopes_shared(self):
-        for branch, path, selected in [('frontend', 'plugins/managed/frontend-ui/owner.ts', ['Alpha']),
-                                      ('adapter', 'adapter-runtime/core/owner.js', ['Beta']),
-                                      ('contract', 'contracts/schemas/public.json', ['Alpha', 'Beta', 'Gamma'])]:
+        for branch, path, content, selected in [
+            ('frontend', 'plugins/managed/frontend-ui/owner.ts', 'Changed shared production input', ['Alpha']),
+            ('adapter', 'adapter-runtime/core/owner.js', 'Changed shared production input', ['Beta']),
+            ('contract', 'contracts/sdk-source-lock.json', json.dumps({'contractFingerprint': 'f' * 64, 'dotnetPackageSha256': '3' * 64}), ['Alpha', 'Beta', 'Gamma']),
+        ]:
             self.git('checkout', '-b', branch, self.distribution)
-            self.write(path, 'Changed shared production input')
+            self.write(path, content)
             for identity, artifact, _, _ in self.items:
                 if artifact in selected:
                     self.bump(identity)

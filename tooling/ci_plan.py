@@ -33,9 +33,10 @@ def difference(root, base, head, checkout, local):
     for value in (base, head, checkout):
         full_sha(value)
     clean_commit(root, checkout)
-    parents = git(root, "show", "-s", "--format=%P", checkout).decode().split()
-    if checkout != head and (len(parents) != 2 or set(parents) != {base, head}):
-        raise ValueError("Checkout is neither the PR head nor its exact base/head merge")
+    if checkout != head:
+        parents = git(root, "show", "-s", "--format=%P", checkout).decode().split()
+        if len(parents) != 2 or set(parents) != {base, head}:
+            raise ValueError("Checkout is neither the PR head nor its exact base/head merge")
     merge = git(root, "merge-base", base, head).decode().strip()
     paths = git(root, "diff", "--name-only", "--no-renames", "-z", merge, head).decode("utf-8")
     return sorted(set(paths.split("\0")) - {""}), merge

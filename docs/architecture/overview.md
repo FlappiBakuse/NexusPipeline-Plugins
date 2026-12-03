@@ -1,87 +1,47 @@
 # 架构与职责边界
 
-本仓通过公开 SDK 为 Host 提供 managed 服务、数据专项和浏览器模块。插件拥有上游/平台业务语义，Host 拥有实例、权限、配置恢复与受控副作用。
+本仓库基于 Host 公开 SDK 提供 managed 服务、纯数据专项与浏览器扩展模块。核心分工清晰：插件负责维护上游软件与第三方平台的业务语义，Host 负责维护实例租约、权限策略、配置恢复与所有受控副作用。
 
-## 从用户动作到效果
+## 从用户操作到真实效果
 
-| 责任 | 当前入口 | 保持的边界 |
+| 职责层 | 入口位置 | 核心边界 |
 |---|---|---|
-| 用户选择和草稿 | 插件 `frontend/src`、Host 公开 surface | 类型化意图；隐藏/取消与晚到结果属于当前表面 |
-| 插件业务 | `Domain`、`Application` 或受限 adapter | 解释本插件规则，返回明确提案/结果 |
-| SDK 适配 | managed `Host` 层、生产 `createFrontend` | 只用公开契约，转换插件领域数据 |
-| Host 用例与所有权 | 配套 Host 的配置、执行、调度、秘密、媒体等 owner | 实例、writer、事务、权限与恢复事实保持单一来源 |
-| 上游或外部平台 | manifest 已声明的入口与能力 | 准确选择程序、账号、资源、来源与有限副作用 |
+| 用户交互与草稿 | 插件 `frontend/src`、Host 公开 surface | 发出类型化意图；隐藏、取消与晚到结果严格归属当前表面 |
+| 插件业务逻辑 | `Domain`、`Application` 或受限专项 adapter | 解释本插件规则，返回明确的配置提案或任务结果 |
+| SDK 适配层 | managed `Host` 层、前端 `createFrontend` | 只调用公开契约，完成插件领域模型与 SDK DTO 转换 |
+| Host 用例与所有权 | 配套 Host 的配置、执行、调度、秘密、媒体等 owner | 实例、writer、事务、权限与恢复事实保持唯一权威 |
+| 上游与外部平台 | manifest 显式声明的程序、资源与域名 | 精确选择程序、账号、资源与有限副作用 |
 
-managed 注册的能力不是无限授权；调用时仍使用现役 Host scope。数据专项不含 .NET、浏览器或原生运行时，也不自行执行进程和文件操作。
+managed 插件注册的能力并非无限授权，每次调用仍受当前 Host activation scope 约束；数据专项插件不含 .NET、浏览器模块或原生运行时，也不能直接启动进程或读写磁盘。
 
 ## 从加载约定定位
 
-| 入口或事实源 | 代码位置 | 搜索与验证范围 |
+| 入口或生成物 | 代码位置 | 检索与验证要点 |
 |---|---|---|
-| managed 注册 | 各插件 `extension.json` 的 `managed.entryType` → `src/*Extension.cs` 或 `src/Host/*Extension.cs` | Host 反射构造；沿公开 SDK 接口查实际能力消费者 |
-| 浏览器注册 | 各 `frontend/src/index.ts` 的 `createFrontend` | Host 动态导入；`activate`、`mount`、`dispose` 由外部生命周期调用 |
-| MaaFramework worker | `extension.json` 的 `execution.workerEntry` → [worker/Program.cs](../../plugins/managed/maa-framework/worker/Program.cs) | 由 Host 启动独立进程；任务执行与停止进入 [MaaTaskSession.cs](../../plugins/managed/maa-framework/src/Application/MaaTaskSession.cs) |
-| 专项 adapter | `adapter/sources.json` → [generate_adapter.py](../../tooling/generate_adapter.py) | 有序拼接共享 JS 和插件 JS；跨文件函数通过最终脚本可达 |
-| 本地化资源 | 各插件 `locale.ts` → [localization.py](../../tooling/localization.py) | AST 读取常量并生成 manifest 声明的 JSON，无需 TS import |
-| 编译与发行选择 | [build_inputs.py](../../tooling/build_inputs.py)、[build-policy.json](../../tooling/build-policy.json) | 构建声明拥有插件类型、前端、原生输入及预装选择 |
-| 测试消费者 | `tests/consumers`、`tests/host-fixtures`、各领域 `tests/<id>` | SDK 编译、Host 显式输入、Node/Jint 与原生行为分别定位 |
+| managed 插件入口 | 各插件 `extension.json` 的 `managed.entryType` → `src/*Extension.cs` 或 `src/Host/*Extension.cs` | Host 反射构造；沿公开 SDK 接口追踪能力消费方 |
+| 浏览器模块入口 | 各 `frontend/src/index.ts` 导出的 `createFrontend` | Host 动态导入；`activate`、`mount`、`dispose` 由外部生命周期调度 |
+| MaaFramework worker | `extension.json` 的 `execution.workerEntry` → [worker/Program.cs](../../plugins/managed/maa-framework/worker/Program.cs) | 由 Host 拉起独立进程；任务执行与停止进入 [MaaTaskSession.cs](../../plugins/managed/maa-framework/src/Application/MaaTaskSession.cs) |
+| 专项 adapter 拼接 | `adapter/sources.json` → [generate_adapter.py](../../tooling/generate_adapter.py) | 按序拼接共享 JS 与插件 JS；跨文件函数须在最终脚本中核对可达性 |
+| 本地化资源生成 | 各插件 `locale.ts` → [localization.py](../../tooling/localization.py) | AST 提取常量生成 manifest 声明的 JSON，无需 TS import |
+| 构建与发行策略 | [build_inputs.py](../../tooling/build_inputs.py)、[build-policy.json](../../tooling/build-policy.json) | 统一声明插件类型、前端模块、原生输入与默认预装选择 |
+| 测试消费者与夹具 | `tests/consumers`、`tests/host-fixtures`、各 `tests/<id>` | SDK 编译、Host 显式集成输入、Node/Jint 与原生行为分别定位 |
 
-`adapter-runtime` 的声明须放回每个实际 `sources.json` 消费闭包检查；C# 扩展方法按符号绑定查调用。公共插件程序集类型、SDK 接口实现和原生回调保留外部调用边界。
+修改 `adapter-runtime` 中的共享声明时，必须放回每个引用它的 `sources.json` 闭包中核查；C# 扩展方法按符号绑定追踪调用。公共程序集类型、SDK 接口实现与原生回调均须保留外部调用边界。
 
-## 共享代码的成立条件
+## 共享代码的提取原则
 
-已有两个或以上实际消费者，且它们共享同一业务不变量时，才提取共同逻辑。纯协议归 `adapter-runtime/core`；外部框架真实共同语义归 `adapter-runtime/frameworks`；插件前端共同行为归 `plugins/managed/frontend-ui`。
+仅当存在两个及以上实际消费者且共享同一业务不变量时，才将逻辑下沉至共享层：纯协议规则归 `adapter-runtime/core`，外部框架真实共性语义归 `adapter-runtime/frameworks`，插件前端公共交互归 `plugins/managed/frontend-ui`。
 
-共享层不反向导入具体插件。不同上游的任务编号、日志闭环和重试能力保持独立；OkNTE 与 OkWW 的 `-t` 不同就是明确反例。新增共享层须有当前消费者和同一不变量。
+共享层绝不反向导入具体插件。不同上游的任务编号、日志闭环与重试边界各自独立（例如 OkNTE 与 OkWW 的 `-t` 参数截然不同，绝不可盲目复用）。
 
-## 数据与秘密
+## 数据、秘密与配置恢复边界
 
-文档/CAS 是普通状态的事实 owner，Secrets/SecretDocuments 是受保护值的 owner，运行结果与任务配置分别保存。读取或解析失败不能产生空白可写状态。未知格式保留原字节并给明确结果，不自动降级旧协议。
+- **普通状态与秘密**：普通数据以 Host Documents/CAS 为权威，敏感凭据以 Secrets / SecretDocuments 为权威，运行结果与任务配置分开存储。读取或解析失败绝不生成空白可写状态；遇到未知格式保留原字节并明确报错，不自动降级旧协议。前端草稿与即时设置生命周期见[状态与拥有期](../development/frontend.md#状态与拥有期)。注：上游软件自身受支持的旧版配置格式属于外部兼容范围，是否保留由支持矩阵与真实消费方决定，不凭命名含 `legacy`/`fallback` 机械判定。
+- **配置同步与重试**：插件只提议配置补丁，由 Host 核对资源、修订、SHA、expected 值与操作身份并统一执行工作副本准备、停止 writer、进度采集与原现场还原。普通失败重试的活动配置由 Host 接续；专项重试只输出冻结范围内的安全子集。未知、partial 或无法证明幂等的外部提交绝不因恢复界面而自动重放；所有故障诊断码必须具备真实消费方。
+- **公共 SDK 锁定**：Host 的 schema、真实 .NET/前端公共 API 与 UI 元数据为唯一权威；本仓通过 `import_sdk.py` 维护 `contracts/sdk-source-lock.json` 锁定 SDK 版本、契约指纹、原包摘要与 Host 源码快照，不在本仓重复镜像契约文件。产品版本、SDK 版本、格式版本与契约指纹各自独立管理，详见[SDK 输入](../development/building.md#sdk-输入)。构建与验证输入输出均放仓外，未提交候选记 `local-uncommitted`。
 
-编辑数据与即时设置使用各自的命令 owner，生命周期见[前端](../development/frontend.md#状态与拥有期)。普通字段、受保护输入、披露授权和登录会话分别管理；keep/set/clear 明确区分，日志、浏览器存储和普通文档不携带秘密明文。
+## 领域归属与首屏准备约定
 
-上游已有且明确支持的旧保存格式不等同 Nexus main 协议。对外部格式兼容的保留或删除由支持矩阵与真实消费者决定，不凭名字含 legacy/fallback 判断。
-
-## 配置、运行与恢复
-
-插件提出配置修改；Host 核对资源、revision、SHA、expected 值与操作身份。准备工作副本、停止 writer、收集进度、恢复原现场和发布结果都由现有 Host 生命周期协调。
-
-普通重试的配置进度由 Host 接续；专项重试保持冻结选择和已知安全范围。外部提交未知、partial 或不能证明幂等的动作不得因恢复旧界面而重新自动执行。故障诊断必须有消费者，不能只保存在没人读取的字段里。
-
-## 公共 SDK 的唯一来源
-
-Host schema、实际 .NET/前端公共 API 和 UI 元数据是公开契约事实源。Plugins 的 `contracts/` 是经 `import_sdk.py` 导入的镜像。产品版本、SDK 版本、格式 version 和指纹分别管理，构建来源见[SDK 输入](../development/building.md#sdk-输入)。
-
-构建和验证使用同一明确来源，仓外保存依赖、输入、输出与报告。未提交候选记录 `local-uncommitted`，不把审查参考 SHA 冒充候选提交。
-
-## 签到结果与 Maa 冻结导入
-
-GameCheckIn 的结果文案和聚合规则归入 Domain，与运行结果数据放在一起，供运行回读、通知摘要和 Application 的效果门禁共用。受理、提交和确认仍由 Application 及其 SDK 适配负责。
-
-Maa 的 `MaaProjectImport` 及它调用的 MFA、CFA 解析器属于 Domain 的冻结输入编译。它们通过 `MaaSourceSet` 解释已捕获的字节和明确选择的实例。Application 继续负责发现、捕获资源和组织运行，编译探针通过现有 Domain 源码范围消费导入器。
-
-| 验收 | 可观察结果 |
-|---|---|
-| 依赖边界 | 签到运行回读及摘要从 Domain 取得结果规则。Maa 的导入分派及其四种保存格式的解析均在冻结编译职责内，编译探针移除已迁移导入器的 Application 链接。 |
-| 签到结果 | 运行状态核对、结果未知优先和通知摘要沿用现有行为。用纯策略探针及同源签到原包的受控投递场景验证。 |
-| Maa 编译 | MXU、MaaPiCli、MFA 与 CFA 保留明确实例选择、任务顺序、来源证据、预编译输出及篡改拒绝。用现役冻结编译探针及同源 SDK 编译验证。 |
-
-## 插件资源与启动准备
-
-Host 安装证明随 activation 拥有期复用；壁纸、活动和签到前端按状态事件与可见性同步。
-前端以已有事件订阅和可见性驱动同步，首次显示及重连读取当前状态，隐藏或卸载取消在途请求与订阅。
-稳定 revision 不重复发布；签到的状态版本随可观察事实变化，时间显示在本地推进。
-活动初始化先读取设置，仅加载选中 feed；未选 feed 在选中时加载，已有未到期缓存的后台 tick 保留。
-
-定向验收使用实际生产模块及选定的原包消费者：无变化时状态请求归零，变更和重连及时同步；
-活动零/一/全部选择、签到空列表与运行状态、壁纸关闭/轮播/隐藏覆盖，授权、取消及晚到结果继续绑定当前拥有者。
-Host 原生跟踪分别计量文档与安装证明；重复 read-state 不重读安装 journal/plan，卸载及禁用释放长期证明。
-实时截图和专项资源发现按各自生命周期及实际消费关系验证。
-
-概览贡献的标题、说明、布局键、默认显示和顺序由插件声明。静态图标属于各插件资源，数据型插件也可通过 manifest 的 `icon` 声明显示图片。Host 消费注册结果和元数据，不维护专项图标表或插件加载优先级。
-
-前端 `activate` 等待自身默认只读数据和本地图片准备；`mount` 等待首轮可用渲染。活动插件使用总览快照和已缓存封面，详情在打开时读取；签到和壁纸复用激活准备结果。缺失外部图片保持占位，隐藏页面停用轮询和交互。Host 统一提供 30 秒预算、取消、失败展示与手动重试。
-
-模拟器插件通过 provider 声明厂商发现、枚举、实例目录及启动/退出命令；Host 保留权限、工具身份和执行证据。MuMu 保持 Host 所有权。预装选择及 Maa 原生输入由 `tooling/build-policy.json`、`tooling/build_inputs.py` 管理；专项协议与厂商 fixture 位于 `tests/host-fixtures`。
-
-SDK 的 vendor 使用插件声明的字符串标识。EmulatorSupport 自己维护三个厂商标识及目标证据编码，保持已有安装与目标选择身份。Host 的安装集成使用 `tests/host-fixtures/storage/emulator-inventory.json` 提供的厂商配置与输出，不在宿主 fixture 内维护厂商规则。
+- **签到结果与 Maa 冻结导入**：`GameCheckIn` 将结果文案与聚合规则下沉至 Domain 层，与运行结果模型共存，供运行回读、通知摘要与 Application 效果门禁共用（受理、提交与确认留在 Application 与 Host 适配层）。`MaaFramework` 的 `MaaProjectImport` 及 MFA/CFA 解析器归属 Domain 的冻结输入编译层，通过 `MaaSourceSet` 解析已捕获字节与明确实例（Application 负责发现、资源捕获与运行编排，编译探针只依赖 Domain 源码范围）。
+- **插件资源与事件驱动同步**：Host 安装证明随激活拥有期复用；壁纸、活动与签到前端由事件订阅与可见性驱动刷新，首次显示与重连同步状态，无变化时不重复发布或轮询，隐藏或卸载立即取消请求与订阅。活动初始化仅加载已订阅源（未选源在勾选时加载）。前端 `activate` 预读默认只读数据与本地缓存，`mount` 等待首轮渲染（采用与页面可见性无关的独立 Blob 解码，不等待外部网络图片或触发业务动作），总预算 30 秒。
+- **元数据、图标与模拟器声明**：概览卡片贡献（标题、说明、布局键、默认显隐与顺序）与插件图标（manifest `icon`）均由各插件自行声明，Host 不硬编码插件名单或优先级。模拟器插件通过 provider 声明厂商发现、枚举、实例目录与启停命令（`EmulatorSupport` 维护自有厂商标识与证据编码，MuMu 归 Host，Host 集成夹具位于 `tests/host-fixtures/storage/emulator-inventory.json`），默认预装选择与 Maa 原生输入由 `tooling/build-policy.json` 与 `tooling/build_inputs.py` 维护。

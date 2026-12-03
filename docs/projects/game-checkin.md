@@ -1,52 +1,33 @@
 # GameCheckIn 0.5.0
 
-目标 Host 0.18.0 / SDK 0.1.0。插件维护平台任务、请求协议、角色与响应策略、内存凭据编辑；Host 维护调度 occurrence/run/attempt、持久副作用去重、秘密原子发布和原生客户端身份。
+面向 Host `0.18.0` / SDK `0.1.0`。插件负责平台任务、协议请求、角色与响应策略及内存凭据编辑；Host 负责调度 occurrence/run/attempt、持久副作用去重、秘密原子发布与原生客户端身份。
 
-| 平台 | 游戏代码 | 范围 |
-| --- | --- | --- |
-| 米游社 cn | gi / hsr / zzz / bh3 | 原神、星铁、绝区零、崩坏3 国服 |
-| HoYoLAB os | gi / hsr / zzz / bh3 | 对应四款国际服 |
-| 森空岛 skland | ak / endfield | 明日方舟、终末地 |
-| SKPORT skport | endfield | 终末地国际服 |
-| 库街区 kuro | ww / pgr | 鸣潮、战双 |
-| 塔吉多 tajiduo | nte | 异环 |
+## 支持平台与任务模型
 
-纯业务组件已实现 14 组合校验、多任务、每任务 30 个星期/本地时间计划、顺序编辑与删除投影，最终配置派生日程总数不得超过 4096。任务名称去除首尾空白后按不区分大小写保持唯一。每个计划使用业务 taskId 与 scheduleId 派生的确定性 UUID，保留私有任务 revision 并可反查原任务；无计划任务不伪造启用的计划。Host 即时执行使用原业务 taskId。运行结果独立于任务配置，避免结果刷新改变已冻结的私有配置修订。
+| 平台 | 游戏代码 | 覆盖游戏 |
+|---|---|---|
+| 米游社（`cn`） | `gi` / `hsr` / `zzz` / `bh3` | 原神、崩坏：星穹铁道、绝区零、崩坏 3（国服） |
+| HoYoLAB（`os`） | `gi` / `hsr` / `zzz` / `bh3` | 上述四款国际服 |
+| 森空岛（`skland`） | `ak` / `endfield` | 明日方舟、明日方舟：终末地 |
+| SKPORT（`skport`） | `endfield` | 明日方舟：终末地（国际服） |
+| 库街区（`kuro`） | `ww` / `pgr` | 鸣潮、战双帕弥什 |
+| 塔吉多（`tajiduo`） | `nte` | 异环 |
 
-手填凭据草稿仅驻留内存，凭据编辑会话使用宿主签发的 ClientId、ClientLifetime 与本次 activation 绑定。客户端退役或插件停止会清除相关资源。登录候选匹配 editor、平台、nonce 与 fieldGeneration，只交给仍打开的任务编辑器。未保存就关闭任务编辑器时释放登录候选。恢复普通字段和手填凭据时仍沿用原任务和凭据 revision。编辑器及候选有容量上限。保存预留明确 keep/set/clear，检查秘密基线 revision；预留失败释放新值，提交成功关闭对应草稿。显示凭据须当前客户端确认，手改值清除网页辅助认证上下文；显示确认最长 24 小时，重复确认不延长有效期，不跨 Host 重启或客户端共享。
+纯业务组件支持全部 14 个区域游戏组合、多任务、每任务最多 30 条星期/本地时间计划、排序与删除投影（总派生日程上限 4,096）。任务名去首尾空白后不区分大小写唯一；每条计划以 `taskId` 与 `scheduleId` 派生确定性 UUID 并保留私有任务修订（无计划任务不伪造启用计划）。Host 即时运行使用原 `taskId`；运行结果与任务配置分离存储，避免结果刷新变动冻结配置修订。
 
-森空岛会话设备 ID、库街区 distinct_id 与秘密值一起编码给加密 owner；普通状态不返回这些字段。敏感材料、捕获与秘密变更禁止普通 JSON 序列化，释放时清除自有字符缓冲。候选还须经过固定官方当前账号响应核验，不能仅靠捕获到 Cookie 保存。
+## 凭据安全、网页登录与原子保存
 
-`LoginPolicies.cs` 提供固定起始页、允许 origin、popup、cookie domain/path/name、localStorage 与只读 JSON 捕获规则。五个平台沿原生 WebView 桥；塔吉多使用短信/密码与原生 JSON。浏览器/远程仅手填。米游社、库街区、森空岛和 SKPORT 通过 `SdkCheckInPageActions.cs` 声明打开登录界面的入口，SKPORT 依次打开头像菜单和唯一登录项。HoYoLAB 由官网展示登录界面。HoYoLAB 当前账号验证使用无 uid 参数的固定当前用户接口，要求响应 UID 与 Cookie UID 一致；空角色列表不影响已认证身份。公共用户资料查询不能作为登录有效证明。
+- **内存草稿与明文披露**：手填凭据草稿仅驻留内存，凭据编辑会话绑定宿主签发的 `ClientId`、`ClientLifetime` 与当前激活（客户端退役或插件停止即清理）。登录候选严格匹配 editor、平台、nonce 与 `fieldGeneration`，仅回填仍打开的任务编辑器，未保存关闭则释放候选；恢复普通字段与手填凭据沿用原任务与凭据修订。已保存凭据默认 `keep` 与空输入：支持临时查看的本机客户端在显式确认后 24 小时内免重复弹窗（重复确认不延长有效期，不跨重启或客户端共享），单次 UI 明文显示最长 60 秒，切离、关闭或隐藏编辑器即清空；手改值会清除网页辅助认证上下文。森空岛会话设备 ID、库街区 `distinct_id` 随秘密编码入加密存储，不进入普通状态 DTO；所有敏感结构禁止普通 JSON 序列化并在释放时清零缓冲。
+- **六平台登录与账号核验**：`LoginPolicies.cs` 声明五平台官方网页登录的起始页、13 个 `loginOrigins`、`interactive-login` 权限、弹窗、Cookie、Storage 与只读 JSON 规则（其中米游社、库街区、森空岛、SKPORT 由 `SdkCheckInPageActions.cs` 声明打开登录框动作，HoYoLAB 由官网直显）。米游社与 HoYoLAB 统一要求平台 v2 Cookie 认证对（可选保留 `account_mid_v2`/`ltmid_v2`），HoYoLAB 账号验证走无 `uid` 参数的当前用户接口并比对 Cookie UID（空角色列表不影响有效身份，不以公共资料接口代替）。塔吉多走原生 `loginV2` 短信/密码流程，登录会话最长 15 分钟、同客户端跨窗口共享 60 秒验证码冷却；手填原生 JSON 须含 `sdkToken`、`sdkUid`、`accessToken`、`refreshToken`、`uid`、`deviceId`（可选 `roleId`，缺 SDK 字段拒绝）。森空岛手填 APP token 采用官方 Shumei 协议兼容画像生成会话 `dId`（网页捕获真实 `dId` 优先）。
+- **原子提交与设备标识**：任务编辑经 SDK `SecretDocuments` 将普通任务 JSON 与六平台秘密变更原子发布（删除仅清该任务 6 字段，排序不触秘密）；丢失响应仅凭原 `operationId` 只读核对，不重发新写；未知格式保留原字节。CN/Kuro 请求设备标识在新建编辑器生成并在保存后保持稳定，不暴露给前端 DTO。打开编辑器先查凭据状态再复核任务文档修订，运行历史由任务列表读取。
 
-各平台按官方接口的状态和回执处理签到。状态查询型接口在宿主授予新效果且状态明确未签时请求提交许可。未知效果只读核对，Busy 状态拦截平台 HTTP 请求。多角色均确认后才算整游戏成功。塔吉多使用登录时保存的社区访问令牌查角色与今日状态。未知活动继续只读核对。角色或签到状态接口拒绝认证时提示重新登录。多角色需要明确选择，提交后须经正向复核才确认成功。签到范围限于常规每日签到。
+## 签到执行、副作用去重与通知
 
-正式 WorkEffects 适配只转发 Host 签发的 activity/role lease，核对当前真实 business task owner，拒绝外来 ID、状态篡改或将活动当角色提交。Host 从实际秘密版本调用纯身份投影：Cookie 的固定完整认证对按固定次序编码，token 保持原始大小写；辅助网页设备与来源不参与 family。塔吉多只投影 SDK token/UID，轮换必须保持 format、source、mask、web 及 uid/device/role/SDK 认证对不变，仅允许合法 access/refresh 变化。
+- **签到与角色去重**：各平台按官方接口状态执行常规每日签到——状态查询型接口仅在宿主授予新效果且确认未签时提交；`Unknown` 仅只读核对，`Busy` 拦截平台请求；多角色全部确认才算整游戏成功（塔吉多用社区访问令牌查角色与状态，多角色需明确选择并在提交后正向复核）。`WorkEffects` 转发 Host 签发的 activity/role 租约：同一凭据 family 与游戏跨任务排他，但按真实角色/服务器各自去重（角色 A 完成不替角色 B 报已签）；Cookie 认证对按固定顺序编码、token 保留大小写，塔吉多仅投影 SDK token/UID，自动凭据轮换须保证 `format`/`source`/`mask`/`web`/`uid`/`device`/`role`/SDK 认证对不变，仅允许 `access`/`refresh` 更新。
+- **调度、停止证明与通知**：SDK handler 同时实现手动与派生日程接口（自动计划验全局配置、`OwnerTaskId` 与私有修订，手动运行允许自动计划已禁用任务）。替换最近结果前必须由 `HasStopped` 证明旧 run/attempt 写者已停；运行按钮读 Host `task.IsRunning`，未终结历史保留 `unknown`，仅按同 run/attempt/私有修订合并逐游戏缓存。通知目标取冻结目标与当前有效已选项交集，沿原 invocation 提交，通知失败保留签到结果并标通知未知。
 
-米游社和 HoYoLAB 的网页登录、手填和运行身份统一要求该平台的 v2 Cookie 认证对。网页登录要求同一域同时有 token 和账号字段，并核对官方当前账户。已保存 Cookie 可整段粘贴到同一平台。可选的 `account_mid_v2` 和 `ltmid_v2` 随捕获值保留。
+## 前端边界与验证入口
 
-任务编辑调用正式 SDK SecretDocuments，将普通任务 JSON 和六平台秘密变更发布为一个事实。删除仅清除该业务任务的六个字段，排序没有秘密变更。丢失响应仅查询原 operationId，核对原文档摘要与提交 revision；无法确认时保留草稿并返回未知，不生成新写入重试。未知文档或秘密格式保留原字节，不能把读取失败当成空值。CN/Kuro 请求设备标识由新任务编辑器生成，成功保存后保持稳定，不进入前端任务 DTO。
+登录可用性与登录授权分离：`read-state` 调用 `IExtensionDesktop.ReadClientAsync` 查询 `IsBound`/`CanCapture`（headless 缺 Desktop 端口仅显手填、不影响后台任务）；塔吉多要求原生绑定，五平台网页登录另要求捕获能力可用，实际登录动作在 Host Desktop 门禁复核。正式前端声明 19 个操作（`Read` 不带 `operationId`，`Write`/`RevealSecret`/`Desktop` 必带），在 `WaitReady` 后初始化并抑制调用方 `AsyncLocal` 流。编辑器显式代理 `ExtensionSurface` 各属性与方法，任务草稿归任务作用域，塔吉多表单与冷却归当次登录窗口；同一弹窗内支持主表单与「游戏自动签到」下钻（离开详情清空明文并取消进行中登录，返回恢复焦点与滚动位置，原生登录窗口遮盖主窗口不中断登录）；保存按钮分阶段展示保存、确认与列表刷新，丢回执自动校对。
 
-打开编辑器只返回目标任务的可编辑配置和会话凭据状态，读取凭据状态后再核对任务文档修订。运行历史由任务列表读取。
-
-塔吉多社区登录使用 loginV2 和 SDK token/UID，原生角色查询使用 AuthorizationV2，游戏签到使用 Authorization。社区 refreshToken 可以为空。手填原生 JSON 必须包含 sdkToken、sdkUid、accessToken、refreshToken、uid、deviceId，可附 roleId。缺少 SDK 字段时拒绝保存和运行，可重新登录并主动替换原凭据。原生认证密码及验证码仅在本次请求中使用。登录会话最多 15 分钟，同客户端跨窗口共享 60 秒验证码冷却。森空岛手填 APP token 使用官方 Shumei 协议兼容画像生成会话设备 ID；网页捕获的真实会话 dId 优先并随秘密保存，不把兼容画像当成本机硬件检测。
-
-`tests/game-checkin/verify.py` 分别记录纯源码/模拟网络策略、正式 SDK 适配及原包入口的验证回执。范围包括任务/计划、风险门禁、角色、捕获候选身份、编辑取消/代次/客户端隔离、输入保留与披露期限、未知提交、HTTP 边界、凭据轮换及设备编码。生产前端的 Edge 夹具覆盖普通/秘密草稿、计划、关闭重开、显式取消和原操作核对。正式前端适配声明 19 个操作，Read 不携带操作 ID，Write/RevealSecret/Desktop 必须携带；状态读取等待同一初始化任务，读取失败保留错误。scope 组合在 WaitReady 后初始化，抑制原调用的 AsyncLocal 流，停止时清除草稿并排空初始化。
-
-登录可用性与动作授权分开：read-state 通过正式 IExtensionDesktop.ReadClientAsync 读取当前客户端的 IsBound/CanCapture，不调用需要 Desktop 执行权的 RequireClientAsync。headless 的 Desktop 端口缺失时仅显示手填，登录动作明确拒绝，不影响手填凭据与后台任务。塔吉多要求实际 native 绑定；五个平台的网页登录还要求捕获 owner 可用。真正登录动作仍在 Host Desktop 门禁下重新核对，不能用 IsLocal 或全局桌面进程在线状态代替。
-
-正式 SDK handler 同时实现即时任务元数据与派生日程接口。自动计划检查全局配置、OwnerTaskId 和私有任务修订；手动运行检查私有修订，允许自动计划已禁用的任务。无修订入口明确拒绝，执行身份和冻结日期必须来自真实 Host 背景上下文。替换最近结果前，必须由 HasStopped 证明旧 run/attempt 写者已经停止，缓存成功不构成证明。运行按钮取 Host 的 task.IsRunning，每个未终结历史 run 独立保留 unknown；只按相同 run/attempt/私有修订合并逐游戏缓存。通知列表读取现役 owner 的启用和配置齐备状态，保留不可用身份供编辑，执行目标只取冻结目标与当前有效已选项的交集；配置齐备不代表外部可达或送达。手动与计划结果均使用原 invocation 提交通知，受理失败保留签到结果并标记通知未知，不重复签到。
-
-副作用按真实角色/服务器各自去重：同一凭据 family 和游戏保持排他协调，一个任务完成角色 A 不能把另一个任务明确选择的角色 B 当成已签。已确认角色保留 confirmed，未知角色只能只读对账。Taji 的 roleId 不属于 family，但自动凭据轮换也不得改变 roleId。
-
-正式入口已注册 checkin 业务 provider，并接入同一 scope 服务与独立页面。五平台官方隔离捕获已接正式 Desktop SDK，独立声明 13 个 loginOrigins 与 interactive-login 权限；完整同域条件组、精确字符/相等约束、当前账号验证后才接受候选。SDK 草稿转换后销毁，未知选择器拒绝；取消、客户端退休和 scope 停止等待真实捕获任务的 cleanup 返回。无实际捕获能力时保持手填。分钟调度使用派生计划的 OwnerTaskId 关联业务任务，通知经过现役队列，只投递明确选择的有效目标。
-
-
-
-已保存凭据默认 keep 和空草稿。用户点击眼睛时，本地客户端查询当前编辑会话的确认状态，有效时直接请求显示。确认到期后重新弹窗，取消时不授予权限或读取凭据。远程编辑可明确清除或输入新值。确认绑定当前客户端及插件激活，24 小时内有效。单次 UI 明文最长 60 秒，关闭或隐藏编辑器时清除。
-
-编辑器显式代理 ExtensionSurface 的 element/context/scope/drafts/signal/visible/onVisibilityChanged/setAppearance，保留实时 getter 与原接收者。任务字段、手填凭据和待确认发布归任务草稿作用域。塔吉多的手机号、密码、验证码、登录方式和冷却提示归当次登录窗口，关闭或取消会同步清空并使迟到结果失效。Edge 夹具覆盖关闭重开、秘密默认遮罩、登录取消与迟到结果、未知保存沿原操作核对及订阅释放。
-
-保存按钮依次显示保存、确认和列表刷新阶段。原回执完整时直接采用任务目录；丢失回执时自动校对发布编号和配置修订。发布确认后，后续尝试只读取任务目录。重新打开同一草稿会接续核验。立即签到的提交反馈归目标行，验证码发送和登录各自在发起按钮显示进度。
-
-任务编辑器在同一个弹窗内提供基本字段、定时列表和“游戏自动签到”详情。游戏、凭据与通知共用任务草稿和凭据编辑会话。历史记录仅追加当前弹窗的导航身份，浏览器后退和前进限定在仍存活的编辑器内。离开详情时清除可见明文并取消进行中的登录，回到主表单时恢复入口焦点和滚动位置。原生网页登录窗口遮盖主窗口时继续运行。
+验证入口 `tests/game-checkin/verify.py` 分别产出纯策略、SDK 适配与原包入口三类回执；生产前端 Edge 夹具覆盖草稿、秘密默认遮罩、登录取消与迟到结果、未知保存核对及订阅释放。

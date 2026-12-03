@@ -132,16 +132,15 @@ class SliceInputTests(unittest.TestCase):
         self.assertEqual(original, path.read_bytes())
 
     def test_packages_document(self):
-        contract = b'{"controlled":"public-contract"}\n'
-        self.write('contracts/fingerprint.json', contract.decode())
+        contract = encode({'contractFingerprint': 'b' * 64})
         self.write('tooling/build-policy.json', '{"bundledExtensions":[]}')
         package = Path(self.scope.name) / 'sdk.nupkg'
         with zipfile.ZipFile(package, 'w') as target:
             target.writestr('contracts/fingerprint.json', contract)
         self.package = {'path': str(package), 'sha256': sha(package.read_bytes())}
         producer = {'sourceSnapshotHash': 'd' * 64}
-        self.write('contracts/sdk-source-lock.json', json.dumps({'dotnetPackageSha256': self.package['sha256'],
-            'sourceSnapshotHash': producer['sourceSnapshotHash'], 'exportedContracts': {'contracts/fingerprint.json': sha(contract)}}))
+        self.write('contracts/sdk-source-lock.json', json.dumps({'contractFingerprint': 'b' * 64,
+            'dotnetPackageSha256': self.package['sha256'], 'sourceSnapshotHash': producer['sourceSnapshotHash']}))
         self.sdk = Path(self.scope.name) / 'sdk-receipt.json'
         self.sdk.write_bytes(encode({'status': 'PASS', 'hostSource': producer, 'contractFingerprint': 'b' * 64,
             'packages': [self.package]}))

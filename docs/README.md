@@ -1,40 +1,40 @@
 # 官方插件文档
 
-本仓维护插件业务、上游映射和包生产。Host 的权限、配置恢复与公共 SDK 由[Host 文档](https://github.com/FlappiBakuse/NexusPipeline/blob/next/docs/README.md)维护。
+本仓负责维护插件业务、上游规则映射与插件包构建；Host 的权限策略、配置恢复机制与公共 SDK 规范由 [Host 文档](https://github.com/FlappiBakuse/NexusPipeline/blob/next/docs/README.md)维护。
 
 ## 按任务进入
 
-| 任务 | 入口 |
+| 任务 | 文档入口 |
 |---|---|
-| 安装和第一次使用 | [用户指南](user/README.md) |
-| 接入已有自动化软件 | [八个专项](user/specialized.md) |
-| 使用壁纸、活动、模拟器或 Maa | [通用插件](user/managed.md) |
-| 签到、凭据和计划 | [签到指南](user/game-checkin.md) |
-| 处理异常 | [用户排障](user/troubleshooting.md) |
-| 第一次开发插件 | [开发入门](getting-started/development.md) |
-| 协作与提交审查 | [CONTRIBUTING](../CONTRIBUTING.md) |
-| AI 定位模块与检查 | [AGENTS](../AGENTS.md) → [任务地图](agents/README.md) |
+| 安装插件与第一次使用 | [用户指南](user/README.md) |
+| 接入已安装的自动化软件 | [八个专项插件](user/specialized.md) |
+| 使用壁纸、活动、模拟器或 Maa 直驱 | [通用插件](user/managed.md) |
+| 配置游戏签到、凭据与计划 | [游戏签到指南](user/game-checkin.md) |
+| 排查常见问题与异常 | [插件故障处理](user/troubleshooting.md) |
+| 首次参与插件开发与构建 | [插件开发入门](getting-started/development.md) |
+| 了解协作流程与提交审查 | [贡献指南](../CONTRIBUTING.md) |
+| AI Agent 定位模块与检查项 | [AGENTS](../AGENTS.md) → [任务地图](agents/README.md) |
 
 ## 主题与权威来源
 
 | 主题 | 主要维护位置 | 代码或机器权威 |
 |---|---|---|
-| 组件、SDK 与 Host 分工 | [架构](architecture/overview.md) | `plugins`、`adapter-runtime` 与公开 SDK |
-| managed 生命周期、错误与效果 | [managed 指南](authors/managed-extensions.md) | 插件 Domain/Application/Host |
-| 专项四阶段、发现与 CAS | [专项指南](authors/specialized-adapters.md) | `adapter`、`sources.json`、`extension.json` |
-| 上游身份与预期依据 | [上游依据](reference/upstream-oracles.md) | 对应 `upstream.json`；本页只索引 |
-| 共享 UI 与前端状态 | [前端开发](development/frontend.md) | `frontend/src`、`frontend-ui`、公开 SDK |
-| SDK 导入、切片、本地化与包 | [构建](development/building.md) | `tooling`、`contracts/sdk-source-lock.json` |
-| 场景选择、运行命令与结果范围 | [验证](development/validation.md) | `tests` 与现役 runner |
-| Maa 专项与直驱的覆盖归属 | [Maa 覆盖](reference/maa-coverage.md) | 各自 sources 与 compiler/worker |
-| 图标来源 | [脚本图标](reference/script-icons.md) | 各插件资源和 manifest |
-| PR、候选与 Publisher | [发行](operations/release.md) | `.github/workflows`、`tooling` |
+| 组件分工、SDK 与 Host 边界 | [系统架构](architecture/overview.md) | `plugins`、`adapter-runtime` 与公开 SDK |
+| managed 插件生命周期、错误与副作用 | [managed 指南](authors/managed-extensions.md) | 插件 Domain / Application / Host 层 |
+| 专项四阶段协议、发现与 CAS | [专项指南](authors/specialized-adapters.md) | `adapter`、`sources.json`、`extension.json` |
+| 上游版本身份与测试预期依据 | [上游依据](reference/upstream-oracles.md) | 各插件 `upstream.json`（本页仅作索引） |
+| 共享 UI 控件与前端状态 | [前端开发](development/frontend.md) | `frontend/src`、`frontend-ui`、公开 SDK |
+| SDK 导入、切片构建、本地化与打包 | [构建指南](development/building.md) | `tooling`、`contracts/sdk-source-lock.json` |
+| 验证场景选择、命令与结果口径 | [验证指南](development/validation.md) | `tests` 与当前测试 runner |
+| Maa 专项与框架直驱的覆盖归属 | [Maa 覆盖](reference/maa-coverage.md) | 各自 `sources.json` 与 compiler/worker |
+| 脚本图标来源与校验摘要 | [脚本图标](reference/script-icons.md) | 各插件图标资源与 manifest |
+| PR 检查、候选构建与 Publisher 发布 | [发行流程](operations/release.md) | `.github/workflows`、`tooling` |
 
 ## 项目参考
 
-每个项目页维护自身输入、任务、日志、配置和支持限制；共用协议通过链接引用。manifest 和上游锁维护精确版本与来源。
+各项目页分别维护对应插件的输入来源、任务语义、日志规则、配置边界与支持限制，共用协议通过链接引用。精确版本号与上游来源以各插件的 `extension.json` 和 `upstream.json` 为准。
 
-| 项目 | 代码根 | 业务参考 |
+| 项目 | 代码目录 | 业务参考 |
 |---|---|---|
 | BAAH | `plugins/specialized/baah` | [BAAH](projects/baah.md) |
 | BetterGI | `plugins/specialized/bettergi` | [BetterGI](projects/bettergi.md) |
@@ -43,24 +43,24 @@
 | March7thAssistant | `plugins/specialized/march7th` | [March7th](projects/march7th.md) |
 | OkNTE | `plugins/specialized/oknte` | [OkNTE](projects/oknte.md) |
 | OkWW | `plugins/specialized/okww` | [OkWW](projects/okww.md) |
-| ZzzOneDragon | `plugins/specialized/zzzonedragon` | [绝区零](projects/zzzonedragon.md) |
-| EmulatorSupport | `plugins/managed/emulator-support` | [模拟器](projects/emulator-support.md) |
-| GameActivities | `plugins/managed/game-activities` | [活动](projects/game-activities.md) |
-| GameCheckIn | `plugins/managed/game-checkin` | [签到](projects/game-checkin.md) |
-| MaaFrameworkDriver | `plugins/managed/maa-framework` | [Maa 直驱](projects/maa-framework.md) |
-| CustomWallpaper / LiveScreenshot | 各 `plugins/managed/<id>` | [用户任务](user/managed.md)与各自随包 README |
+| ZzzOneDragon | `plugins/specialized/zzzonedragon` | [绝区零一条龙](projects/zzzonedragon.md) |
+| EmulatorSupport | `plugins/managed/emulator-support` | [模拟器支持](projects/emulator-support.md) |
+| GameActivities | `plugins/managed/game-activities` | [游戏活动](projects/game-activities.md) |
+| GameCheckIn | `plugins/managed/game-checkin` | [游戏签到](projects/game-checkin.md) |
+| MaaFrameworkDriver | `plugins/managed/maa-framework` | [Maa 框架直驱](projects/maa-framework.md) |
+| CustomWallpaper / LiveScreenshot | `plugins/managed/<id>` | [通用插件指南](user/managed.md)与各自随包 README |
 
-`plugins/*/*/README.md` 服务源码模块和包内使用，双语 changelog 服务发行读者；保留可独立读取的最小内容。`tests/host-fixtures/README.md` 说明 Host 原包集成的显式编译输入。
+此外，`plugins/*/*/README.md` 服务源码目录与插件包内展示，中英双语 `CHANGELOG` 服务版本发行说明，均须保持独立可读的最小完整信息；`tests/host-fixtures/README.md` 说明 Host 原包集成所需的显式编译输入。
 
 ## 维护规则
 
-- README 只保留插件用途、选择和入口；开发流程归 CONTRIBUTING；AGENTS 只保留持续执行约束与路由。
-- 初次教学放 `getting-started`，作者任务放 `authors`，组件原理放 `architecture`，工具/验证放 `development`，跨项目事实参考放 `reference`，插件专属语义留 `projects`，发行流程归 `operations`，用户任务归 `user`。
-- 改公共接口检查 Host 权威与实际镜像；改模块边界检查架构；改命令检查构建/验证；改发行检查 operations；改用户操作更新对应用户页及必要随包说明。只同步受影响主题。
-- 重要且长期改变依赖、信任、持久格式或恢复分工时，在 `docs/decisions/<主题>.md` 记录有依据的背景、选择、原因与后果。文档内容范围见[文档决策](decisions/documentation.md)。
-- 模块有独立任务、复杂协议或生命周期时增加项目/模块页并接入本索引；仅有独立执行规则时才增加子 AGENTS。
-- schema 镜像、SDK 身份、本地化 JSON、bundle、manifest 投影和 catalog 由现役 producer 生成；不手写 API 全集、摘要清单或测试方法计数。
-- 先查唯一主题归属，再新增页面；其他位置以相对链接连接，迁移时同步跨仓入口。上游锁变化更新对应语义向量，不在多个入口复制版本/SHA 表。
-- 仓库文档只保留项目已实现的内容；当前事实给出代码或配置依据，长期边界选择归 decisions。
+- `README.md` 只保留插件用途、选择表与入口导航；开发协作归 `CONTRIBUTING.md`；`AGENTS.md` 只保留持续有效的执行约束与路由。
+- 入门教学放 `getting-started`，插件作者任务放 `authors`，组件原理放 `architecture`，构建与验证放 `development`，跨项目公共事实放 `reference`，单插件业务语义放 `projects`，发行流程放 `operations`，用户操作指南放 `user`。
+- 文档联动遵循按影响更新原则：改公共接口同步核对 Host 权威文档与本仓 SDK 锁；改模块边界更新架构页；改命令更新构建或验证指南；改发行流程更新 `operations`；改用户可见行为更新对应用户页及必要随包说明。
+- 涉及依赖、信任、持久格式或恢复分工的长期决策，在 `docs/decisions/<主题>.md` 记录有依据的背景、选择、原因与后果；文档内容范围见[文档决策](decisions/documentation.md)。
+- 模块具备独立任务、复杂协议或生命周期时新增项目/模块页并接入本导航；仅当存在独立执行规则时才增设子目录 `AGENTS.md`。
+- SDK 锁、本地化 JSON、bundle、manifest 投影与 catalog 均由当前生成器产出，不手写 API 全集、摘要清单或测试方法计数。
+- 新增页面前先核对现有唯一归属，其他页面通过相对链接引用，迁移时同步更新跨仓链接。上游锁更新时同步维护对应语义向量，不在多处重复复制版本或 SHA 表。
+- 仓库文档仅保留项目已实现的内容：当前事实须有代码或配置依据，长期边界选择归入 `decisions`。
 
-分类参考 [Diátaxis](https://diataxis.fr/)；读者与贡献入口参考 [GitHub Docs](https://github.com/github/docs)、[VS Code](https://github.com/microsoft/vscode) 和 [Kubernetes Community](https://github.com/kubernetes/community)。
+分类采用 [Diátaxis](https://diataxis.fr/) 的读者需求模型，入口与贡献分工参考 [GitHub Docs](https://github.com/github/docs)、[VS Code](https://github.com/microsoft/vscode) 与 [Kubernetes Community](https://github.com/kubernetes/community)。

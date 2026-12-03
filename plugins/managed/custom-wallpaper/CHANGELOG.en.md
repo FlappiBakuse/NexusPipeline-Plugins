@@ -1,15 +1,10 @@
 ## 0.5.0
 
-- Nested cards and controls on main pages follow transparency; secondary overlays retain their palette while opaque. Dragging effect sliders shows no highlight frame.
-
-- Save wallpaper settings immediately. Restore confirmed values on failure and inspect unknown results without replay.
-
-- Synchronize visible wallpaper and settings from subscriptions without unchanged-state polling.
-
-- Add the card description and align category pinning, heading toggles and collapse animation.
-
-- Use public collapsible cards and switch collections under the host settings expansion owner.
-
-- Save wallpaper settings, original images and references through the SDK document transaction with deduplication and capacity limits.
-- Connect authenticated uploads and image reads to the existing settings and appearance surfaces.
-- Identify startup rotation through the Host native desktop session; browser connections do not create a desktop session.
+- Apply wallpaper transparency to nested cards and controls on main pages while keeping secondary overlays opaque with their palette when secondary transparency is disabled; hide focus rings while dragging effect sliders.
+- Save wallpaper settings immediately, restore confirmed values on failure, and reconcile unknown results read-only without replaying writes.
+- Synchronize visible wallpaper and settings through event subscriptions, eliminating polling when hidden or unchanged.
+- Add card descriptions and unify category pinning, heading toggles, and collapse animations.
+- Adopt shared collapsible cards and switch lists under the Host settings expansion owner.
+- Persist wallpaper settings, original images, and references via SDK document transactions with deduplication and capacity limits.
+- Connect authenticated image uploads and reads to the Host settings and appearance surfaces.
+- Track startup rotation through the Host native desktop session so browser tabs do not count as desktop launches.

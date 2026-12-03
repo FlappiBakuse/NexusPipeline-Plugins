@@ -1,66 +1,40 @@
 # managed 扩展开发
 
-managed 插件只消费公共 SDK，代码按现有 Domain、Application、Host 职责放置。先定位当前产品任务与直接 owner，再修改相应层。
+managed 插件只消费 Host 公开 SDK，代码统一按 `Domain`、`Application`、`Host` 三层职责组织。修改前先定位对应的产品任务与直接代码 owner，再动相应层。
 
-## 六个插件的主要 owner
+## 六个插件的职责分布
 
-| 插件 | 业务规则 | 组合与效果适配 | 前端 |
+| 插件 | Domain 业务规则 | Application / Host 组合与适配 | 前端模块 |
 |---|---|---|---|
-| custom-wallpaper | 图片选择、轮换和效果 | 当前服务与 Host Documents/Images | `frontend/src` |
-| emulator-support | 厂商实例选择、固定命令策略 | `context.Emulators` provider 与 Host typed ports | 无独立浏览器模块 |
-| game-activities | 订阅、时间、缓存与刷新调度 | `ActivityCoordinator`、`SdkActivityPorts` | 概览及设置 |
-| game-checkin | 平台、游戏、角色、任务、计划与提交状态 | Host effect、SecretDocuments、Desktop、通知 | 签到页面与凭据编辑 |
-| live-screenshot | 当前任务预览的呈现范围 | `current-task` provider，Host 采集 owner | 运行预览 |
-| maa-framework | 项目编译、选项与执行语义 | compiler、独立 worker、Host 目标端口 | 脚本和绑定编辑器 |
+| `custom-wallpaper` | 图片选择、轮换与显示效果 | 服务编排及 Host Documents / Images | `frontend/src` |
+| `emulator-support` | 厂商实例识别与固定命令策略 | `context.Emulators` provider 与 Host 类型化端口 | 无独立前端 |
+| `game-activities` | 订阅、时间解析、缓存与刷新策略 | `ActivityCoordinator`、`SdkActivityPorts` | 概览卡片与设置 |
+| `game-checkin` | 平台、游戏、角色、任务、计划与提交状态 | Host effect、SecretDocuments、Desktop、通知 | 签到页面与凭据编辑 |
+| `live-screenshot` | 当前任务实时预览呈现范围 | `current-task` provider 与 Host 采集 owner | 运行预览区 |
+| `maa-framework` | 项目编译、选项合并与执行语义 | compiler、独立 worker 与 Host 目标端口 | 脚本与绑定编辑器 |
 
-实际文件以该插件 manifest 和源码入口为准，不因表格存在就新建一个同名抽象层。
+具体目录结构以各插件实际源码和 `extension.json` 为准，不要为了迎合表格形式而硬造空抽象层。
 
-## SDK 与生命周期
+## SDK 使用与生命周期
 
-激活入口注册实际能力，注册归当前 activation scope。后台任务有明确取消和异常接收方；停用、卸载、客户端退役、表面隐藏和晚到结果分别遵守现有 owner。异步方法不解析 Host DI，不持有已撤销的权限。
+扩展激活入口仅注册实际提供的能力，所有注册均绑定当前 `activation scope`。任何后台任务都必须具备明确的取消信号与异常接收方；停用、卸载、客户端退役、表面隐藏及晚到结果均须严格服从既有 owner 边界。异步回调不得解析 Host DI 容器，也不得继续使用已撤销权限。
 
-现有 SDK 端口能表达修复时不新增端口。确有缺口时，在任务卡写出生产消费者、缺失能力和最低证明，再同步 Host 权威 schema/SDK；不能手写一套 Host DTO 消除编译错误。
+现有 SDK 端口足以表达需求时不新增接口；确有能力缺口时，须先在任务中明确真实生产消费者、缺失能力与最低验证证明，再同步更新 Host 权威 schema/SDK，严禁在插件侧手写假 Host DTO 凑编译通过。前端草稿、敏感输入与即时设置规范见[状态与拥有期](../development/frontend.md#状态与拥有期)。
 
-前端编辑草稿、敏感输入和即时设置的实现路径见[状态与拥有期](../development/frontend.md#状态与拥有期)。
+## 状态持久化、外部副作用与错误边界
 
-## 数据与外部效果
+- **普通状态与秘密**：普通状态通过 revision/CAS 更新，秘密通过 `keep` / `set` / `clear` 与任务配置原子提交。读取失败绝不降级为空状态，用户显式清除与留空保留必须严格区分。
+- **签到幂等与错误分类**：签到提交后结果未知时只做可验证的只读核对，`Busy` 态拦截重复提交。不要为了保留未知副作用而将空引用、持久化失败或解析不变量一概标成 `transport_error`：网络错误归网络类，内部故障保留安全 `phase`/`errorId` 与可追踪原因（严禁打印凭据或响应秘密）。通知发送失败保留签到结果，不重签补偿；活动刷新失败可保留旧缓存，但须清晰呈现最近成功时间与当前失败状态。
+- **活动并发刷新**：`SdkActivityPorts` 与 `ActivityCoordinator` 对文字活动源实施最多 4 路并发与单请求超时预算，保持同源去重、订阅代次、晚到丢弃、手动冷却、失败退避与逐源提交。无需另建通用任务调度库，只需用“慢源与快源并行互不阻塞”以及“订阅变化后旧响应不覆盖新设置”等受控场景验证产品承诺即可。
+- **精准处理异常边界**：仅调整确有吞失信息问题的捕获点，确保网络失败、协议不支持、持久化失败与内部错误各自进入对应诊断路径；不新增无消费方的错误码，也不要全仓盲删 `catch`（原生回调、插件隔离、取消收口与定时末端均需合理兜底）。
 
-普通状态以当前 revision/CAS 保存；秘密使用 keep/set/clear，与普通任务一致提交。读取失败不能变成空状态。用户明确清除与没有新值是两种意图。
+## Maa 原生边界与模拟器 Provider
 
-签到已提交而结果未知时只做可验证的只读核对；Busy 不再次提交。为保留未知副作用判断，不需要把 NullReference、持久化失败或解析不变量全部标成 `transport_error`。已知网络错误归网络类，内部失败保留安全 phase/errorId 和可追踪原因，不记录凭据或响应秘密。
+- **MaaFramework**：独立 worker 负责任务资源、原生回调排空、Agent 进程族、目标身份与输出归档的单一归属。未经对应任务授权，不扩设备方法、不增 DLL 搜索路径、不把项目 JSON 中的 PID/路径当作权限。仅改 UI 按钮或普通任务参数时无需加载 Maa 原生库，只有改动 worker、原生生命周期或原包闭包时才把对应原生验证纳入计划。
+- **EmulatorSupport**：provider 的 `Layouts` 声明安装发现与枚举参数，`Describe` 提供所选目标的实例目录候选（仅限相对已核验安装根或实例引用配置文件，由 Host 解析物理路径并冻结）与启停命令（仅限已绑定控制工具）。配置记录 extension/provider 身份，执行期继续绑定同一注册。雷电 14 与 BlueStacks Desktop 16 规则归 `emulator-support`，MuMu 归 Host。
 
-通知受理失败保留签到结果；不要重新签到以弥补通知。活动缓存失败可保留旧数据，但必须呈现最近成功和当前失败状态。
+## 面向产品假设的测试原则
 
-## 后台刷新与错误边界
+测试应验证最终持久结果、外部发送范围、未知结果不重放、账号隔离、停用后零活动及并发上限等产品承诺；避免把内部精确写入次数、特定私有类名或对象引用身份写成脆弱断言。验证优先选取受改插件的最小现役入口，仅在公开契约或宿主副作用受影响时升级单条集成链，不以全平台真机签到、全模拟器安装或全量 Maa 项目作为日常默认门槛。执行顺序见[定向验证](../development/validation.md)。
 
-### 活动源刷新
-
-`SdkActivityPorts` 与 coordinator 对文字源采用最多 4 个并发及每请求预算，保留同源单飞、订阅 generation、迟到响应拒绝、手动节流、失败退避与逐源提交。
-
-不用先建立通用任务调度库。一个慢源与一个快源的受控场景即可证明快源不被无关慢源串行阻塞；另一个订阅变化场景证明旧响应不能覆盖新设置。并发上界可作为资源承诺验证，内部保存精确次数不作为产品断言。
-
-### 错误分类
-
-仅修改已发现吞失信息的调用边界。网络失败、协议不支持、持久化失败和内部错误应有不同诊断路径，但不新增无人消费的错误码。每个新增码至少有一个日志或界面消费者，仍保留未知写入/未知提交的核对状态。
-
-不要全仓删除 catch。native callback、插件隔离、取消收口和已向用户报告错误的 timer 末端各有实际用途。
-
-## 原生与 Maa 范围
-
-Maa 使用独立 worker。任务资源、原生回调排空、Agent 进程族、目标身份和归档输出保持现有单一 owner。没有相应任务卡时不扩设备方法、不增 DLL 搜索路径、不把项目 JSON 中的 PID/路径当成权限。
-
-修改一个按钮或普通任务参数，不要求加载 Maa 原生库。只有实际 worker、native 生命周期或原包闭包被改动，才把对应的 Windows/原生验证加入统一计划。
-
-## 证明业务，不固定实现
-
-最终持久结果、发送范围、未知结果不重放、账号隔离、停用后不再工作属于产品假设。内部写入 30/6/2 次、特定类名或同一对象引用不属于必须保留的产品行为。
-
-验证先选择一个被修改插件的现役入口。只有公开边界或副作用需要真实 Host 才升级该一条链；不要把全部平台成功签到、三家模拟器安装或所有 Maa 项目作为每次开发的默认条件。[统一验证规则](../development/validation.md)定义代码完成后的执行顺序。
-
-当前代码证据：[活动协调](../../plugins/managed/game-activities/src/Application/ActivityCoordinator.cs)、[既有 HTTP 上界](../../plugins/managed/game-activities/src/Host/SdkActivityPorts.cs)、[签到请求与错误边界](../../plugins/managed/game-checkin/src/Application/HoyoCheckIn.cs)。
-
-## 模拟器 provider 描述
-
-provider 的 `Layouts` 提供安装发现及枚举声明，`Describe` 提供所选目标的实例目录候选和启动/退出命令。目录候选仅能相对已核验安装根或该实例引用的配置文件；Host 解析物理路径并冻结证据。命令只可使用已绑定控制工具，不授予任意进程权限。配置保存 extension/provider 身份，后续执行继续绑定同一注册。
-
-雷电 14 的控制规则和 BlueStacks Desktop 16 的接入规则由 emulator-support 持有。MuMu 由宿主维护。
+代码参考：[ActivityCoordinator.cs](../../plugins/managed/game-activities/src/Application/ActivityCoordinator.cs)、[SdkActivityPorts.cs](../../plugins/managed/game-activities/src/Host/SdkActivityPorts.cs)、[HoyoCheckIn.cs](../../plugins/managed/game-checkin/src/Application/HoyoCheckIn.cs)。

@@ -1,9 +1,7 @@
 ## 0.5.0
 
-- Discover daily execution with `-t 2 -e`, selecting the upstream DailyRoutineTask.
-- Localize missing configuration, defaults, targets and interface import diagnostics while preserving validation and repair previews.
-- Provide Chinese and English configuration diagnostics while preserving warning, admission and repair conditions.
-- Declare instance launch, Android and configuration sync constraints for Host save and execution admission.
-
-- Use one Chinese/English source for package, task and diagnostic text; freeze task locales with the run plan.
-- Preserve unknown routine items and switches; enabled unknown items neither block configuration reads nor qualify for safe retry.
+- Discover the daily execution entry with `-t 2 -e`, targeting the upstream `DailyRoutineTask`.
+- Provide complete Chinese and English configuration diagnostics (missing fields, defaults, targets, and interface imports) while preserving warning, admission, validation, and repair preview conditions.
+- Declare and enforce specialized instance launch, Android target, and configuration sync constraints consistently with Host coverage summaries.
+- Use a single Chinese/English localization source for package, task, and diagnostic text, freezing task titles with the run plan.
+- Preserve unknown routine items and their switches; enabled unknown items do not block configuration reads and do not qualify for safe retry.

@@ -1,20 +1,15 @@
 ## 0.5.0
 
-- Match the shared empty-state height, text sizes and weights used by Host pages.
-
-- Retain only edited drafts and show save-or-cancel reminders when reopening them. Highlight changed fields only in restored existing objects. Saving updates the baseline; cancellation and session disposal clear the corresponding drafts.
-
-- Synchronize the task page from state events, preserve revisions for unchanged state, and stop hidden subscriptions.
-
-- Use separate rounded task cards with compact spacing and vertically centered content; keep the page title and description without a repeated eyebrow.
-
-- Validate candidate credentials in the live login window; rejection permits continuing or refreshing, and success returns the draft after cleanup.
-
-- Implement 14 regional game combinations across six platforms, task plans, manual execution, per-game results and Host durable-effect adapters.
-- Use client-private credential drafts, six-field atomic publication, task quiescence and exact historical writer proof.
-- Provide the production frontend with explicit operation access/identity and separate read-only login availability from action authority.
-- Connect the business entry and independent page. Connect five official browser login policies through isolated Host capture, independent login origins, complete candidate groups, account verification and drained cancellation.
-- Keep saved credentials as empty drafts until an explicit supported-client reveal is confirmed; canceled confirmation and remote manual editing send no disclosure request.
-- Preserve prototype-backed SDK Surface methods and live visibility through editor hide, restore and cancellation.
-- Release locale subscriptions with each row; restore weekday 09:00 schedules and localized platform names, and allow disabled tasks to keep an empty game selection.
-- Reuse validated snapshots and join Host facts by task ID without repeated full validation or nested scans.
+- Align the empty-task card height, font sizes, and weights with the shared Host empty state.
+- Retain only edited drafts and prompt to save or cancel when reopening them; highlight changed fields only on restored existing tasks. Saving updates the baseline, while cancellation and session disposal clear the drafts.
+- Synchronize the task page from state events, reuse revisions when state is unchanged, and stop subscriptions when hidden or closed.
+- Render task items as compact rounded cards with vertically centered icons, text, and actions, keeping only the page title and description.
+- Validate candidate credentials inside the live login window, allowing retries or refreshes on rejection and returning the draft only after verification and cleanup succeed.
+- Support 14 regional game combinations across six platforms with multi-task schedules, manual runs, per-game results, and Host durable-effect deduplication.
+- Use client-private in-memory credential drafts, six-field atomic publication, task quiescence, and verified historical writer proofs.
+- Expose explicit operation access and IDs in the production frontend, separating read-only login availability checks from interactive login authority.
+- Connect the check-in service, standalone page, and five official isolated browser login flows with dedicated login origins, complete candidate groups, account verification, and drained cancellation.
+- Default saved credentials to keep with an empty draft, requiring explicit confirmation on supported local clients before revealing values; cancelled confirmations and remote manual edits send no disclosure request.
+- Preserve prototype-backed SDK Surface methods and live visibility across editor hide, restore, and cancellation.
+- Release per-row locale subscriptions cleanly, restore weekday 09:00 defaults and localized platform names, and allow disabled tasks to keep an empty game selection.
+- Reuse validated snapshots and join Host facts by task ID to eliminate redundant full validations and nested scans.

@@ -1,4 +1,4 @@
-"""Verify explicit SDK packages and the repository's exact exported contract mirror."""
+"""Verify explicit SDK packages against contracts/sdk-source-lock.json."""
 import json
 from pathlib import Path
 import zipfile
@@ -16,19 +16,22 @@ def verified_sdk(root, receipt):
     if sha(package_path.read_bytes()) != package["sha256"]:
         raise ValueError("SDK package differs from its immutable receipt")
     with zipfile.ZipFile(package_path) as archive:
-        exported = {}
+        fingerprint = None
         for name in archive.namelist():
             if name.startswith("contracts/") and not name.endswith("/"):
                 if ".." in Path(name).parts or Path(name).is_absolute() or "\\" in name or ":" in name:
                     raise ValueError("Unsafe SDK contract path")
-                if archive.read(name) != (root / name).read_bytes():
-                    raise ValueError("Repository contract mirror differs from the SDK package")
-                exported[name] = sha(archive.read(name))
+                if name == "contracts/fingerprint.json":
+                    fingerprint = json.loads(archive.read(name))
+        if fingerprint is None or fingerprint.get("contractFingerprint") != sdk["contractFingerprint"]:
+            raise ValueError("SDK package contract fingerprint differs from its receipt")
     lock = json.loads((root / "contracts/sdk-source-lock.json").read_bytes())
-    existing = {p.relative_to(root).as_posix() for p in (root / "contracts").rglob("*")
-                if p.is_file() and p.name != "sdk-source-lock.json"}
-    if lock.get("exportedContracts") != exported or existing != set(exported):
-        raise ValueError("Contract mirror membership differs from the SDK package")
-    if lock["dotnetPackageSha256"] != package["sha256"] or lock["sourceSnapshotHash"] != sdk["hostSource"]["sourceSnapshotHash"]:
+    extra = {p.relative_to(root).as_posix() for p in (root / "contracts").rglob("*")
+             if p.is_file() and p.name != "sdk-source-lock.json"}
+    if extra:
+        raise ValueError("Repository contracts directory contains unexpected files: " + ", ".join(sorted(extra)))
+    if lock.get("contractFingerprint") != sdk["contractFingerprint"] or \
+            lock.get("dotnetPackageSha256") != package["sha256"] or \
+            lock.get("sourceSnapshotHash") != sdk["hostSource"]["sourceSnapshotHash"]:
         raise ValueError("Repository SDK source lock differs from the explicit SDK receipt")
     return raw, sdk, package, package_path

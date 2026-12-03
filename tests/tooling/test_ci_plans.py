@@ -2,6 +2,7 @@
 from unittest.mock import patch
 import importlib
 import json
+import subprocess
 
 from ci_fixture import GitFixture, PLUGINS, production_tools
 
@@ -74,13 +75,17 @@ class PluginCiPlanTests(GitFixture):
                 real_git = owner.ci_plan.git
 
                 def fixed(repository, *arguments):
-                    return (head + "\trefs/heads/develop\n").encode() if arguments[0] == "ls-remote" else real_git(repository, *arguments)
+                    if arguments[0] == "ls-remote":
+                        return (head + "\trefs/heads/develop\n").encode()
+                    if arguments == ("show", "-s", "--format=%P", head):
+                        raise subprocess.CalledProcessError(1, ["git", *arguments])
+                    return real_git(repository, *arguments)
 
                 with patch.object(owner.ci_plan, "git", side_effect=fixed):
                     plan = owner.ci_plan.make_plan(self.repo, "plugins", base, head, head)
-                self.assertEqual(protected, plan["forbiddenChanges"])
-                with self.assertRaises(ValueError):
-                    owner.ci_plan.verify_plan(self.repo, plan)
-                plan["forbiddenChanges"] = []
-                with self.assertRaises(ValueError):
-                    owner.ci_plan.verify_plan(self.repo, plan)
+                    self.assertEqual(protected, plan["forbiddenChanges"])
+                    with self.assertRaisesRegex(ValueError, "publisher-owned"):
+                        owner.ci_plan.verify_plan(self.repo, plan)
+                    plan["forbiddenChanges"] = []
+                    with self.assertRaisesRegex(ValueError, "publisher-owned"):
+                        owner.ci_plan.verify_plan(self.repo, plan)

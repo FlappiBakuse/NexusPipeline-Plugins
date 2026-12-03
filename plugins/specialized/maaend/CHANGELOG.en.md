@@ -1,9 +1,8 @@
 ## 0.5.0
-- Configuration discovery explains how to select a missing automatic-run instance in both languages.
-- Localize missing configuration, defaults, targets and interface import diagnostics while preserving validation and repair previews.
-- Provide Chinese and English configuration diagnostics while preserving warning, admission and repair conditions.
-- Cover supported task and technical step identities with official locale titles while preserving custom names.
-- Return a localized blocking diagnostic for an unset or invalid automatic instance while preserving configuration and execution gates.
-- Declare instance launch, Android and configuration sync constraints for Host save and execution admission.
 
-- Use one Chinese/English source for package, task and diagnostic text; freeze task locales with the run plan.
+- Provide Chinese and English guidance during configuration discovery when no automatic-run instance is selected.
+- Provide complete Chinese and English configuration diagnostics (missing fields, defaults, targets, and interface imports) while preserving warning, admission, validation, and repair preview conditions.
+- Cover supported task and technical step identities with official localized titles while preserving user-defined custom names.
+- Return a localized blocking diagnostic when the automatic-run instance is unset or invalid, preserving configuration and execution gates.
+- Declare and enforce specialized instance launch, Android target, and configuration sync constraints consistently with Host coverage summaries.
+- Use a single Chinese/English localization source for package, task, and diagnostic text, freezing task titles with the run plan.

@@ -34,6 +34,16 @@ def declarations(root):
     return result
 
 
+def sdk_contract_changed(root, cursor, commit):
+    path = "contracts/sdk-source-lock.json"
+    try:
+        before = parse(git(root, "show", cursor + ":" + path))
+        after = parse(git(root, "show", commit + ":" + path) if commit else (root / path).read_bytes())
+        return before.get("contractFingerprint") != after.get("contractFingerprint")
+    except (OSError, ValueError, subprocess.CalledProcessError):
+        return True
+
+
 def select_changes(root, cursor, commit, paths, current, prior):
     reasons = {}
     for path in paths:
@@ -44,8 +54,14 @@ def select_changes(root, cursor, commit, paths, current, prior):
                 matched = True
                 if payload_change(root, cursor, commit, path, previous, item):
                     reasons.setdefault(artifact, []).append(path)
+        if path == "contracts/sdk-source-lock.json":
+            if not sdk_contract_changed(root, cursor, commit):
+                continue
+            for artifact in current:
+                reasons.setdefault(artifact, []).append(path)
+            continue
         if matched or path.startswith(("docs/", "tests/", "tooling/", ".github/", "metadata/", "packages/")) or path in (
-                "catalog.json", "LICENSE", "COPYING", "contracts/sdk-source-lock.json") or path.lower().endswith(".md") or "tests" in Path(path).parts:
+                "catalog.json", "LICENSE", "COPYING") or path.lower().endswith(".md") or "tests" in Path(path).parts:
             continue
         if path.startswith("plugins/managed/frontend-ui/"):
             selected = [artifact for artifact, item in current.items() if item["frontend"]]

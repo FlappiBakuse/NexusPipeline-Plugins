@@ -45,11 +45,8 @@ class PluginCandidateTests(unittest.TestCase):
             package.writestr('contracts/fingerprint.json', (self.host / 'contracts/fingerprint.json').read_bytes())
         self.sdk('production')
         import_sdk(self.root, self.sdk_receipt)
-        old = self.root / 'contracts/fingerprint.json'
-        self.write(old, {'contractFingerprint': self.fingerprint, 'description': 'Earlier generated projection'})
         lock_path = self.root / 'contracts/sdk-source-lock.json'
         lock = json.loads(lock_path.read_bytes())
-        lock['exportedContracts']['contracts/fingerprint.json'] = sha(old.read_bytes())
         lock['dotnetPackageSha256'] = 'b' * 64
         self.write(lock_path, lock)
         self.fixture.cursor = self.fixture.commit()

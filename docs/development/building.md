@@ -1,39 +1,43 @@
 # SDK、切片与插件包构建
 
-从 Plugins 仓库根执行。本页维护构建命令；选中范围、产品测试和失败处理见[验证](validation.md)。所有尖括号参数须替换为实际绝对路径或回执。
+以下命令均在 Plugins 仓库根目录执行，所有尖括号占位符须替换为真实的绝对路径或回执文件。本页维护构建与打包入口，验证范围选择、产品测试与失败处理见[定向验证](validation.md)。
 
 ## SDK 输入
 
-重复导入同一回执时仍校验源码清单、SDK 整包、镜像成员与指纹。锁文件的编码结果一致时保留原文件。MAA 原生准备器核对官方元数据、归档与成员。准备和打包各自从本次已验证 SHA-256 的归档字节读取成员。已展开 DLL 同长度且 SHA-256 一致时直接使用，缺失或损坏的受管成员逐文件替换。
+Host 仓库的 `contracts/schemas`、公共 .NET/前端 SDK 与 UI 元数据是唯一权威；本仓通过 [import_sdk.py](../../tooling/import_sdk.py) 核验真实 SDK 包并写入 [sdk-source-lock.json](../../contracts/sdk-source-lock.json) 锁定版本、契约指纹、来源快照与包摘要（不在本仓镜像多余的契约文件）。重复导入同一回执时，工具仍完整校验源码清单、SDK 整包与包内指纹，若锁文件编码结果一致则保留原文件不动。
 
-Host 的 `contracts/schemas`、公共 .NET/前端 SDK 与 UI 元数据为权威。Plugins 的 `contracts` 是 [import_sdk.py](../../tooling/import_sdk.py) 按真实 SDK 包导入的镜像，[sdk-source-lock.json](../../contracts/sdk-source-lock.json)绑定来源及摘要。
-
-在配套 Host 根使用现役入口生成 SDK；只编译/打包可选择 compile-only：
+1. 在配套 Host 仓库根生成 SDK 回执（仅编译或打包时可加 `--compile-only`）：
 
 ```text
 python -B tooling/nexus.py sdk-packages --build-root <Host仓外构建槽> --consumer-root <Plugins根/tests/consumers> --output <仓外SDK根> --cache <仓外共用缓存> --compile-only
 ```
 
-在 Plugins 根导入本次成功的 SDK 消费者回执：
+2. 在 Plugins 仓库根导入本次成功的 SDK 消费者回执：
 
 ```text
 python -B tooling/import_sdk.py --receipt <HostSDK消费者回执>
 ```
 
-compile-only 生成真实 SDK 与独立 consumer 编译结果；runtimeConsumers 与 lifecycle 按实际为 NOT_RUN。运行消费者或生命周期只按选中的产品假设增加。镜像、来源和摘要始终由 producer/importer 核验。
+`--compile-only` 产出真实 SDK 与独立消费者编译结果，`runtimeConsumers` 与 `lifecycle` 如实记为 `NOT_RUN`；仅当本次任务选中了运行边界假设时才追加对应检查。无论哪种模式，锁文件、包内指纹、来源与摘要均由生成器与导入器完整核验。
+
+对于 Maa 原生运行库，原生准备器会核对官方元数据、归档与成员，准备与打包均直接从本次已验证 SHA-256 的归档字节读取成员；已展开 DLL 长度与 SHA-256 一致时直接复用，缺失或损坏的受管成员逐文件替换。
 
 ## 插件切片
 
-原生依赖统一由 `tooling/build_inputs.py --extension <插件ID> --output <仓外根>` 按 manifest 声明准备。CI、stable/preview 与 Host 打包消费同一 producer 的 runtime receipt；固定官方资产身份、摘要和包成员复验均保留。
+需要原生运行库依赖时，统一按 manifest 声明通过以下入口准备（CI、stable/preview 与 Host 打包消费同一回执，完整保留官方资产身份、摘要与成员复核）：
 
-按类型选择一个入口：
+```text
+python -B tooling/build_inputs.py --extension <插件ID> --output <仓外根>
+```
+
+按插件类型选择切片构建入口：
 
 ```text
 python -B tooling/build_managed_slice.py --extension live-screenshot --sdk-receipt <同一回执> --output <仓外managed根>
 python -B tooling/build_specialized_slice.py --extension baah --sdk-receipt <同一回执> --output <仓外specialized根>
 ```
 
-切片回执分别记录 adapter 语法、managed/worker 编译和构建结果。以实际打印的回执为后续输入；编译和包完整性分别记录，产品行为另选测试。
+切片回执分别记录 adapter 语法检查、managed/worker 编译与构建结果；后续步骤直接消费打印出的实际回执路径，编译与包完整性同产品行为测试分开记录。
 
 ## 浏览器模块
 
@@ -41,7 +45,7 @@ python -B tooling/build_specialized_slice.py --extension baah --sdk-receipt <同
 node tooling/build_frontend.mjs --sdk-root <同源Host根> --work-root <仓外依赖根> --output <仓外bundle根> --extension live-screenshot
 ```
 
-`--extension` 可重复；省略会选择五个模块。已有回执下共享输入改变可能扩大实际消费者，记录工具输出的 `selectedExtensions`。该入口串联命名、类型与 bundle，统一执行一次；依赖在 work-root 准备。
+`--extension` 可重复传入；省略则构建全部五个前端模块。若共享代码发生变更，在存在旧回执时工具会自动扩大消费者范围，请核对并记录输出的 `selectedExtensions`。该入口一次串联语法检查、类型检查与打包，构建依赖准备在 `work-root` 中。
 
 ## 插件包
 
@@ -49,12 +53,12 @@ node tooling/build_frontend.mjs --sdk-root <同源Host根> --work-root <仓外�
 python -B tooling/package_extension.py --build-receipt <切片构建回执> --sdk-receipt <同一SDK回执> --frontend-receipt <bundle根/build-receipt.json> --output <仓外包根>
 ```
 
-数据专项和没有浏览器模块的 emulator-support 省略 `--frontend-receipt`。Maa 直驱另外提供匹配 `runtime.release.json` 的 `--runtime-receipt`；仅在该产物属于交付范围时准备实际原生输入。
+纯数据专项与无前端模块的 `emulator-support` 省略 `--frontend-receipt`；MaaFramework 直驱在需要交付原生包时另传入与 `runtime.release.json` 匹配的 `--runtime-receipt`。
 
-打包核对 manifest、实际成员、原字节及各回执。失败或不同源回执拒绝打包，未知文件不通过遗漏清单处理。随包 README 与双语 changelog 属于发行输入。
+打包器完整校验 manifest、实际成员、原始字节与各输入回执：任何回执失败、来源不一致或存在未声明文件均直接拒绝。各插件随包 `README.md` 与中英双语 `CHANGELOG` 均纳入正式发行输入。
 
-## 本地化与来源
+## 本地化与来源资格
 
-各插件 `locale.ts` 的 `locales` 常量维护包、任务和诊断词条，采用显式对象字面量。`tooling/localization.py` 校验重复键、语言与长度，构建/打包生成 manifest 声明的 JSON。前端界面词条由各前端 TS 模块维护，不手改生成资源。
+各插件通过 `locale.ts` 中的显式对象字面量 `locales` 维护插件、任务与诊断词条，由 `tooling/localization.py` 校验重复键、语言完整性与长度并在构建/打包阶段生成 manifest 声明的 JSON；前端界面词条归各前端 TS 模块维护，切勿手改生成物。
 
-构建、包、安装 Host、真实上游及正式发行分别记录资格。正式候选与 Publisher 见[发行](../operations/release.md)；本地未提交输入使用 local-uncommitted，保留实际产物身份。
+构建通过、插件包完整、Host 实装、上游实机运行与正式发行资格须分别独立记录。正式候选与 Publisher 流程见[发行流程](../operations/release.md)；本地未提交源码统一记 `local-uncommitted` 并保留实际产物身份。
