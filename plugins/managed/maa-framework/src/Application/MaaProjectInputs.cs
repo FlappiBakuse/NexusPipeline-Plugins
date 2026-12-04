@@ -7,14 +7,12 @@ namespace NexusPipeline.Extensions.MaaFramework;
 
 internal interface IMaaProjectSource
 {
-    Task<ExecutionProjectResponse> ManifestAsync(CancellationToken cancellation);
     Task<ExecutionProjectResponse> AssetsAsync(long index, CancellationToken cancellation);
     Task<ExecutionProjectChunk> ReadAsync(string name, long offset, int maximumBytes, CancellationToken cancellation);
 }
 
 internal sealed class MaaProjectSource(ExecutionProjectReader reader) : IMaaProjectSource
 {
-    public Task<ExecutionProjectResponse> ManifestAsync(CancellationToken cancellation) => reader.ManifestAsync(cancellation);
     public Task<ExecutionProjectResponse> AssetsAsync(long index, CancellationToken cancellation) => reader.AssetsAsync(index, cancellation);
     public Task<ExecutionProjectChunk> ReadAsync(string name, long offset, int maximumBytes, CancellationToken cancellation)
         => reader.ReadAssetChunkAsync(name, offset, maximumBytes, cancellation);
@@ -22,9 +20,9 @@ internal sealed class MaaProjectSource(ExecutionProjectReader reader) : IMaaProj
 
 internal static class MaaProjectInputs
 {
-    internal static async Task<MaaWorkerProject> ReadAsync(IMaaProjectSource source, CancellationToken cancellation, bool initialize = false)
+    internal static async Task<MaaWorkerProject> ReadAsync(IMaaProjectSource source, ExecutionProjectResponse manifest,
+        CancellationToken cancellation, bool initialize = false)
     {
-        var manifest = await source.ManifestAsync(cancellation).ConfigureAwait(false);
         if (manifest.Kind != "manifest" || manifest.RootIndex != "project" || manifest.AssetCount is null or < 8 or > 4112 ||
             manifest.View is null || manifest.Selection is null)
             throw new MaaInputFailure("maa_runtime_manifest_invalid");

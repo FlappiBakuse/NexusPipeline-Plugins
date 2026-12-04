@@ -38,7 +38,7 @@ internal sealed class MaaWorkerInputs : IMaaSessionInputs
             foreach (var file in files)
             {
                 if (file.SizeBytes is < 1 or > 536870912 || file.Sha256 is not { Length: 64 } || !file.Sha256.All(char.IsAsciiHexDigitLower)) throw Invalid();
-                held.File(Path.Combine(directory, file.Name), file.SizeBytes, file.Sha256);
+                held.HoldVerifiedFile(Path.Combine(directory, file.Name), file.SizeBytes, file.Sha256);
             }
             RuntimeLibrary = Path.Combine(directory, "MaaFramework.dll");
             RuntimeSha256 = files.Single(file => file.Name == "MaaFramework.dll").Sha256;

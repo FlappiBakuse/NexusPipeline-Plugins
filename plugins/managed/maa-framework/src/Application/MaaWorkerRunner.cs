@@ -25,13 +25,14 @@ internal static class MaaWorkerRunner
             bootstrap = channel.Bootstrap;
             await using var reader = await ExecutionProjectReader.ConnectAsync(bootstrap, token).ConfigureAwait(false);
             if (bootstrap.Purpose is not (null or "initialization")) throw new MaaInputFailure("maa_runtime_purpose_invalid");
-            project = await MaaProjectInputs.ReadAsync(new MaaProjectSource(reader), token,
+            var manifest = await reader.ManifestAsync(token).ConfigureAwait(false);
+            project = await MaaProjectInputs.ReadAsync(new MaaProjectSource(reader), manifest, token,
                 bootstrap.Purpose == "initialization").ConfigureAwait(false);
             MaaWorkerPolicy.Require(project, bootstrap.Device?.Kind ?? "");
             phase = "workspace";
             workspace = channel.OpenWorkspace();
             phase = "resources";
-            resources = await MaaFrozenResources.CreateAsync(new MaaResourceSource(reader), bootstrap.Project!.Fingerprint,
+            resources = await MaaFrozenResources.CreateAsync(new MaaResourceSource(reader), manifest, bootstrap.Project!.Fingerprint,
                 project.Plan.ResourcePaths, workspace.InputDirectory, workspace.RequireHeld, token,
                 programInputs: project.Plan.Programs.Length > 0 || project.Plan.Runtime?.NativeDirectory is not null).ConfigureAwait(false);
             var package = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, ".."));

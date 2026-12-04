@@ -122,7 +122,7 @@ internal sealed class MaaProgramInputs : IAsyncDisposable
             }
             else if (!CreateHardLink(MaaNativePath.Vendor(path), MaaNativePath.Vendor(original), 0))
                 throw new IOException("maa_program_native_alias_failed");
-            held.File(path, file.SizeBytes, file.Sha256);
+            held.HoldVerifiedFile(path, file.SizeBytes, file.Sha256);
         }
     }
     private string Resolve(string path)

@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
 using Microsoft.Win32.SafeHandles;
@@ -9,6 +8,8 @@ internal sealed class MaaProgramProcess : IAsyncDisposable
 {
     private readonly SafeFileHandle job, process;
     private readonly Action requireCurrent;
+    private readonly MaaJobExit jobExit;
+    private readonly RootExit rootExit;
     private bool stopped, disposed;
     internal int ProcessId { get; }
     internal bool FamilyStopped => stopped;
@@ -48,12 +49,15 @@ internal sealed class MaaProgramProcess : IAsyncDisposable
         job = CreateJobObject(0, null);
         if (job.IsInvalid) { job.Dispose(); throw new IOException("maa_program_job_unavailable"); }
         SafeFileHandle? started = null;
+        MaaJobExit? jobWait = null;
+        RootExit? processWait = null;
         var nativeCommand = Marshal.StringToHGlobalUni(command); var nativeEnvironment = Marshal.StringToHGlobalUni(block);
         try
         {
             var limits = new ExtendedLimits { Basic = new() { Flags = 0x2000 } };
             if (!SetInformationJobObject(job, 9, ref limits, checked((uint)Marshal.SizeOf<ExtendedLimits>())))
                 throw new IOException("maa_program_job_policy_failed");
+            jobWait = new MaaJobExit(job, ReadActiveCount);
             var startup = new Startup { Size = checked((uint)Marshal.SizeOf<Startup>()) };
             requireCurrent();
             if (!CreateProcess(executable, nativeCommand, 0, 0, false, 0x08000404, nativeEnvironment, directory, ref startup, out var created))
@@ -67,12 +71,16 @@ internal sealed class MaaProgramProcess : IAsyncDisposable
                 throw new IOException("maa_program_job_binding_failed");
             }
             requireCurrent();
+            processWait = new RootExit(started);
             if (ResumeThread(thread) == uint.MaxValue) throw new IOException("maa_program_resume_failed");
-            process = started; started = null;
+            process = started; rootExit = processWait; jobExit = jobWait;
         }
         catch
         {
-            _ = TerminateJobObject(job, 1); started?.Dispose(); job.Dispose(); throw;
+            _ = TerminateJobObject(job, 1);
+            processWait?.Dispose(); started?.Dispose();
+            try { jobWait?.Dispose(); } finally { job.Dispose(); }
+            throw;
         }
         finally
         {
@@ -87,36 +95,42 @@ internal sealed class MaaProgramProcess : IAsyncDisposable
     }
     internal async Task<int> WaitAsync(TimeSpan timeout, CancellationToken cancellation, bool waitForFamily = true)
     {
-        var timer = Stopwatch.StartNew();
-        while (true)
+        cancellation.ThrowIfCancellationRequested(); requireCurrent();
+        var exit = waitForFamily ? FamilyExit() : rootExit.Completed;
+        try { await exit.WaitAsync(timeout, cancellation).ConfigureAwait(false); }
+        catch (TimeoutException error)
         {
-            cancellation.ThrowIfCancellationRequested(); requireCurrent();
-            if (ExitCode is { } result)
-            {
-                stopped = ActiveCount() == 0;
-                if (stopped || !waitForFamily) return result;
-            }
-            if (timer.Elapsed >= timeout) throw new TimeoutException("maa_program_exit_timeout");
-            await Task.Delay(10, cancellation).ConfigureAwait(false);
+            if (ExitCode is null || waitForFamily && ActiveCount() != 0)
+                throw new TimeoutException("maa_program_exit_timeout", error);
         }
+        cancellation.ThrowIfCancellationRequested(); requireCurrent();
+        stopped = ActiveCount() == 0;
+        if (waitForFamily && !stopped) throw new IOException("maa_program_family_unconfirmed");
+        return ExitCode ?? throw new IOException("maa_program_root_unconfirmed");
     }
     internal async Task StopAsync(TimeSpan timeout)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         if (stopped) return;
         if (ActiveCount() > 0 && !TerminateJobObject(job, 2)) throw new IOException("maa_program_stop_failed");
-        var timer = Stopwatch.StartNew();
-        while (ActiveCount() != 0)
+        try { await FamilyExit().WaitAsync(timeout).ConfigureAwait(false); }
+        catch (TimeoutException error)
         {
-            if (timer.Elapsed >= timeout) throw new TimeoutException("maa_program_family_unconfirmed");
-            await Task.Delay(10).ConfigureAwait(false);
+            if (ExitCode is null || ActiveCount() != 0)
+                throw new TimeoutException("maa_program_family_unconfirmed", error);
         }
+        if (ActiveCount() != 0) throw new IOException("maa_program_family_unconfirmed");
         if (ExitCode is null) throw new IOException("maa_program_root_unconfirmed");
         stopped = true;
     }
+    private Task FamilyExit() => ActiveCount() == 0 ? rootExit.Completed : Task.WhenAll(rootExit.Completed, jobExit.Completed);
     internal uint ActiveCount()
     {
         ObjectDisposedException.ThrowIf(disposed, this);
+        return ReadActiveCount();
+    }
+    private uint ReadActiveCount()
+    {
         if (!QueryInformationJobObject(job, 1, out var accounting, checked((uint)Marshal.SizeOf<Accounting>()), out _))
             throw new IOException("maa_program_accounting_unavailable");
         return accounting.ActiveProcesses;
@@ -125,7 +139,37 @@ internal sealed class MaaProgramProcess : IAsyncDisposable
     {
         if (disposed) return;
         await StopAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
-        disposed = true; process.Dispose(); job.Dispose();
+        disposed = true; rootExit.Dispose();
+        try { jobExit.Dispose(); } finally { process.Dispose(); job.Dispose(); }
+    }
+    private sealed class RootExit : WaitHandle
+    {
+        private readonly TaskCompletionSource exited = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly RegisteredWaitHandle registration;
+        internal Task Completed => exited.Task;
+
+        internal RootExit(SafeFileHandle process)
+        {
+            if (!DuplicateHandle(-1, process, -1, out var duplicate, 0, false, 2))
+                throw new IOException("maa_program_wait_unavailable");
+            SafeWaitHandle = duplicate;
+            try
+            {
+                registration = ThreadPool.RegisterWaitForSingleObject(this,
+                    static (state, _) => ((TaskCompletionSource)state!).TrySetResult(), exited, Timeout.Infinite, executeOnlyOnce: true);
+            }
+            catch { duplicate.Dispose(); throw; }
+        }
+
+        protected override void Dispose(bool explicitDisposing)
+        {
+            if (explicitDisposing)
+            {
+                registration.Unregister(null);
+                exited.TrySetCanceled();
+            }
+            base.Dispose(explicitDisposing);
+        }
     }
     private static void Zero(nint memory, int bytes)
     {
@@ -170,6 +214,9 @@ internal sealed class MaaProgramProcess : IAsyncDisposable
     [DllImport("kernel32.dll", SetLastError = true)] [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetExitCodeProcess(SafeFileHandle process, out uint code);
     [DllImport("kernel32.dll", SetLastError = true)] private static extern uint WaitForSingleObject(SafeFileHandle process, uint milliseconds);
+    [DllImport("kernel32.dll", SetLastError = true)] [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool DuplicateHandle(nint sourceProcess, SafeFileHandle source, nint targetProcess,
+        out SafeWaitHandle target, uint access, [MarshalAs(UnmanagedType.Bool)] bool inherit, uint options);
     [DllImport("kernel32.dll", SetLastError = true)] [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool TerminateJobObject(SafeFileHandle job, uint exitCode);
     [DllImport("kernel32.dll", SetLastError = true)] [return: MarshalAs(UnmanagedType.Bool)]

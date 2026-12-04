@@ -21,7 +21,7 @@ internal sealed class MaaAgentNative : IDisposable
         {
             path = MaaNativePath.Capture(path, false);
             if (Path.GetFileName(path) != "MaaAgentClient.dll") throw new IOException("maa_agent_library_unbound");
-            held.Directory(Path.GetDirectoryName(path)!); held.File(path, bytes, sha256);
+            held.Directory(Path.GetDirectoryName(path)!); held.HoldVerifiedFile(path, bytes, sha256);
             module = NativeLibrary.Load(path, typeof(MaaAgentNative).Assembly,
                 DllImportSearchPath.UseDllDirectoryForDependencies | DllImportSearchPath.System32);
             destroy = Export<DestroyCall>("MaaAgentClientDestroy");

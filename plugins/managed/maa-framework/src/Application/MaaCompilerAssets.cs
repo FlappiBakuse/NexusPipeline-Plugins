@@ -13,7 +13,7 @@ internal static class MaaCompilerAssets
         var observations = files.Observations();
         var root = MaaCompilationBundle.Serialize(new { kind = "maa-provider-index", version = 1,
             compilation = MaaCompilationBundle.Reference(bundle.Index), sourceObservations = MaaCompilationBundle.Reference(observations),
-            editor = MaaCompilationBundle.Reference(editor.Index), bundle.SnapshotFingerprint, resourceArchiveRequired = true }, 65536);
+            editor = MaaCompilationBundle.Reference(editor.Index), bundle.SnapshotFingerprint }, 65536);
         var assets = new List<CompiledAsset> {
             new("project", CompiledAssetKind.Index, root, ["bundle-index", "source-observations", "editor-index"]),
             new("editor-index", CompiledAssetKind.Index, editor.Index, editorPages),
@@ -39,7 +39,7 @@ internal static class MaaCompilerAssets
             InitializationOccurrences = MaaJson.Objects(semantic?["Programs"]).Where(program => MaaJson.Required(program, "Kind") == "pretask")
                 .Select(task => MaaJson.Required(task, "OccurrenceId")).ToArray(),
             CanExecute = bundle.CanExecute, PreviewIndex = "editor-index", ProtectedInputs = protectedInputs, ResourceTrees = files.ResourceTrees.Select((path, index) =>
-            new SourceResourceTree("resource-" + index.ToString(System.Globalization.CultureInfo.InvariantCulture), path))
+            new SourceResourceTree("resource-" + index.ToString(System.Globalization.CultureInfo.InvariantCulture), path) { ReadOnlySource = true })
             .Concat(files.ProgramPaths.Count == 0 ? [] : new[] { new SourceResourceTree("program-input", "") { IncludedPaths = files.ProgramPaths.ToArray() } }).ToArray() };
     }
     private static string PageName(string sha) => "pi-page-" + sha;

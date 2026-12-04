@@ -12,6 +12,7 @@
     <Compile Include="../../../plugins/managed/maa-framework/src/Infrastructure/MaaAgentNative.cs" Link="Product/MaaAgentNative.cs" />
     <Compile Include="../../../plugins/managed/maa-framework/src/Infrastructure/MaaInputLease.cs" Link="Product/MaaInputLease.cs" />
     <Compile Include="../../../plugins/managed/maa-framework/src/Infrastructure/MaaProgramProcess.cs" Link="Product/MaaProgramProcess.cs" />
+    <Compile Include="../../../plugins/managed/maa-framework/src/Infrastructure/MaaJobExit.cs" Link="Product/MaaJobExit.cs" />
     <Compile Include="../../../plugins/managed/maa-framework/src/Application/MaaAgentSession.cs" Link="Product/MaaAgentSession.cs" />
     <Compile Include="../../../plugins/managed/maa-framework/src/Application/IMaaController.cs" Link="Product/IMaaController.cs" />
     <Compile Include="../../../plugins/managed/maa-framework/src/Application/IMaaOutputScope.cs" Link="Product/IMaaOutputScope.cs" />

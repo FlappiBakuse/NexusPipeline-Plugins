@@ -21,7 +21,7 @@ internal sealed class MaaInputLease : IDisposable
         if (handle.IsInvalid) { handle.Dispose(); throw new IOException("maa_directory_lease_unavailable"); }
         held.Add(handle);
     }
-    internal void File(string path, long size, string sha)
+    internal void HoldVerifiedFile(string path, long size, string sha)
     {
         RequireCurrent(); MaaNativePath.Capture(path, false);
         var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);

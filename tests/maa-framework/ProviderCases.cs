@@ -32,8 +32,9 @@ internal static class ProviderCases
                 source.Lists.Contains("assets/resource") && source.Lists.Contains("assets/resource/pipeline"));
             Assert(result.RootIndex == "project" && result.ExecutionView.GetProperty("Tasks").GetArrayLength() == 1);
             var facts = Json(result.Assets.Single(asset => asset.Name == "source-observations").Content);
-            Assert(facts["resourceArchiveRequired"]!.GetValue<bool>() && facts["resourceTrees"]![0]!.GetValue<string>() == "assets/resource");
-            Assert(result.ResourceTrees is { Count: 1 } && result.ResourceTrees[0] == new SourceResourceTree("resource-0", "assets/resource"));
+            Assert(facts["resourceTrees"]![0]!.GetValue<string>() == "assets/resource");
+            Assert(result.ResourceTrees is { Count: 1 } &&
+                result.ResourceTrees[0] == new SourceResourceTree("resource-0", "assets/resource") { ReadOnlySource = true });
         });
         run("sdk-provider-returns-one-closed-dag-and-bounded-assets-without-hydrating-native-files", () => {
             var source = SelectedSourceFixture.Create(true); var result = Compile(source);

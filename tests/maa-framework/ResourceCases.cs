@@ -9,39 +9,61 @@ internal static class ResourceCases
     {
         var root = output + ".resources"; Directory.CreateDirectory(root);
         string NewRoot() { var path = Path.Combine(root, Guid.NewGuid().ToString("N")); Directory.CreateDirectory(path); return path; }
-        run("resources-materialize-complete-pages-chunks-empty-files-and-hold-original-bytes", () => {
+        run("read-only-resource-source-uses-no-pages-chunks-or-working-copy", () => {
+            var source = new Source();
+            var path = NewRoot();
+            var sourceRoot = NewRoot();
+            var sourceDirectory = Path.Combine(sourceRoot, "assets/resource");
+            Directory.CreateDirectory(sourceDirectory);
+            var image = Path.Combine(sourceDirectory, "large.png");
+            File.WriteAllBytes(image, new byte[300000]);
+            using var resources = Read(source, path, sourceRoot, programInputs: false);
+            BundleCases.Assert(source.Pages == 0 && source.Chunks == 0 &&
+                resources.Directories.SequenceEqual([Path.GetFullPath(sourceDirectory)]) && !Directory.Exists(resources.ProjectRoot));
+            File.WriteAllBytes(image, [37]);
+            BundleCases.Assert(File.ReadAllBytes(image).SequenceEqual(new byte[] { 37 }));
+        });
+        run("program-inputs-materialize-complete-pages-chunks-empty-files-and-hold-original-bytes", () => {
             var source = new Source(); var path = NewRoot();
-            using var resources = Read(source, path);
+            using var resources = Read(source, path, NewRoot());
             BundleCases.Assert(source.Pages == 2 && source.Chunks > source.Contents.Count && resources.Directories.Count == 1);
             foreach (var item in source.Contents)
-                BundleCases.Assert(File.ReadAllBytes(Path.Combine(resources.Directories[0], item.Key)).AsSpan().SequenceEqual(item.Value));
-            Denied(() => File.WriteAllText(Path.Combine(resources.Directories[0], "pipeline/large.json"), "changed"));
-            Denied(() => Directory.Move(resources.Directories[0], resources.Directories[0] + ".moved"));
-            Denied(() => Read(new Source(), path).Dispose());
+                BundleCases.Assert(File.ReadAllBytes(Path.Combine(resources.ProjectRoot, item.Key)).AsSpan().SequenceEqual(item.Value));
+            Denied(() => File.WriteAllText(Path.Combine(resources.ProjectRoot, "pipeline/large.json"), "changed"));
+            Denied(() => Directory.Move(resources.ProjectRoot, resources.ProjectRoot + ".moved"));
+            Denied(() => Read(new Source(), path, NewRoot()).Dispose());
             resources.RequireCurrent(); resources.Dispose(); Denied(resources.RequireCurrent);
         });
         foreach (var fault in new[] { "fingerprint", "tree-path", "extra-tree", "tree-name", "count", "page-index", "page-fingerprint",
             "case-alias", "escape", "device-name", "stream", "missing-parent", "root-file", "file-digest", "empty-digest",
             "chunk", "offset", "chunk-fingerprint", "file-length", "budget" })
-            run("resources-reject-unbound-" + fault, () => Denied(() => Read(new Source { Fault = fault }, NewRoot()).Dispose()));
+            run("program-inputs-reject-unbound-" + fault, () => Denied(() => Read(new Source { Fault = fault }, NewRoot(), NewRoot()).Dispose()));
         run("resources-stop-workspace-admission-before-further-file-reads", () => {
             var source = new Source(); var count = 0;
-            Denied(() => MaaFrozenResources.CreateAsync(source, Source.Fingerprint, ["assets/resource"], NewRoot(),
-                () => { if (++count > 5) throw new OperationCanceledException(); }, default).GetAwaiter().GetResult().Dispose());
+            var sourceRoot = NewRoot();
+            Directory.CreateDirectory(Path.Combine(sourceRoot, "assets/resource"));
+            Denied(() => MaaFrozenResources.CreateAsync(source, source.Manifest(sourceRoot, true), Source.Fingerprint, ["assets/resource"], NewRoot(),
+                () => { if (++count > 5) throw new OperationCanceledException(); }, default, programInputs: true).GetAwaiter().GetResult().Dispose());
             BundleCases.Assert(source.Chunks < source.Contents.Count);
         });
         run("resources-recheck-workspace-after-a-file-chunk-arrives", () => {
             var current = true;
             var source = new Source { BeforeChunkReturn = () => current = false };
             var path = NewRoot();
-            Denied(() => MaaFrozenResources.CreateAsync(source, Source.Fingerprint, ["assets/resource"], path,
-                () => { if (!current) throw new IOException("resource_workspace_revoked"); }, default).GetAwaiter().GetResult().Dispose());
+            var sourceRoot = NewRoot();
+            Directory.CreateDirectory(Path.Combine(sourceRoot, "assets/resource"));
+            Denied(() => MaaFrozenResources.CreateAsync(source, source.Manifest(sourceRoot, true), Source.Fingerprint, ["assets/resource"], path,
+                () => { if (!current) throw new IOException("resource_workspace_revoked"); }, default, programInputs: true).GetAwaiter().GetResult().Dispose());
             BundleCases.Assert(source.Chunks == 1);
             BundleCases.Assert(Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories).All(file => new FileInfo(file).Length == 0));
         });
     }
-    private static MaaFrozenResources Read(Source source, string path) =>
-        MaaFrozenResources.CreateAsync(source, Source.Fingerprint, ["assets/resource"], path, () => { }, default).GetAwaiter().GetResult();
+    private static MaaFrozenResources Read(Source source, string path, string sourceRoot, bool programInputs = true)
+    {
+        Directory.CreateDirectory(Path.Combine(sourceRoot, "assets/resource"));
+        return MaaFrozenResources.CreateAsync(source, source.Manifest(sourceRoot, programInputs), Source.Fingerprint,
+            ["assets/resource"], path, () => { }, default, programInputs).GetAwaiter().GetResult();
+    }
     private static void Denied(Action action)
     {
         try { action(); }
@@ -76,12 +98,13 @@ internal static class ResourceCases
             }
             return entries;
         }
-        public Task<ExecutionProjectResponse> ManifestAsync(CancellationToken cancellation)
+        internal ExecutionProjectResponse Manifest(string sourceRoot, bool programInputs)
         {
-            var trees = new[] { new ExecutionProjectResponseTreesItem { Name = Fault == "tree-name" ? "different" : "resource-0",
-                Path = Fault == "tree-path" ? "other" : "assets/resource", EntryCount = Entries().Length + (Fault == "count" ? 1 : 0) } };
-            return Task.FromResult(Response("manifest") with { Fingerprint = Fault == "fingerprint" ? new string('e', 64) : Fingerprint,
-                Trees = Fault == "extra-tree" ? [trees[0], trees[0] with { Name = "resource-1" }] : trees });
+            var tree = new ExecutionProjectResponseTreesItem { Name = Fault == "tree-name" ? "different" : "program-input",
+                Path = Fault == "tree-path" ? "other" : "", EntryCount = Entries().Length + (Fault == "count" ? 1 : 0) };
+            return Response("manifest") with { Fingerprint = Fault == "fingerprint" ? new string('e', 64) : Fingerprint,
+                ReadOnlyResources = new() { SourceRoot = sourceRoot, Paths = ["assets/resource"] },
+                Trees = !programInputs ? [] : Fault == "extra-tree" ? [tree, tree with { Name = "other" }] : [tree] };
         }
         public Task<ExecutionProjectResponse> TreeAsync(string name, long index, CancellationToken cancellation)
         {

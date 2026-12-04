@@ -70,7 +70,7 @@ internal sealed class MaaSelectedFiles(ISelectedSource source, CancellationToken
         kind = "maa-selected-source-observations", version = 1,
         directories = directories.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => new { path = pair.Key, pair.Value.Exists, pair.Value.Entries }).ToArray(),
         absentFiles = missing.Order(StringComparer.Ordinal).ToArray(), configurations = configurations?.Metadata ?? [],
-        resourceTrees = ResourceTrees.ToArray(), programPaths = ProgramPaths.ToArray(), resourceArchiveRequired = true }, 4 * 1024 * 1024);
+        resourceTrees = ResourceTrees.ToArray(), programPaths = ProgramPaths.ToArray() }, 4 * 1024 * 1024);
     }
     internal MaaSourceSet Snapshot() => new(files.Values.ToArray(), Paths, MaaCompilationBundle.Hash(Observations()),
         configured.Where(path => files.ContainsKey(path)).Select(path => configurations!.Bind(path, files[path].Sha256)).ToArray());

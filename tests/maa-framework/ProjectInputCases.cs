@@ -67,7 +67,7 @@ internal static class ProjectInputCases
             Result = MaaCompilerAssets.Create(Bundle, new MaaSelectedFiles(SelectedSourceFixture.Create(), default));
             contents = Result.Assets.ToDictionary(asset => asset.Name, asset => asset.Content.ToArray(), StringComparer.Ordinal);
         }
-        internal MaaWorkerProject Read() => MaaProjectInputs.ReadAsync(this, default).GetAwaiter().GetResult();
+        internal MaaWorkerProject Read() => MaaProjectInputs.ReadAsync(this, ManifestAsync(default).GetAwaiter().GetResult(), default).GetAwaiter().GetResult();
         internal void Replace(string name, Action<JsonObject> edit)
         {
             var document = MaaJson.Read(contents[name]);
