@@ -14,7 +14,7 @@
 
 ## 工程与安全
 
-插件只通过公开 SDK 与宿主交互：普通状态通过 Documents/CAS 保存，秘密通过专用端口读写。遇到未知提交结果时仅做只读核对；取消、scope 撤销、晚到结果与 writer 停止均须维持原有归属。详细约束分别由[系统架构](docs/architecture/overview.md)、[managed 指南](docs/authors/managed-extensions.md)与[专项指南](docs/authors/specialized-adapters.md)维护。
+所有业务代码必须遵守[性能优先编码与校验边界规范](docs/development/coding-standards.md)，以性能为最优先并仅在绝对必要的外部与安全边界加入校验，避免银行级过度防御。插件只通过公开 SDK 与宿主交互：普通状态通过 Documents/CAS 保存，秘密通过专用端口读写。遇到未知提交结果时仅做只读核对；取消、scope 撤销、晚到结果与 writer 停止均须维持原有归属。详细约束分别由[系统架构](docs/architecture/overview.md)、[managed 指南](docs/authors/managed-extensions.md)与[专项指南](docs/authors/specialized-adapters.md)维护。
 
 手写文本统一使用 UTF-8 编码与 LF 换行。代码审查须核对命名、功能内聚与跨文件调用成本，保留公开契约、固定外部签名与动态加载入口；注释重点解释非显而易见的设计原因。生成的 bundle、本地化 JSON 与 SDK 锁统一通过当前生成器更新。
 

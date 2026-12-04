@@ -36,6 +36,8 @@ managed 插件注册的能力并非无限授权，每次调用仍受当前 Host 
 
 ## 数据、秘密与配置恢复边界
 
+Host 将插件文档与图片写入 `runtime/data/plugins/<extensionId>/`，由公开 Documents 与 Images 能力管理版本、引用和发布。插件运行包与安装回执由 Host 持有，第三方凭据由专用 Secrets 能力保存。
+
 - **普通状态与秘密**：普通数据以 Host Documents/CAS 为权威，敏感凭据以 Secrets / SecretDocuments 为权威，运行结果与任务配置分开存储。读取或解析失败绝不生成空白可写状态；遇到未知格式保留原字节并明确报错，不自动降级旧协议。前端草稿与即时设置生命周期见[状态与拥有期](../development/frontend.md#状态与拥有期)。注：上游软件自身受支持的旧版配置格式属于外部兼容范围，是否保留由支持矩阵与真实消费方决定，不凭命名含 `legacy`/`fallback` 机械判定。
 - **配置同步与重试**：插件只提议配置补丁，由 Host 核对资源、修订、SHA、expected 值与操作身份并统一执行工作副本准备、停止 writer、进度采集与原现场还原。普通失败重试的活动配置由 Host 接续；专项重试只输出冻结范围内的安全子集。未知、partial 或无法证明幂等的外部提交绝不因恢复界面而自动重放；所有故障诊断码必须具备真实消费方。
 - **公共 SDK 锁定**：Host 的 schema、真实 .NET/前端公共 API 与 UI 元数据为唯一权威；本仓通过 `import_sdk.py` 维护 `contracts/sdk-source-lock.json` 锁定 SDK 版本、契约指纹、原包摘要与 Host 源码快照，不在本仓重复镜像契约文件。产品版本、SDK 版本、格式版本与契约指纹各自独立管理，详见[SDK 输入](../development/building.md#sdk-输入)。构建与验证输入输出均放仓外，未提交候选记 `local-uncommitted`。

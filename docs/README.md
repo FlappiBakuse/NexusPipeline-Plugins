@@ -12,7 +12,7 @@
 | 配置游戏签到、凭据与计划 | [游戏签到指南](user/game-checkin.md) |
 | 排查常见问题与异常 | [插件故障处理](user/troubleshooting.md) |
 | 首次参与插件开发与构建 | [插件开发入门](getting-started/development.md) |
-| 了解协作流程与提交审查 | [贡献指南](../CONTRIBUTING.md) |
+| 了解协作流程、编码规范与提交审查 | [贡献指南](../CONTRIBUTING.md)、[编码规范](development/coding-standards.md) |
 | AI Agent 定位模块与检查项 | [AGENTS](../AGENTS.md) → [任务地图](agents/README.md) |
 
 ## 主题与权威来源
@@ -24,6 +24,7 @@
 | 专项四阶段协议、发现与 CAS | [专项指南](authors/specialized-adapters.md) | `adapter`、`sources.json`、`extension.json` |
 | 上游版本身份与测试预期依据 | [上游依据](reference/upstream-oracles.md) | 各插件 `upstream.json`（本页仅作索引） |
 | 共享 UI 控件与前端状态 | [前端开发](development/frontend.md) | `frontend/src`、`frontend-ui`、公开 SDK |
+| 性能优先与校验边界 | [编码规范](development/coding-standards.md) | 插件侧边界清单、四问自检与过度防御禁令 |
 | SDK 导入、切片构建、本地化与打包 | [构建指南](development/building.md) | `tooling`、`contracts/sdk-source-lock.json` |
 | 验证场景选择、命令与结果口径 | [验证指南](development/validation.md) | `tests` 与当前测试 runner |
 | Maa 专项与框架直驱的覆盖归属 | [Maa 覆盖](reference/maa-coverage.md) | 各自 `sources.json` 与 compiler/worker |
