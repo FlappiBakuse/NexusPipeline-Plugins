@@ -7,7 +7,7 @@ import { CredentialFields } from './credential-fields.js';
 import { gameSettingsEntry, taskBasicFields, taskGameFields, taskSchedules } from './task-fields.js';
 import { createIdentity } from '../../../frontend-ui/src/identity.js';
 import { draftPresentation } from '../../../frontend-ui/src/draft-presentation.js';
-import { credentialDraft, discardDraftLogins, editorDraft, openDraft } from './editor-draft.js';
+import { credentialDraft, discardDraftLogins, editorDraft, openDraft, ordinaryTask } from './editor-draft.js';
 import { observeOperation, type Observation } from '../../../frontend-ui/src/operation-observer.js';
 
 export async function openTaskEditor(
@@ -16,7 +16,8 @@ export async function openTaskEditor(
   state: CheckInState,
   task: CheckInTask | undefined,
   saved: (next: CheckInState) => void,
-  t: Translate
+  t: Translate,
+  onClose: () => void
 ) {
   const { scope, state: retained } = editorDraft(surface.drafts, task?.id, ports);
   const presentation = draftPresentation(scope, !!task, t);
@@ -57,13 +58,16 @@ export async function openTaskEditor(
     }
     const id = retained.editor?.editorSessionId;
     retained.editor = undefined;
-    retained.draft = undefined; retained.baseline = undefined;
+    retained.draft = undefined; retained.baseline = undefined; retained.gamePage = undefined;
     if (id) void (loginSettlement ?? Promise.resolve()).then(() => ports.closeEditor(id))
       .catch(() => console.error('checkin_editor_cleanup_unavailable'));
   };
   const cleanup = () => {
     if (closed) return;
     closed = true;
+    retained.gamePage = undefined;
+    retained.scheduleExpanded = undefined;
+    onClose();
     visibility();
     if (credentials?.dispose()) loginSettlement = credentials.waitForPending();
     releaseEditor();
@@ -116,16 +120,26 @@ export async function openTaskEditor(
         schedules: [],
         notification: { enabled: false, notificationTaskIds: [] }
       };
-  retained.baseline ??= JSON.stringify(draft);
+  retained.baseline ??= structuredClone(draft);
+  const taskConflict = () =>
+    draft.id !== undefined &&
+    retained.baseRevision !== undefined &&
+    retained.baseRevision !== state.configurationRevision &&
+    (!taskDraft || JSON.stringify(ordinaryTask(taskDraft)) !== JSON.stringify(ordinaryTask(retained.baseline!)));
+  if (taskConflict()) {
+    owner.say('签到任务已被其他端修改，草稿已保留，请核对后重新编辑。', true);
+  }
   const credentialsDraft = credentialDraft(scope);
   presentation.edited = () => {
-    return JSON.stringify(retained.draft) !== retained.baseline || presentation.state.changed ||
+    return JSON.stringify(retained.draft) !== JSON.stringify(retained.baseline) || presentation.state.changed ||
       [...credentialsDraft.inputs.values()].some(value => !!value) ||
       [...credentialsDraft.actions.values()].some(action => action.action !== 'keep') || !!retained.pending;
   };
   credentials = new CredentialFields(panel, ports, editor, false, next => { retained.editor = next; });
+  const stopGuard = scope.guardCancel(() => !credentials!.loginPending);
   const pages = taskEditorPages(panel, dialog, title, state, draft, credentials, () => visible,
-    () => !retained.busy && !retained.pending, () => update());
+    () => !retained.busy && !retained.pending, () => { retained.gamePage = pages.showingGames(); update(); },
+    retained.baseline.schedules.map(schedule => schedule.id), retained.scheduleExpanded ??= Object.create(null));
   showPage = pages.visibility;
   presentation.attach(dialog.body, visible);
   dialog.signal.addEventListener('abort', () => presentation.detach(), { once: true });
@@ -161,6 +175,10 @@ export async function openTaskEditor(
   observeVisibility = observer.setVisible;
   const save = button(panel, dialog.footer, '保存', async () => {
     if (retained.busy || retained.pending) return;
+    if (taskConflict()) {
+      owner.say('签到任务已被其他端修改，草稿已保留，请核对后重新编辑。', true);
+      return;
+    }
     if (!validate(draft, state)) {
       pages.showMissingGames();
       return;
@@ -231,14 +249,16 @@ export async function openTaskEditor(
   const stop = scope.onChanged(update);
   const invalidations = ports.subscribe(observer.wake);
   const settlement = scope.onSettled(reason => { if (reason === 'saved') dialog.close('saved'); });
-  dialog.signal.addEventListener('abort', () => { stop(); invalidations(); settlement(); }, { once: true });
+  dialog.signal.addEventListener('abort', () => { stopGuard(); stop(); invalidations(); settlement(); }, { once: true });
   update();
+  if (retained.gamePage) pages.openGames();
   observer.setVisible(visible);
   return dialog.close;
 }
 
 function taskEditorPages(panel: Panel, dialog: PluginModal, title: string, state: CheckInState, draft: TaskDraft,
-  credentials: CredentialFields, visible: () => boolean, canEdit: () => boolean, changed: () => void) {
+  credentials: CredentialFields, visible: () => boolean, canEdit: () => boolean, changed: () => void, scheduleBaseline: string[],
+  scheduleExpanded: Record<string, boolean>) {
   const editorId = createIdentity(), url = window.location.href;
   let inGames = false, returning = false, parentScroll = 0, restoreFocus = false, credentialVisible = false;
   const main = document.createElement('div'), details = document.createElement('div');
@@ -259,7 +279,7 @@ function taskEditorPages(panel: Panel, dialog: PluginModal, title: string, state
   const entry = gameSettingsEntry(panel, entryGroup);
   const description = entry.getAttribute('aria-describedby')!;
   entryGroup.append(missing);
-  taskSchedules(panel, main, state, draft);
+  taskSchedules(panel, main, state, draft, scheduleBaseline, scheduleExpanded);
   const firstGame = taskGameFields(panel, details, state, draft, credentials, () => {
     if (hasGames(draft)) clearError();
   });
@@ -306,11 +326,12 @@ function taskEditorPages(panel: Panel, dialog: PluginModal, title: string, state
     returning = true;
     history.back();
   };
-  entry.addEventListener('click', () => {
+  const openGames = () => {
     if (!canEdit() || window.location.href !== url) return;
     if (!ownsEntry(history.state)) history.pushState({ ...history.state, checkinEditorView: editorId }, '');
     showGames(true);
-  }, { signal: panel.signal });
+  };
+  entry.addEventListener('click', openGames, { signal: panel.signal });
   ancestor.addEventListener('click', (event) => { event.preventDefault(); back(); }, { signal: panel.signal });
   window.addEventListener('popstate', (event) => {
     returning = false;
@@ -321,6 +342,7 @@ function taskEditorPages(panel: Panel, dialog: PluginModal, title: string, state
   }, { once: true });
   return {
     back,
+    openGames,
     showingGames: () => inGames,
     visibility,
     showMissingGames() {

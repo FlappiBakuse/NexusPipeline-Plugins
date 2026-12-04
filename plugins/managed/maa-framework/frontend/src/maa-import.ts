@@ -2,6 +2,8 @@ import { createIdentity } from '../../../frontend-ui/src/identity';
 import { choice, confirm, field, type Panel } from '../../../frontend-ui/src/elements.js';
 import type { MaaEditorState, MaaPorts, MaaProfile } from './ports.js';
 
+type ImportDraft = { kind: string; path: string; instance: string; mode: 'new' | 'overwrite' };
+
 export class MaaImport {
   private readonly state;
 
@@ -15,9 +17,15 @@ export class MaaImport {
     private readonly check: () => void,
     private readonly applyProfile: (profile: MaaProfile) => void
   ) {
-    this.state = panel.drafts.retain('import', () => ({ kind: 'mxu', path: '', instance: '',
-      mode: 'new' as 'new' | 'overwrite', generation: 0, initialized: false,
-      pending: undefined as { profile?: MaaProfile; details: unknown; key: string } | undefined }));
+    this.state = panel.drafts.retain('import', () => {
+      const tray = panel.drafts.child('import').retain<{ restored?: ImportDraft; capture?: () => ImportDraft }>('tray:ordinary', () => ({}));
+      const state = { kind: 'mxu', path: '', instance: '', mode: 'new' as ImportDraft['mode'],
+        generation: 0, initialized: !!tray.restored,
+        pending: undefined as { profile?: MaaProfile; details: unknown; key: string } | undefined, ...tray.restored };
+      delete tray.restored;
+      tray.capture = () => ({ kind: state.kind, path: state.path, instance: state.instance, mode: state.mode });
+      return state;
+    });
   }
 
   initialize(overwrite: boolean): void {

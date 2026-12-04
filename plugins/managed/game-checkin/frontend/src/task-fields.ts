@@ -167,7 +167,8 @@ export function taskGameFields(
   return firstGame;
 }
 
-export function taskSchedules(panel: Panel, parent: HTMLElement, state: CheckInState, draft: TaskDraft): void {
+export function taskSchedules(panel: Panel, parent: HTMLElement, state: CheckInState, draft: TaskDraft, baseline: string[],
+  expanded: Record<string, boolean>): void {
   const section = document.createElement('div');
   section.className = 'checkin-schedules';
   const heading = document.createElement('h3');
@@ -186,12 +187,11 @@ export function taskSchedules(panel: Panel, parent: HTMLElement, state: CheckInS
   const list = document.createElement('nexus-sortable-list') as UiElement<'nexus-sortable-list'>;
   list.className = 'checkin-schedule-list';
   const rows = new Map<string, { element: UiElement<'nexus-schedule-card'>; owner: AbortController }>();
-  const existing = new Set(panel.drafts.retain('schedule-baseline',
-    () => ({ ids: draft.schedules.map(schedule => schedule.id) })).ids);
+  const existing = new Set(baseline);
   const refresh = () => {
     list.ids = draft.schedules.map((schedule) => schedule.id);
     draft.schedules.forEach((schedule, index) => {
-      if (!rows.has(schedule.id))
+      if (!rows.has(schedule.id)) {
         rows.set(
           schedule.id,
           scheduleRow(
@@ -201,13 +201,19 @@ export function taskSchedules(panel: Panel, parent: HTMLElement, state: CheckInS
               rows.get(schedule.id)?.owner.abort();
               rows.get(schedule.id)?.element.remove();
               rows.delete(schedule.id);
+              delete expanded[schedule.id];
               draft.schedules = draft.schedules.filter((item) => item.id !== schedule.id);
               if (!existing.has(schedule.id)) draftPresentation(panel.drafts, !!draft.id, panel.t).discardNewItem(schedule.id);
               refresh();
             },
-            !existing.has(schedule.id)
+            expanded[schedule.id] ?? !existing.has(schedule.id)
           )
         );
+        const row = rows.get(schedule.id)!;
+        row.element.addEventListener('nexus-toggle', event => {
+          expanded[schedule.id] = (event as CustomEvent<{ expanded: boolean }>).detail.expanded;
+        }, { signal: row.owner.signal });
+      }
       const row = rows.get(schedule.id)!;
       row.element.index = index + 1;
       if (list.children[index] !== row.element) list.insertBefore(row.element, list.children[index] ?? null);

@@ -59,6 +59,26 @@ export async function activitySurfaceCases({page,test}) {
       await page.evaluate(() => window.fixture.dispose());
     }
   });
+  await test('activity tray reclaim restores the settings dialog and unsaved values', async () => {
+    await mount();
+    await page.getByRole('button', { name: '活动设置', exact: true }).click();
+    await page.getByRole('switch', { name: '原神', exact: true }).click();
+    await choose(page.locator('nexus-select[aria-label="蔚蓝档案 内容进度"]'), 'jp');
+    await page.locator('.activity-game-row[data-item-id="honkai-star-rail"] nexus-drag-handle').press('ArrowUp');
+    await page.getByRole('spinbutton').fill('47');
+    await page.evaluate(() => window.fixture.reclaim());
+    await page.locator('.activity-settings').waitFor();
+    if (await page.getByRole('spinbutton').inputValue() !== '47' ||
+        await page.getByRole('switch', { name: '原神', exact: true }).getAttribute('aria-checked') !== 'false' ||
+        !await page.evaluate(() => window.activityWrites === 0 &&
+          document.querySelector('.activity-settings nexus-sortable-list').ids[0] === 'honkai-star-rail'))
+      throw Error('Activity settings were lost or submitted during tray reclaim');
+    await page.locator('nexus-modal').getByRole('button', { name: '保存', exact: true }).click();
+    await page.locator('nexus-modal').waitFor({ state: 'detached' });
+    if (!await page.evaluate(() => window.activityWrites === 1 && window.activityState.rotationSeconds === 47 &&
+      window.activityState.progressions['blue-archive'] === 'jp')) throw Error('Restored activity settings could not be saved');
+  });
+
   await test('activity error toast translates across live locale changes', async () => {
     await mount();
     await page.evaluate(() => { window.fixture.ports.refreshAll = async () => { throw Error('activity_state_invalid'); }; });

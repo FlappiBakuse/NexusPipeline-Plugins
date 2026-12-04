@@ -1,4 +1,53 @@
 export async function activityLifecycle({ page, test }) {
+  await test('activity carousel arms a single deadline and cancels it when hidden', async () => {
+    await page.evaluate(async () => {
+      const set = window.setTimeout, clear = window.clearTimeout;
+      const now = performance.now.bind(performance);
+      const timers = new Map();
+      let elapsed = 0;
+      performance.now = () => now() + elapsed;
+      window.setTimeout = (callback, delay, ...args) => {
+        if (delay < 9900 || delay > 10000) return set(callback, delay, ...args);
+        const id = set(() => {}, 3600000);
+        timers.set(id, () => callback(...args));
+        return id;
+      };
+      window.clearTimeout = id => { timers.delete(id); clear(id); };
+      const first = { id: 'one', game: 'genshin-impact', server: 'CN', enabled: true, cacheState: 'fresh',
+        overview: { title: 'First' }, events: [] };
+      const second = { ...first, id: 'two', game: 'honkai-star-rail', overview: { title: 'Second' } };
+      const state = { revision: 1, settingsRevision: 1, rotationSeconds: 10, selectedFeedIds: ['one', 'two'],
+        gameOrder: [first.game, second.game], pauseOnHover: true, pauseOnInteraction: true, feeds: [first, second] };
+      const active = () => [...document.querySelectorAll('.activity-indicator')].findIndex(button => button.ariaCurrent === 'true');
+      function advance() {
+        if (timers.size !== 1) throw Error('Expected one rotation deadline');
+        const [[id, callback]] = timers;
+        window.clearTimeout(id);
+        elapsed += 10000;
+        callback();
+      }
+      try {
+        await window.testMount('game-activities', {
+          readState: async () => state, subscribe: () => () => {}
+        }, 'overview.cards');
+        if (active() !== 0) throw Error('Wrong initial slide');
+        advance();
+        if (active() !== 1) throw Error('Rotation did not advance');
+        window.fixture.hide();
+        if (timers.size !== 0) throw Error('Hidden carousel kept its deadline');
+        window.fixture.show();
+        advance();
+        if (active() !== 0) throw Error('Rotation did not resume');
+        window.fixture.dispose();
+        if (timers.size !== 0) throw Error('Unmounted carousel kept its deadline');
+      } finally {
+        for (const id of timers.keys()) clear(id);
+        window.setTimeout = set;
+        window.clearTimeout = clear;
+        performance.now = now;
+      }
+    });
+  });
   await test('activity carousel discards replaced locale bindings', async () => {
     const result = await page.evaluate(async () => {
       const feed = { id: 'one', game: 'genshin-impact', server: 'CN', enabled: true, cacheState: 'fresh',

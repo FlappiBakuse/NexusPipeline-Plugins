@@ -35,6 +35,22 @@ export async function mountEditor(page, draft = false) {
 }
 
 export async function maaEditorCases({ page, test }) {
+  await test('Maa tray reclaim restores ordinary project fields and clears protected inputs', async () => {
+    await mountEditor(page);
+    await page.getByRole('textbox', { name: 'Credentials / user', exact: true }).fill('tray-user');
+    await page.getByRole('textbox', { name: '导入源相对路径（只读）', exact: true }).fill('source/user.json');
+    await page.locator('nexus-text-input[data-sensitive] input').fill('synthetic-tray-secret');
+    const encoded = await page.evaluate(() => window.fixture.reclaim());
+    if (encoded.includes('synthetic-tray-secret') || encoded.includes('protectedInputs')) throw Error('Maa stored private inputs');
+    const ordinary = page.getByRole('textbox', { name: 'Credentials / user', exact: true });
+    await ordinary.waitFor();
+    if (await ordinary.inputValue() !== 'tray-user' ||
+        await page.getByRole('textbox', { name: '导入源相对路径（只读）', exact: true }).inputValue() !== 'source/user.json' ||
+        await page.locator('nexus-text-input[data-sensitive] input').inputValue() !== '' ||
+        !await page.evaluate(() => window.maaWrites.length === 0))
+      throw Error('Maa tray restore lost ordinary form input or retained a protected value');
+  });
+
   await test('Maa new binding discovers sources and retains configuration for its outer account save', async () => {
     await mountEditor(page, true);
     await page.getByRole('textbox', { name: 'Credentials / user', exact: true }).fill('draft-user');

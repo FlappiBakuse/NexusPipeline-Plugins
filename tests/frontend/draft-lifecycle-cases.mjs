@@ -141,6 +141,75 @@ export async function draftLifecycleCases({ page, test }) {
     if (await page.locator('nexus-toast.draft-restored-toast:visible').count()) throw Error('Cancellation retained a recovery reminder');
   });
 
+  await test('checkin tray reclaim reopens the task with its ordinary edits and clean credentials', async () => {
+    await page.evaluate(async () => {
+      const task = { id: 'existing-task', name: 'Saved task', remark: 'Saved note', enabled: true, games: { cn: ['game'] },
+        schedules: [{ id: 'schedule-one', days: [1], enabled: true, time: '09:00' }],
+        notification: { enabled: false, notificationTaskIds: [] }, isRunning: false, nextRunAt: null, recentRun: null };
+      const state = { revision: 1, configurationRevision: 1, timeZoneId: 'Asia/Tokyo', tasks: [task],
+        platforms: [{ id: 'cn', name: 'CN', games: [{ id: 'game', name: 'Game' }] }], notificationTasks: [] };
+      window.trayEditors = 0; window.traySubscriptions = 0; window.trayCloses = [];
+      await window.testMount('game-checkin', { readState: async () => state,
+        subscribe: () => { window.traySubscriptions++; return () => { window.traySubscriptions--; }; },
+        openEditor: async () => ({ editorSessionId: 'checkin-editor-' + (++window.trayEditors), task,
+          fields: { cn: { configured: false, fieldGeneration: 0 } } }),
+        closeEditor: async id => { window.trayCloses.push(id); }, hasRevealGrant: async () => false }, 'route');
+    });
+    await page.getByRole('button', { name: '编辑签到', exact: true }).click();
+    await page.getByRole('textbox', { name: '任务名称', exact: true }).fill('Tray task');
+    await page.getByRole('textbox', { name: '备注', exact: true }).fill('Tray note');
+    await page.getByRole('switch', { name: '启用此任务', exact: true }).click();
+    await page.locator('nexus-schedule-card').getByRole('button', { expanded: false }).click();
+    await page.locator('nexus-schedule-card').evaluate(card => card.dispatchEvent(new CustomEvent('nexus-schedule-change',
+      { detail: { weekdays: [2, 3], time: '13:45', enabled: false } })));
+    await page.getByRole('button', { name: '游戏自动签到', exact: true }).click();
+    const credential = page.locator('.checkin-credential nexus-text-input input');
+    await credential.fill('synthetic-tray-cookie');
+    const encoded = await page.evaluate(() => window.fixture.reclaim());
+    if (/synthetic-tray-cookie|checkin-editor-1/.test(encoded)) throw Error('Check-in serialized a credential or session');
+    await credential.waitFor();
+    if (await credential.inputValue() !== '') throw Error('Check-in restored the old credential');
+    await page.getByRole('button', { name: '返回上级', exact: true }).click();
+    if (await page.getByRole('textbox', { name: '任务名称', exact: true }).inputValue() !== 'Tray task' ||
+        await page.getByRole('textbox', { name: '备注', exact: true }).inputValue() !== 'Tray note' ||
+        await page.getByRole('switch', { name: '启用此任务', exact: true }).getAttribute('aria-checked') !== 'false' ||
+        !await page.locator('nexus-schedule-card').evaluate(card =>
+          card.expanded && card.time === '13:45' && JSON.stringify(card.weekdays) === '[2,3]' && !card.enabled) ||
+        !await page.evaluate(() => window.trayEditors === 2 && window.traySubscriptions === 2 &&
+          window.trayCloses.includes('checkin-editor-1'))) throw Error('Check-in draft values, session or subscriptions were not restored correctly');
+  });
+
+  await test('checkin tray reclaim blocks overwriting a task modified elsewhere', async () => {
+    await page.evaluate(async () => {
+      let currentRevision = 1;
+      let task = { id: 'existing-task', name: 'Saved task', remark: 'Saved note', enabled: true, games: { cn: ['game'] },
+        schedules: [{ id: 'schedule-one', days: [1], enabled: true, time: '09:00' }],
+        notification: { enabled: false, notificationTaskIds: [] }, isRunning: false, nextRunAt: null, recentRun: null };
+      window.conflictSaves = 0;
+      window.mutateServerTask = () => { currentRevision = 2; task = { ...task, enabled: false }; };
+      await window.testMount('game-checkin', {
+        readState: async () => ({ revision: currentRevision, configurationRevision: currentRevision, timeZoneId: 'Asia/Tokyo',
+          tasks: [task], platforms: [{ id: 'cn', name: 'CN', games: [{ id: 'game', name: 'Game' }] }], notificationTasks: [] }),
+        subscribe: () => () => {},
+        openEditor: async () => ({ editorSessionId: 'checkin-conflict-' + currentRevision, task,
+          fields: { cn: { configured: false, fieldGeneration: 0 } } }),
+        closeEditor: async () => {},
+        saveTask: async () => { window.conflictSaves++; throw Error('must not overwrite'); },
+        hasRevealGrant: async () => false
+      }, 'route');
+    });
+    await page.getByRole('button', { name: '编辑签到', exact: true }).click();
+    await page.getByRole('textbox', { name: '备注', exact: true }).fill('Local remark edit');
+    await page.evaluate(() => { window.mutateServerTask(); });
+    await page.evaluate(() => window.fixture.reclaim());
+    await page.getByRole('button', { name: '保存', exact: true }).click();
+    const toastMessage = await page.locator('.checkin-editor nexus-toast.plugin-status').evaluate(el => el.message);
+    if (await page.evaluate(() => window.conflictSaves) !== 0 ||
+        await page.getByRole('textbox', { name: '备注', exact: true }).inputValue() !== 'Local remark edit' ||
+        !String(toastMessage || '').includes('已被其他端修改'))
+      throw Error('Check-in reclaimed draft overwrote or lost conflict notice: ' + toastMessage);
+  });
+
   await test('checkin login reopen waits for cancellation and starts with empty inputs', async () => {
     await page.evaluate(async () => {
       let generation = 0, active;

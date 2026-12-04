@@ -6,8 +6,13 @@ import { button } from '../../../frontend-ui/src/elements.js';
 import { createModal } from '../../../frontend-ui/src/modal.js';
 import type { ActivityFeed, ActivityState } from './ports.js';
 import { activityGames, gameName } from './activity-labels.js';
-import type { SettingsWrites } from '../../../frontend-ui/src/settings-writes.js';
+import { rebaseSettings, type SettingsWrites } from '../../../frontend-ui/src/settings-writes.js';
 import { surfaceToast } from '../../../frontend-ui/src/toast.js';
+
+const readSettings = (value: ActivityState) => ({ selectedFeedIds: [...value.selectedFeedIds],
+  gameOrder: [...(value.gameOrder || [])], progressions: { ...value.progressions }, rotationSeconds: value.rotationSeconds });
+type Settings = ReturnType<typeof readSettings>;
+export type ActivitySettingsDraft = { baseline: Settings; draft: Settings; rotationSeconds: number | null };
 
 export function openActivitySettings(
   panel: Panel,
@@ -15,14 +20,15 @@ export function openActivitySettings(
   locale: string,
   writer: SettingsWrites<ActivityState>,
   update: (state: ActivityState) => void,
-  onClose: () => void
+  onClose: () => void,
+  restored: ActivitySettingsDraft | undefined,
+  visible: boolean
 ) {
-  const modal = createModal(panel, '活动设置', true, onClose);
+  const modal = createModal(panel, '活动设置', true, onClose, undefined, visible);
   modal.body.className = 'activity-settings';
-  const settings = (value: ActivityState) => ({ selectedFeedIds: [...value.selectedFeedIds],
-    gameOrder: [...(value.gameOrder || [])], progressions: { ...value.progressions }, rotationSeconds: value.rotationSeconds });
   let saving = false;
-  const draft = settings(state);
+  const baseline = restored?.baseline ?? readSettings(state);
+  const draft = restored?.draft ?? readSettings(state);
   const heading = document.createElement('h3');
   bindLocale(panel.t, modal.signal, heading, 'textContent', () => {
     heading.textContent = panel.t('游戏订阅');
@@ -113,7 +119,7 @@ export function openActivitySettings(
   });
   label.append(caption);
   const interval = document.createElement('nexus-number-input') as UiElement<'nexus-number-input'>;
-  interval.value = draft.rotationSeconds;
+  interval.value = restored ? restored.rotationSeconds : draft.rotationSeconds;
   interval.min = -1;
   interval.max = 120;
   interval.setAttribute('aria-required', 'true');
@@ -147,7 +153,6 @@ export function openActivitySettings(
       toast.show('请输入 10–120 之间的整数，或 -1。', 'danger');
       return false;
     }
-    draft.rotationSeconds = seconds;
     return true;
   }
   button(panel, modal.footer, '取消', () => modal.close('cancel'), modal.signal);
@@ -156,7 +161,8 @@ export function openActivitySettings(
     if (!valid()) { interval.focus(); return; }
     saving = true; synchronize();
     try {
-      const saved = await writer.patch({ ...draft });
+      const patch = rebaseSettings(readSettings(writer.snapshot), baseline, { ...draft, rotationSeconds: interval.value! });
+      const saved = await writer.patch(patch);
       update(saved);
       if (!writer.error && modal.alive()) modal.close('saved');
     } catch (reason) {
@@ -187,5 +193,5 @@ export function openActivitySettings(
   modal.signal.addEventListener('abort', stop, { once: true });
   void writer.resume(); synchronize();
   modal.element.append(modal.footer);
-  return modal;
+  return { ...modal, capture: (): ActivitySettingsDraft => ({ baseline, draft, rotationSeconds: interval.value }) };
 }

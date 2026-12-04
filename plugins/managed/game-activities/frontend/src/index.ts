@@ -14,7 +14,7 @@ import { transportPorts, type ActivityFeed, type ActivityPorts, type ActivitySta
 import { createCarousel } from './carousel-view.js';
 import { openActivityDetails } from './activity-details.js';
 import { activityDetailReads, type ActivityDetailReads } from './activity-detail-reads.js';
-import { openActivitySettings } from './activity-settings.js';
+import { openActivitySettings, type ActivitySettingsDraft } from './activity-settings.js';
 import { english } from './messages.js';
 import '../../../frontend-ui/src/style.css';
 import './style.css';
@@ -34,11 +34,17 @@ async function mountCarousel(surface: ExtensionSurface, t: Translate, locale: st
     expanded = false,
     visible = surface.visible,
     refreshing = false;
-  let details: ReturnType<typeof openActivityDetails> | undefined, settings: PluginModal | undefined;
+  let details: ReturnType<typeof openActivityDetails> | undefined, settings: ReturnType<typeof openActivitySettings> | undefined;
+  const tray = surface.drafts.retain<{ restored?: ActivitySettingsDraft; capture?: () => ActivitySettingsDraft | undefined }>(
+    'tray:ordinary', () => ({}));
+  tray.capture = () => settings?.capture() ?? tray.restored;
+  const stopGuard = surface.drafts.guardCancel(() => !commands?.busy && !commands?.unknown);
   let preview: ActivityDetailReads | undefined;
   let serverNow = Date.now(),
     origin = performance.now(),
     nextSlideAt = performance.now();
+  let rotation: ReturnType<typeof setTimeout> | undefined;
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   const now = () => serverNow + performance.now() - origin;
   const feeds = (): ActivityFeed[] =>
     [...(state?.feeds ?? [])]
@@ -46,7 +52,24 @@ async function mountCarousel(surface: ExtensionSurface, t: Translate, locale: st
       .sort((a, b) => (state?.gameOrder?.indexOf(a.game) ?? -1) - (state?.gameOrder?.indexOf(b.game) ?? -1));
   const reset = () => {
     nextSlideAt = performance.now() + (state?.rotationSeconds ?? 30) * 1000;
+    scheduleRotation();
   };
+  function canRotate() {
+    return state && state.rotationSeconds >= 0 && visible && !document.hidden && !paused &&
+      !details && !settings && !reducedMotion.matches && !(hovered && state.pauseOnHover) &&
+      !(focused && state.pauseOnInteraction) && feeds().length > 1;
+  }
+  function scheduleRotation() {
+    clearTimeout(rotation);
+    rotation = undefined;
+    if (!canRotate()) return;
+    rotation = setTimeout(() => {
+      rotation = undefined;
+      if (!canRotate()) return;
+      if (performance.now() < nextSlideAt) scheduleRotation();
+      else select(active + 1);
+    }, Math.max(1, Math.ceil(nextSlideAt - performance.now())));
+  }
   const clearPreview = () => { preview?.dispose(); preview = undefined; };
   function detailReads(feed: ActivityFeed, revision: number): ActivityDetailReads {
     if (preview?.feedId === feed.id && preview.revision === revision) return preview;
@@ -74,6 +97,7 @@ async function mountCarousel(surface: ExtensionSurface, t: Translate, locale: st
       reset();
       prepareDetails();
     });
+    scheduleRotation();
   };
   const showSettings = () => {
     if (settings || details || !state) return;
@@ -82,7 +106,9 @@ async function mountCarousel(surface: ExtensionSurface, t: Translate, locale: st
       settings = undefined;
       reset();
       prepareDetails();
-    });
+    }, tray.restored, visible && !document.hidden);
+    delete tray.restored;
+    scheduleRotation();
   };
   const view = createCarousel(panel, surface, ports, locale, now, {
     select,
@@ -142,31 +168,15 @@ async function mountCarousel(surface: ExtensionSurface, t: Translate, locale: st
     panel.status.setAttribute('role', failure ? 'alert' : 'status');
     panel.say(failure, !!failure);
   }
-  let rotation: ReturnType<typeof setInterval> | undefined;
   let countdown: ReturnType<typeof setInterval> | undefined;
   let unsubscribe: (() => void) | undefined;
   let reading: AbortController | undefined;
-  const rotate = () => {
-    if (!state || state.rotationSeconds < 0) return;
-    const blocked =
-      !visible ||
-      document.hidden ||
-      paused ||
-      !!details ||
-      !!settings ||
-      matchMedia('(prefers-reduced-motion: reduce)').matches ||
-      (hovered && state.pauseOnHover) ||
-      (focused && state.pauseOnInteraction);
-    if (blocked) {
-      reset();
-      return;
-    }
-    if (performance.now() >= nextSlideAt && feeds().length > 1) select(active + 1);
-  };
+  reducedMotion.addEventListener('change', reset, { signal: panel.signal });
   panel.card.addEventListener(
     'pointerenter',
     () => {
       hovered = true;
+      if (state?.pauseOnHover) reset();
     },
     { signal: panel.signal }
   );
@@ -174,6 +184,7 @@ async function mountCarousel(surface: ExtensionSurface, t: Translate, locale: st
     'pointerleave',
     () => {
       hovered = false;
+      if (state?.pauseOnHover) reset();
     },
     { signal: panel.signal }
   );
@@ -181,6 +192,7 @@ async function mountCarousel(surface: ExtensionSurface, t: Translate, locale: st
     'focusin',
     () => {
       focused = true;
+      if (state?.pauseOnInteraction) reset();
     },
     { signal: panel.signal }
   );
@@ -188,11 +200,12 @@ async function mountCarousel(surface: ExtensionSurface, t: Translate, locale: st
     'focusout',
     (event) => {
       focused = panel.card.contains(event.relatedTarget as Node | null);
+      if (state?.pauseOnInteraction) reset();
     },
     { signal: panel.signal }
   );
   const stopDisplay = () => {
-    clearInterval(rotation); rotation = undefined;
+    clearTimeout(rotation); rotation = undefined;
     clearInterval(countdown); countdown = undefined;
     unsubscribe?.(); unsubscribe = undefined;
     reading?.abort(); reading = undefined;
@@ -214,7 +227,6 @@ async function mountCarousel(surface: ExtensionSurface, t: Translate, locale: st
       panel.status.setAttribute('role', 'alert');
       panel.say('刷新失败，保留原数据', true);
     });
-    rotation = setInterval(rotate, 250);
     countdown = setInterval(() => view.tick(), 1000);
     if (initialSnapshot) { initialSnapshot = false; prepareDetails(); return; }
     void panel.run(async () => {
@@ -226,9 +238,12 @@ async function mountCarousel(surface: ExtensionSurface, t: Translate, locale: st
   document.addEventListener('visibilitychange', syncDisplay, { signal: panel.signal });
   if (initial) update(initial);
   await view.ready();
-  if (!panel.alive()) { view.dispose(); panel.cleanup(); return; }
+  if (!panel.alive()) { stopGuard(); view.dispose(); panel.cleanup(); return; }
+  if (tray.restored) showSettings();
   syncDisplay();
   return () => {
+    stopGuard();
+    delete tray.capture;
     stopDisplay();
     stopCommands?.();
     visibility();

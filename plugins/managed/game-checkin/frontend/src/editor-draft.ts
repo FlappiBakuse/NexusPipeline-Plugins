@@ -6,18 +6,52 @@ interface EditorDraft {
   opening?: Promise<CredentialEditor>;
   discardLogins?: { settled: Promise<void>; pending?: Promise<void> };
   draft?: TaskDraft;
-  baseline?: string;
+  baseline?: TaskDraft;
+  baseRevision?: number;
+  gamePage?: boolean;
+  scheduleExpanded?: Record<string, boolean>;
   configurationRevision: number;
   busy: boolean;
   observing?: Promise<void>;
   pending?: { operationId: string; committed: boolean };
 }
 
+type OrdinaryEditor = {
+  draft: TaskDraft;
+  baseline: TaskDraft;
+  configurationRevision?: number;
+  gamePage: boolean;
+  scheduleExpanded?: Record<string, boolean>;
+};
+
+export function ordinaryTask(task: TaskDraft): TaskDraft {
+  return {
+    ...(task.id === undefined ? {} : { id: task.id }), name: task.name, remark: task.remark, enabled: task.enabled,
+    games: Object.fromEntries(Object.entries(task.games).map(([platform, games]) => [platform, [...games]])),
+    schedules: task.schedules.map(({ id, days, enabled, time }) => ({ id, days: [...days], enabled, time })),
+    notification: { enabled: task.notification.enabled, notificationTaskIds: [...task.notification.notificationTaskIds] }
+  };
+}
+
 export function editorDraft(parent: EditorDraftScope, id: string | undefined, ports: CheckInPorts) {
   const scope = parent.child(id || 'new');
   const state = scope.retain('editor', () => {
-    const state: EditorDraft = { busy: false, configurationRevision: 0 };
-    scope.guardCancel(() => !state.busy && !state.pending);
+    const tray = scope.retain<{ restored?: OrdinaryEditor; capture?: () => OrdinaryEditor | undefined }>('tray:ordinary', () => ({}));
+    const { restored } = tray;
+    delete tray.restored;
+    const state: EditorDraft = {
+      busy: false, configurationRevision: 0, draft: restored?.draft, baseline: restored?.baseline,
+      baseRevision: typeof restored?.configurationRevision === 'number' ? restored.configurationRevision : undefined,
+      gamePage: restored?.gamePage, scheduleExpanded: restored?.scheduleExpanded
+    };
+    tray.capture = () => state.draft && state.baseline ? {
+      draft: ordinaryTask(state.draft), baseline: ordinaryTask(state.baseline),
+      configurationRevision: state.baseRevision ?? (state.configurationRevision || undefined),
+      gamePage: !!state.gamePage,
+      scheduleExpanded: state.scheduleExpanded && Object.fromEntries(state.draft.schedules
+        .filter(({ id }) => Object.hasOwn(state.scheduleExpanded!, id)).map(({ id }) => [id, state.scheduleExpanded![id]]))
+    } : undefined;
+    scope.guardCancel(() => !state.busy && !state.pending && !state.discardLogins?.pending);
     scope.onSettled(() => {
       if (state.editor) void ports.closeEditor(state.editor.editorSessionId)
         .catch(() => console.error('checkin_editor_cleanup_unavailable'));
@@ -35,6 +69,7 @@ export async function openDraft(scope: EditorDraftScope, state: EditorDraft, por
     state.opening ??= ports.openEditor(task?.id, scope.signal, catalog.configurationRevision).then(editor => {
       state.editor = editor;
       state.configurationRevision = catalog.configurationRevision;
+      state.baseRevision ??= catalog.configurationRevision;
       return editor;
     }).finally(() => { state.busy = false; state.opening = undefined; scope.changed(); });
     await state.opening;
@@ -53,10 +88,11 @@ export async function discardDraftLogins(state: EditorDraft, ports: CheckInPorts
 }
 
 export function credentialDraft(scope: EditorDraftScope) {
-  return scope.protect('credentials', () => ({ inputs: new Map<string, string>(), actions: new Map<string, SecretAction>() }), draft => {
+  return scope.protect('credentials', () => ({ inputs: new Map<string, string>(), actions: new Map<string, SecretAction>(),
+    candidates: new Map<string, SecretAction>() }), draft => {
     for (const key of draft.inputs.keys()) draft.inputs.set(key, '');
     for (const action of draft.actions.values()) if (action.value !== undefined) action.value = '';
-    draft.inputs.clear(); draft.actions.clear();
+    draft.inputs.clear(); draft.actions.clear(); draft.candidates.clear();
   });
 }
 

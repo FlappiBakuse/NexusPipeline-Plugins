@@ -63,6 +63,8 @@ export const english: Readonly<Record<string, string>> = {
   '账号认证已通过，塔吉多社区拒绝了本次登录请求。': 'The account service signed you in, but Tajiduo Community rejected the request.',
   '塔吉多登录会话已过期，请重新打开登录窗口。': 'This Tajiduo sign-in session expired. Reopen the sign-in window.',
   '签到任务保存失败。': 'Could not save the check-in task.',
+  '签到任务已被其他端修改，草稿已保留，请核对后重新编辑。':
+    'This check-in task was modified elsewhere. Your draft is preserved; review the latest task before saving.',
   '凭据格式无效，请检查输入。': 'Check the credential format and try again.',
   'Cookie 缺少当前版本要求的账号和令牌字段。': 'The cookie is missing the required account and token fields for the current version.',
   'Cookie 格式无效，请检查字段和账号值。': 'Check the cookie format, field names, and account value.',

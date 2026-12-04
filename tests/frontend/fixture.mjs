@@ -39,7 +39,7 @@ function sourceFiles(directory) {
       sha256:crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex')}];
   });
 }
-const hostUiInputs = ['apps/web/src/ui','apps/web/src/extensions','sdk/frontend/src','apps/web/src/app/editor-drafts.ts']
+const hostUiInputs = ['apps/web/src/ui','apps/web/src/extensions','sdk/frontend/src','apps/web/src/app/editor-drafts.ts','apps/web/src/app/tray-drafts.ts']
   .flatMap(name => sourceFiles(path.join(hostRoot,name)));
 const hostUiTheme = path.join(hostRoot, 'apps/web/src/ui/theme.css');
 if (extension === 'game-checkin') for (const file of ['theme.css', 'workspace.css'])
@@ -55,6 +55,7 @@ for (const [entry, name] of [
   ['apps/web/src/extensions/frontend-registry.ts', 'registry.js'],
   ['sdk/frontend/src/index.ts', 'sdk.js'],
   ['apps/web/src/app/editor-drafts.ts', 'drafts.js'],
+  ['apps/web/src/app/tray-drafts.ts', 'tray-drafts.js'],
 ]) await esbuild.build({ entryPoints: [path.join(hostRoot, entry)],
   outfile: path.join(reportRoot, name), bundle: true, format: 'esm', platform: 'browser', target: 'es2022',
   plugins: [{ name: 'sdk', setup(plugin) {
@@ -75,7 +76,7 @@ const server = http.createServer((request, response) => {
     response.end(fs.readFileSync(hostUiTheme));
     return;
   }
-  const local = ['/ui.js', '/ui.css', '/registry.js', '/sdk.js', '/row-owner.js', '/drafts.js'].includes(target.pathname);
+  const local = ['/ui.js', '/ui.css', '/registry.js', '/sdk.js', '/row-owner.js', '/drafts.js', '/tray-drafts.js'].includes(target.pathname);
   const file = local ? path.join(reportRoot, target.pathname.slice(1))
     : path.join(bundles, target.pathname.slice(1));
   if (!path.resolve(file).startsWith(path.resolve(local ? reportRoot : bundles) + path.sep)

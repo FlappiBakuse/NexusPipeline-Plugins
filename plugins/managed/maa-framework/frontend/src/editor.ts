@@ -11,6 +11,7 @@ import { draftPresentation } from '../../../frontend-ui/src/draft-presentation.j
 import { editorDraft } from './editor-draft.js';
 import { secretEdits } from './secret-drafts.js';
 import { drawRuntime } from './runtime-inputs.js';
+import { restoreProfile } from './ordinary-profile.js';
 
 export class MaaEditor {
   private readonly panel: Panel;
@@ -102,6 +103,21 @@ export class MaaEditor {
     this.imports.initialize(next.mode === 'binding' && (!next.isDraft || this.draft.sources.confirmed));
     if (next.packageRoot && next.packageRoot.toLowerCase() !== this.draft.profile.packageRoot.toLowerCase())
       this.resetRoot(next.packageRoot);
+    const restored = this.draft.restored;
+    if (restored && restored.profile.packageRoot === this.draft.profile.packageRoot) {
+      this.draft.profile = restoreProfile(restored.profile, this.draft.profile);
+      this.draft.sources.id = restored.source;
+      this.draft.sources.confirmed = restored.confirmed;
+      this.draft.preset = restored.preset;
+      this.draft.advanced = restored.advanced;
+      this.draft.version++;
+      this.draft.restored = undefined;
+      this.ports.publishDraft(this.surface.context, this.draft.profile, restored.source);
+      this.draw();
+      await this.discover(true);
+      return;
+    }
+    this.draft.restored = undefined;
     this.draw();
     if (next.mode === 'script' || next.isDraft && !this.draft.sources.confirmed) await this.discover();
   }
@@ -137,18 +153,23 @@ export class MaaEditor {
     this.fields.check();
     return true;
   }
-  private async discover(): Promise<void> {
+  private async discover(restoring = false): Promise<void> {
     if (!this.draft.profile?.packageRoot) return;
     const version = this.draft.version,
       profile = this.draft.profile;
     const path =
-      this.draft.advanced || (this.draft.sources.discovery?.interfaceCandidates.length && this.draft.sources.confirmed)
+      restoring || this.draft.advanced || (this.draft.sources.discovery?.interfaceCandidates.length && this.draft.sources.confirmed)
         ? profile.interfacePath
         : profile.sourceBinding?.interfaceRelativePath || '';
     const next = await this.ports.discover(profile.packageRoot, path, this.panel.signal);
     if (!this.current(version)) return;
-    this.draft.sources.accept(profile, next);
-    this.draft.schema = next.schema;
+    if (restoring) this.draft.sources.discovery = next;
+    else this.draft.sources.accept(profile, next);
+    if (restoring && profile.sourceBinding) {
+      const inspected = await this.ports.inspect(structuredClone(profile), this.panel.signal);
+      if (!this.current(version)) return;
+      this.draft.schema = inspected.schema ?? next.schema;
+    } else this.draft.schema = next.schema;
     this.draw();
     this.ports.publishDraft(this.surface.context, profile, this.draft.sources.id);
   }

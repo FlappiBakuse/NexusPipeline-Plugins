@@ -62,12 +62,17 @@ function mountPage(surface: ExtensionSurface, t: Translate, provided?: CheckInPo
   let activeEditor: (() => void) | undefined,
     editorOwner: AbortController | undefined,
     editorGeneration = 0;
+  const tray = surface.drafts.retain<{ restored?: { task: string | null }; capture?: () => { task: string | null } | undefined }>(
+    'tray:ordinary', () => ({}));
+  let selected: { task: string | null } | undefined;
+  tray.capture = () => selected;
   const closeEditor = () => {
     editorGeneration++;
     editorOwner?.abort();
     editorOwner = undefined;
     activeEditor?.();
     activeEditor = undefined;
+    selected = undefined;
   };
   const edit = async (task?: CheckInTask) => {
     if (!state) return;
@@ -91,13 +96,15 @@ function mountPage(surface: ExtensionSurface, t: Translate, provided?: CheckInPo
         state,
         task,
         next => { update(next); panel.say('签到任务已保存。'); },
-        t
+        t,
+        () => { if (generation === editorGeneration) selected = undefined; }
       );
       if (!panel.alive() || owner.signal.aborted || generation !== editorGeneration) {
         close();
         return;
       }
       activeEditor = close;
+      selected = { task: task?.id ?? null };
     } catch (error) {
       if (!owner.signal.aborted) throw error;
     }
@@ -209,6 +216,12 @@ function mountPage(surface: ExtensionSurface, t: Translate, provided?: CheckInPo
   });
   draw();
   observe();
+  if (tray.restored && state) {
+    const { task } = tray.restored;
+    delete tray.restored;
+    const existing = state.tasks.find(item => item.id === task);
+    if (task === null || existing) void panel.run(() => edit(existing));
+  }
   if (visible) void refresh();
   return () => {
     serial++;

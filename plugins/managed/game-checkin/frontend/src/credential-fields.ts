@@ -32,7 +32,7 @@ export class CredentialFields {
   private readonly stored = new Map<string, string>();
   private readonly revealed = new Set<string>();
   private readonly actions;
-  private readonly candidates = new Map<string, SecretAction>();
+  private readonly candidates;
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly rows = new Map<string, FieldRow>();
   private readonly revisions = new Map<string, number>();
@@ -54,6 +54,7 @@ export class CredentialFields {
     const draft = credentialDraft(panel.drafts);
     this.inputs = draft.inputs;
     this.actions = draft.actions;
+    this.candidates = draft.candidates;
     this.synchronize(editor);
   }
 
@@ -88,6 +89,9 @@ export class CredentialFields {
         this.candidates.set(id, { ...action, fieldGeneration: field.fieldGeneration });
       else if (typeof this.editor.revision === 'number') this.candidates.delete(id);
     }
+  }
+  get loginPending(): boolean {
+    return this.pending > 0 || [...this.jobs.values()].some(job => !!job.browser);
   }
   async waitForPending(): Promise<void> {
     while (this.pending) await this.idle;
