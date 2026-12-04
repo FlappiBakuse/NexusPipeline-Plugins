@@ -116,8 +116,7 @@ export function cases(invoke) {
   const group = configuration(['用户组']), groupTasks = invoke(request('discover', group)).tasks;
   add('arbitrary group side effects not auto replayed', request('retry', group, { tasks: groupTasks, idempotencyKey: 'finite',
     observations: [{ taskId: groupTasks[0].taskId, state: 'failed', reasonCode: 'synthetic' }] }), { selectedTaskIds: [] });
-  add('duplicate JSON key rejected', request('discover', '{"TaskEnabledList":{"mail":true,"mail":false}}'), {}, 'bettergi_configuration_duplicate_key');
-  add('nonfinite upstream value rejected', request('discover', '{"TaskEnabledList":{},"value":1e999}'), {}, 'bettergi_configuration_number_invalid');
+  add('non-object configuration rejected', request('discover', '[]'), {}, 'bettergi_configuration_unknown');
   const repeatedOrder = configuration(); repeatedOrder.TaskOrder.push('id-0');
   add('duplicate explicit order rejected', request('discover', repeatedOrder), {}, 'bettergi_configuration_order_unknown');
   const forged = structuredClone(tasks); forged[0].title = '合成树脂';

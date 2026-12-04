@@ -9,10 +9,10 @@ internal sealed class PersistencePorts : IExtensionDocuments, IExtensionSecretPo
     internal ExtensionDocument? Document;
     internal ReadOnlyMemory<byte> AtomicInput;
     internal Action? BeforeAtomic;
-    internal bool RejectAtomic, RaceState, ThrowAfterCommit;
+    internal bool RejectAtomic, ThrowAfterCommit;
     internal int CommitReads;
     internal int DocumentReads;
-    internal int AtomicWrites, SingleWrites, Applies, StateReads;
+    internal int AtomicWrites, SingleWrites, Applies, StateReads, VersionedReads;
     internal List<SecretChange> Transferred = [];
     internal void Put(Guid id, string name, string text) => fields[(id, name)] = new(1, Guid.NewGuid(), text.ToCharArray());
     public ValueTask<ExtensionDocument?> ReadAsync(string name, CancellationToken cancellationToken)
@@ -50,9 +50,17 @@ internal sealed class PersistencePorts : IExtensionDocuments, IExtensionSecretPo
     public ValueTask<SecretFieldState> GetStateAsync(Guid subjectId, string field, CancellationToken cancellationToken)
     {
         StateReads++; var value = fields.GetValueOrDefault((subjectId, field)); var revision = value?.Revision ?? 0;
-        return ValueTask.FromResult(new SecretFieldState(subjectId, field, revision + (RaceState && StateReads > 1 ? 1 : 0), value?.Id, value?.Text.Length > 0, true));
+        return ValueTask.FromResult(new SecretFieldState(subjectId, field, revision, value?.Id, value?.Text.Length > 0, true));
     }
     public ValueTask<SecretDraft> ReadAsync(Guid subjectId, string field, CancellationToken cancellationToken) => ValueTask.FromResult(new SecretDraft(fields[(subjectId, field)].Text));
+    public ValueTask<(SecretDraft? Content, Guid? SecretId, long Revision)> ReadVersionedAsync(
+        Guid subjectId, string field, CancellationToken cancellationToken)
+    {
+        VersionedReads++;
+        var value = fields.GetValueOrDefault((subjectId, field));
+        return ValueTask.FromResult<(SecretDraft?, Guid?, long)>(
+            value is null || value.Text.Length == 0 ? (null, null, value?.Revision ?? 0) : (new SecretDraft(value.Text), value.Id, value.Revision));
+    }
     public ValueTask<SecretFieldState> ApplyAsync(Guid operationId, Guid subjectId, string field, long expectedRevision, SecretChange change, CancellationToken cancellationToken)
     { Applies++; change.Dispose(); throw new InvalidOperationException("serial_secret_apply_forbidden"); }
     public void Dispose() { foreach (var field in fields.Values) Array.Clear(field.Text); fields.Clear(); }

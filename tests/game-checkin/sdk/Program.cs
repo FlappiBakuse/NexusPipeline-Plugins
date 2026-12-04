@@ -88,12 +88,12 @@ await Run("unknown-credential-format-is-readable-status-with-original-bytes-pres
     Assert(read.Configured && read.Material is null && read.Error == "credential_format_unsupported" && ports.Applies == 0 && ports.AtomicWrites == 0);
     using var retained = await ports.ReadAsync(id, "kuro", default); retained.Use(value => Assert(value.SequenceEqual(original)));
 });
-await Run("credential-read-revision-race-does-not-bind-new-bytes-to-old-revision", async () =>
+await Run("credential-read-gets-content-and-revision-in-one-call", async () =>
 {
-    using var ports = new PersistencePorts { RaceState = true }; var id = Guid.NewGuid(); ports.Put(id, "kuro", "synthetic");
+    using var ports = new PersistencePorts(); var id = Guid.NewGuid(); ports.Put(id, "kuro", "synthetic");
     var adapter = new SdkCheckInPersistence(ports, ports, ports);
-    try { using var read = await adapter.ReadCredentialAsync(id, "kuro", default); throw new InvalidOperationException("race_not_detected"); }
-    catch (CheckInFailure error) when (error.Code == "credential_saved_conflict") { }
+    using var read = await adapter.ReadCredentialAsync(id, "kuro", default);
+    Assert(read.Configured && read.Revision == 1 && ports.VersionedReads == 1 && ports.StateReads == 0);
 });
 await Run("actual-notification-target-snapshot-preserves-disabled-and-unconfigured-identities", async () =>
 {

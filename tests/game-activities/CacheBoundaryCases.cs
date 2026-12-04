@@ -7,13 +7,19 @@ internal static class CacheBoundaryCases
         await run("boundary-pre-post-once-and-persisted", async () =>
         {
             var docs = new TestDocuments(); var net = new TestNetwork(); var clock = new TestClock();
-            net.Handler = (_, _) => Task.FromResult(TestNetwork.Feed("1", "[{\"name\":\"edge\",\"startTime\":\"2026-10-25T12:10:00Z\",\"endTime\":\"2026-10-26T12:10:00Z\"}]"));
+            net.Handler = (_, _) => Task.FromResult(TestNetwork.Feed("1", "[{\"name\":\"edge\",\"startTime\":\"2026-10-25T12:25:00Z\",\"endTime\":\"2026-10-26T12:25:00Z\"}]"));
             await using (var service = new ActivityCoordinator(docs, net, clock))
             {
                 await service.InitializeAsync(default); await service.SaveAsync(Guid.NewGuid(), 0, TestActivity.Select("blue-archive"), default); await TestActivity.Idle(service);
+                var cache = TestActivity.Cache(docs);
+                var source = ActivitySources.All.Single(source => source.Id == cache.FeedId);
+                Check.That(ActivityTimes.NextCheck(source, cache, clock.Now) == clock.Now.AddMinutes(10));
+                clock.Advance(TimeSpan.FromMinutes(10) - TimeSpan.FromSeconds(1));
+                await service.TickAsync(default); Check.That(net.Calls.Count == 1);
+                clock.Advance(TimeSpan.FromSeconds(1));
                 await service.TickAsync(default); await TestActivity.Idle(service); Check.That(net.Calls.Count == 2);
                 await service.TickAsync(default); Check.That(net.Calls.Count == 2);
-                clock.Advance(TimeSpan.FromMinutes(10)); await service.TickAsync(default); await TestActivity.Idle(service); Check.That(net.Calls.Count == 3);
+                clock.Advance(TimeSpan.FromMinutes(15)); await service.TickAsync(default); await TestActivity.Idle(service); Check.That(net.Calls.Count == 3);
             }
             await using var restarted = new ActivityCoordinator(docs, net, clock); await restarted.InitializeAsync(default);
             await restarted.TickAsync(default); Check.That(net.Calls.Count == 3 && TestActivity.Cache(docs).BoundaryChecks.Count == 2);

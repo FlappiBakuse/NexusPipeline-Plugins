@@ -11,6 +11,7 @@ internal sealed class WallpaperService(ExtensionActivationContext context) : IAs
     private const string DocumentName = "settings";
     private readonly SemaphoreSlim _serial = new(1, 1);
     private readonly WallpaperCursor _cursor = new();
+    private (WallpaperDocument Document, long Revision, string? Digest)? _settings;
     private static readonly JsonSerializerOptions StateOptions = new(WallpaperJson.Options)
     { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull };
     private IExtensionDocuments Documents => context.Documents ?? throw new IOException("wallpaper_documents_unavailable");
@@ -44,8 +45,10 @@ internal sealed class WallpaperService(ExtensionActivationContext context) : IAs
             {
                 Members(input, "assetId");
                 var id = input.GetProperty("assetId").GetString()!;
-                if (!before.Assets.Any(asset => asset.Id == id)) throw new IOException("wallpaper_asset_missing");
+                var asset = before.Assets.SingleOrDefault(asset => asset.Id == id) ?? throw new IOException("wallpaper_asset_missing");
                 var image = await Images.ReadAsync(id, cancellation);
+                if (image.Info.Id != asset.Id || image.Info.SizeBytes != asset.SizeBytes)
+                    throw new IOException("wallpaper_inventory_changed");
                 return new(image.Info.ContentType, image.Content);
             }
             if (call.Operation == "read-state" || call.Operation == "advance-rotation")
@@ -68,12 +71,16 @@ internal sealed class WallpaperService(ExtensionActivationContext context) : IAs
     private async ValueTask<(WallpaperDocument Document, long Revision)> LoadAsync(CancellationToken cancellation)
     {
         var saved = await Documents.ReadAsync(DocumentName, cancellation);
+        var revision = saved?.Revision ?? 0;
+        if (_settings is { } current && current.Revision == revision && current.Digest == saved?.Sha256)
+            return (current.Document, current.Revision);
         var document = saved is null ? WallpaperDocument.Empty() : WallpaperJson.Read(saved.Json);
         var inventory = await Images.ListAsync(DocumentName, cancellation);
         if (inventory.Count != document.Assets.Length || document.Assets.Any(asset =>
             !inventory.Any(image => image.Id == asset.Id && image.SizeBytes == asset.SizeBytes)))
             throw new IOException("wallpaper_inventory_changed");
-        return (document, saved?.Revision ?? 0);
+        _settings = (document, revision, saved?.Sha256);
+        return (document, revision);
     }
 
     private async ValueTask<FrontendResult> SaveStateAsync(FrontendCall call, long revision, WallpaperDocument document,
@@ -88,7 +95,11 @@ internal sealed class WallpaperService(ExtensionActivationContext context) : IAs
         cancellation.ThrowIfCancellationRequested();
         if (commit.OperationId != operationId || commit.Revision <= 0 || commit.Revision - 1 != revision || commit.Sha256 != sha256)
             throw new IOException("wallpaper_commit_unverified");
-        if (commit.IsNew) return await StateAsync(document, commit.Revision, cancellation);
+        if (commit.IsNew)
+        {
+            _settings = (document, commit.Revision, commit.Sha256);
+            return await StateAsync(document, commit.Revision, cancellation);
+        }
         return await StateAsync(cancellation);
     }
 

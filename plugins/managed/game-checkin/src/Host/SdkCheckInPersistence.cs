@@ -15,13 +15,10 @@ internal sealed class SdkCheckInPersistence(IExtensionDocuments documents, IExte
     public async ValueTask<CheckInCredentialRead> ReadCredentialAsync(Guid taskId, string platform, CancellationToken cancellationToken)
     {
         _ = CheckInCatalog.Platform(platform);
-        var before = await secrets.GetStateAsync(taskId, platform, cancellationToken);
-        if (!before.IsConfigured) return new(before.Revision, false, null);
-        if (!before.IsReadable) return new(before.Revision, true, null, "credential_unavailable");
-        using var draft = await secrets.ReadAsync(taskId, platform, cancellationToken);
-        var after = await secrets.GetStateAsync(taskId, platform, cancellationToken);
-        if (before.Revision != after.Revision || before.SecretId != after.SecretId)
-            throw new CheckInFailure("credential_saved_conflict");
+        var (content, secretId, revision) = await secrets.ReadVersionedAsync(taskId, platform, cancellationToken);
+        using var draft = content;
+        if (secretId is null) return new(revision, false, null);
+        if (draft is null) return new(revision, true, null, "credential_unavailable");
         CredentialMaterial? material = null; string? error = null;
         draft.Use(value =>
         {
@@ -36,7 +33,7 @@ internal sealed class SdkCheckInPersistence(IExtensionDocuments documents, IExte
             { error = "credential_format_unsupported"; }
             finally { Array.Clear(bytes); }
         });
-        return new(after.Revision, true, material, error);
+        return new(revision, true, material, error);
     }
     public async ValueTask<CheckInPublication> PublishAsync(Guid operationId, long expectedDocumentRevision, ReadOnlyMemory<byte> document,
         Guid? secretSubjectId, IReadOnlyList<CredentialMutation> changes, CancellationToken cancellationToken)

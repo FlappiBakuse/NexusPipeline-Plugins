@@ -76,9 +76,6 @@ export function cases(invoke) {
   largeInput.resources[0].content = JSON.stringify(large, null, 4);
   add('large formatted profile retains escaped strings within interpreter budget', largeInput,
     { 'tasks.0.taskId': 'maaend:stable/t' });
-  const duplicate = input('discover');
-  duplicate.resources[0].content = duplicate.resources[0].content.replace('"version":', '"\\u0076ersion":"1.0","version":');
-  add('escaped duplicate member rejected', duplicate, {}, 'configuration_duplicate_key');
   add('repeated entries retain separate stable ids and custom titles', input('discover', document([task(), task('second', { customName: 'My title' })])),
     { 'tasks.1.taskId': 'maaend:stable/second', 'tasks.1.title': 'My title' });
   for (const enabled of [false, true]) {

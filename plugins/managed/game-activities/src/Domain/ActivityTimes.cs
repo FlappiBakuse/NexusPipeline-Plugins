@@ -28,15 +28,29 @@ internal static class ActivityTimes
             explicitOffset ? null : fallback == 480 ? "UTC+8" : "UTC" + suffix);
     }
     internal static string Hash(string value) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
-    internal static string[] Boundaries(ActivitySource source, ActivityCache cache, DateTimeOffset now)
+    private static readonly TimeSpan BoundaryWindow = TimeSpan.FromMinutes(15);
+
+    private static IEnumerable<(string Key, DateTimeOffset Due)> Boundaries(ActivitySource source, ActivityCache cache, DateTimeOffset now)
     {
-        if (cache.Content is not { } content) return [];
+        if (cache.Content is not { } content) yield break;
         var points = content.Events.SelectMany(item => new[] { (item.Id + "/start", item.Start), (item.Id + "/end", item.PlayEnd) })
             .Concat([("overview/start", content.Overview.Start), ("overview/end", content.Overview.End)]);
-        return points.Where(pair => pair.Item2?.InstantUtc is { } time && Math.Abs((time - now).TotalMinutes) <= 15)
-            .Select(pair => Hash(source.Id + "/" + pair.Item1 + "/" + pair.Item2!.InstantUtc!.Value.ToString("O", CultureInfo.InvariantCulture) +
-                "/" + (now < pair.Item2.InstantUtc ? "pre" : "post"))).Distinct(StringComparer.Ordinal).ToArray();
+        foreach (var (name, point) in points)
+        {
+            if (point?.InstantUtc is not { } instant || now - instant > BoundaryWindow) continue;
+            var key = source.Id + "/" + name + "/" + instant.ToString("O", CultureInfo.InvariantCulture);
+            if (instant > now)
+                yield return (Hash(key + "/pre"), instant - now > BoundaryWindow ? instant - BoundaryWindow : now);
+            yield return (Hash(key + "/post"), instant > now ? instant : now);
+        }
     }
+
+    internal static IEnumerable<string> DueBoundaries(ActivitySource source, ActivityCache cache, DateTimeOffset now) =>
+        Boundaries(source, cache, now).Where(item => item.Due <= now).Select(item => item.Key);
+
+    internal static DateTimeOffset NextCheck(ActivitySource source, ActivityCache cache, DateTimeOffset now) =>
+        cache.FailureCount != 0 ? cache.NextCheckAt : Boundaries(source, cache, now)
+            .Where(item => !cache.BoundaryChecks.ContainsKey(item.Key)).Select(item => item.Due).Append(cache.NextCheckAt).Min();
 }
 
 internal static class ActivityCovers

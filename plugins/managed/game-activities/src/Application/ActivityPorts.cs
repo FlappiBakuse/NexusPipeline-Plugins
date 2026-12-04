@@ -43,6 +43,7 @@ internal sealed class ActivityCachedSource(ActivitySource source)
     internal long Revision { get; set; }
     internal ActivityCache Cache { get; set; } = new() { FeedId = source.Id };
     internal bool Unsupported { get; set; }
+    internal DateTimeOffset RetryAt { get; set; }
 }
 
 internal sealed record ActivityImage(string ContentType, ReadOnlyMemory<byte> Bytes);
