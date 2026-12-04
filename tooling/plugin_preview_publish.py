@@ -40,7 +40,7 @@ def previous_catalog(api, release, output, source):
     previous = read_asset(api, record, output, maximum=8 * 1024 ** 2) if record is not None else None
     if previous is not None:
         catalog = parse(previous)
-        require(catalog.get("schemaVersion") == 2 and catalog.get("repository") == REPOSITORY and catalog.get("channel") == "develop",
+        require(catalog.get("schemaVersion") == 1 and catalog.get("repository") == REPOSITORY and catalog.get("channel") == "develop",
                 "Previous preview catalog owner differs")
         older = sha(catalog.get("sourceCommit"))
         if older != source:

@@ -24,7 +24,7 @@ class PreviewServer(stable_fixture.GitServer):
         self.writes = []
         self.old_catalog = None
         if existing:
-            self.old_catalog = (json.dumps(dict(schemaVersion=2, repository='FlappiBakuse/NexusPipeline-Plugins',
+            self.old_catalog = (json.dumps(dict(schemaVersion=1, repository='FlappiBakuse/NexusPipeline-Plugins',
                 channel='develop', sourceCommit=fixture.distribution, plugins=[])) + '\n').encode()
             self.add('catalog.json', self.old_catalog)
             self.add('retained-package.zip', b'Retain old immutable preview package')

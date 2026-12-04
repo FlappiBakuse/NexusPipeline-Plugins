@@ -18,7 +18,7 @@ def package_name(artifact, package_version, digest):
 
 
 def catalog_entries(catalog, source):
-    require(type(catalog) is dict and type(catalog.get("schemaVersion")) is int and catalog["schemaVersion"] == 2 and
+    require(type(catalog) is dict and type(catalog.get("schemaVersion")) is int and catalog["schemaVersion"] == 1 and
             catalog.get("repository") == REPOSITORY and catalog.get("channel") == "develop" and
             catalog.get("sourceCommit") == sha(source) and type(catalog.get("plugins")) is list and catalog["plugins"],
             "Preview catalog contract differs")

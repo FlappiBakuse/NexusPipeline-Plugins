@@ -7,6 +7,9 @@ import subprocess
 from git_source import clean_commit, git_identity
 
 
+ALGORITHM = "nexus-source-manifest-sha256-v1-lf"
+
+
 def sha(data):
     return hashlib.sha256(data).hexdigest()
 
@@ -113,7 +116,7 @@ def snapshot(root, output, git_commit=None):
     records.sort(key=lambda record: record["path"].encode())
     source_identity = git_identity(root, git_commit, records) if git_commit is not None else {
         "sourceMode": "local-uncommitted", "sourceCommit": None, "sourceTree": None}
-    manifest = encode({"manifestAlgorithm": "nexus-source-manifest-sha256-v2-lf", "files": records})
+    manifest = encode({"manifestAlgorithm": ALGORITHM, "files": records})
     identity = sha(manifest)
     manifest_path = output / "source-manifests" / (identity + ".json")
     immutable(manifest_path, manifest)
@@ -142,7 +145,7 @@ def snapshot(root, output, git_commit=None):
     if git_commit is not None and clean_commit(root, git_commit) != source_identity["sourceTree"]:
         raise ValueError("Git source changed during export")
     return {**source_identity,
-            "manifestAlgorithm": "nexus-source-manifest-sha256-v2-lf", "sourceSnapshotHash": identity,
+            "manifestAlgorithm": ALGORITHM, "sourceSnapshotHash": identity,
             "sourceManifestPath": str(manifest_path), "exportRoot": str(exported), "fileCount": len(records)}
 
 

@@ -62,7 +62,7 @@ def assemble(args):
     require(source_identity(root, args.source_commit) == plan["source"] and source_identity(partner_root, args.partner_commit) == partner,
             "Preview source changed during assembly")
     plan["packageInputs"] = bindings
-    catalog = {"schemaVersion": 2, "repository": REPOSITORY, "channel": "develop", "sourceCommit": plan["source"]["sourceCommit"],
+    catalog = {"schemaVersion": 1, "repository": REPOSITORY, "channel": "develop", "sourceCommit": plan["source"]["sourceCommit"],
         "generatedAt": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "plugins": sorted(entries, key=lambda item: (item["kind"] != "managed-code", item["name"]))}
     encode = lambda value: (json.dumps(value, ensure_ascii=False, indent=2) + "\n").encode()
