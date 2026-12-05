@@ -10,8 +10,8 @@ from source_snapshot import ALGORITHM, source_files
 REPOSITORIES = {"host": "FlappiBakuse/NexusPipeline", "plugins": "FlappiBakuse/NexusPipeline-Plugins"}
 
 
-def source_identity(root, commit=None):
-    records = source_files(root)
+def source_identity(root, commit):
+    records = source_files(root, captured=None)
     manifest = (json.dumps({"manifestAlgorithm": ALGORITHM, "files": records},
                            ensure_ascii=False, indent=2) + "\n").encode("utf-8")
     identity = git_identity(root, commit, records) if commit else {
@@ -27,18 +27,18 @@ def full_sha(value):
 
 def difference(root, base, head, checkout, local):
     if local:
-        changed = git(root, "diff", "--name-only", "--no-renames", "-z", "HEAD")
-        changed += git(root, "ls-files", "--others", "--exclude-standard", "-z")
+        changed = git(root, "diff", "--name-only", "--no-renames", "-z", "HEAD", data=None)
+        changed += git(root, "ls-files", "--others", "--exclude-standard", "-z", data=None)
         return sorted(set(changed.decode("utf-8").split("\0")) - {""}), None
     for value in (base, head, checkout):
         full_sha(value)
     clean_commit(root, checkout)
     if checkout != head:
-        parents = git(root, "show", "-s", "--format=%P", checkout).decode().split()
+        parents = git(root, "show", "-s", "--format=%P", checkout, data=None).decode().split()
         if len(parents) != 2 or set(parents) != {base, head}:
             raise ValueError("Checkout is neither the PR head nor its exact base/head merge")
-    merge = git(root, "merge-base", base, head).decode().strip()
-    paths = git(root, "diff", "--name-only", "--no-renames", "-z", merge, head).decode("utf-8")
+    merge = git(root, "merge-base", base, head, data=None).decode().strip()
+    paths = git(root, "diff", "--name-only", "--no-renames", "-z", merge, head, data=None).decode("utf-8")
     return sorted(set(paths.split("\0")) - {""}), merge
 
 
@@ -79,7 +79,7 @@ def plugin_scope(root, paths):
     return {"projects": [], "web": False, "desktop": False, "extensions": sorted(selected)}
 
 
-def make_plan(root, kind, base, head, checkout, local=False, partner_root=None):
+def make_plan(root, kind, base, head, checkout, local, partner_root):
     if kind != "plugins":
         raise ValueError("This CI owner accepts only the plugins repository")
     paths, merge = difference(root, base, head, checkout, local)
@@ -94,10 +94,10 @@ def make_plan(root, kind, base, head, checkout, local=False, partner_root=None):
             if partner_root is None:
                 raise ValueError("Local production plans require an explicit partner root")
             partner = {"repository": REPOSITORIES[partner_kind], "ref": "local-uncommitted",
-                       "source": source_identity(partner_root)}
+                       "source": source_identity(partner_root, commit=None)}
         else:
             url = "https://github.com/" + REPOSITORIES[partner_kind] + ".git"
-            values = git(root, "ls-remote", "--exit-code", url, "refs/heads/next").decode().splitlines()
+            values = git(root, "ls-remote", "--exit-code", url, "refs/heads/next", data=None).decode().splitlines()
             if len(values) != 1:
                 raise ValueError("Partner next is unavailable")
             partner = {"repository": REPOSITORIES[partner_kind], "ref": "refs/heads/next",

@@ -12,7 +12,7 @@ from release_provenance import bind_producer, require, sha
 METADATA = {CATALOG, STATE, "catalog.json"}
 
 
-def identities(plan, channel="stable"):
+def identities(plan, channel):
     require(plan.get("format") == "nexus.plugins.release-plan" and type(plan.get("version")) is int and
             plan["version"] == 1 and plan.get("channel") == channel and channel in ("stable", "preview") and plan.get("status") == "PLANNED" and
             plan.get("publishable") is False, "Stable writer requires a planned stable release")
@@ -47,7 +47,7 @@ def identities(plan, channel="stable"):
     return current, selected
 
 
-def package(path, fact, declaration, profile="production"):
+def package(path, fact, declaration, profile):
     require(type(fact) is dict and set(fact) == {"path", "sha256", "sizeBytes", "manifestSha256", "sourceTree"} and
             re.fullmatch("[0-9a-f]{64}", str(fact.get("sha256"))) and
             re.fullmatch("[0-9a-f]{64}", str(fact.get("manifestSha256"))) and type(fact.get("sizeBytes")) is int and
@@ -120,7 +120,7 @@ def read_payload(directory, verified):
     require(type(release) is dict and set(release) == {"plan", "packageMetadata"}, "Stable release contract differs")
     plan, facts = release["plan"], release["packageMetadata"]
     require(type(plan) is dict, "Stable release plan must be an object")
-    current, selected = identities(plan)
+    current, selected = identities(plan, channel="stable")
     require(plan.get("source") == candidate["source"] and candidate["source"].get("sourceMode") == "git-commit" and
             candidate["source"].get("sourceCommit") == verified["source"]["sourceCommit"] and
             candidate["source"].get("sourceTree") == verified["source"]["sourceTree"], "Stable source differs from its verified Git tree")
@@ -140,7 +140,7 @@ def read_payload(directory, verified):
         value = facts[artifact]
         require(all(actual[value["path"]][key] == value[key] for key in ("path", "sha256", "sizeBytes")),
                 "Stable package bytes differ from PackageMetadata")
-        manifests[artifact] = package(directory / value["path"], value, current[artifact])
+        manifests[artifact] = package(directory / value["path"], value, current[artifact], profile="production")
         require(manifests[artifact].get("artifactName") == artifact, "Stable artifact identity differs")
     require((directory / CATALOG).read_bytes() == (directory / "catalog.json").read_bytes(), "Stable catalog projection differs")
     catalog, state = parse((directory / CATALOG).read_bytes()), parse((directory / STATE).read_bytes())

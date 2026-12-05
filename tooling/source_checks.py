@@ -2,6 +2,7 @@
 from pathlib import Path
 import sys
 
+from code_lint import emit as emit_lint, scan as scan_lint
 from source_snapshot import source_files
 from version_guard import emit as emit_versions, inspect as inspect_versions
 
@@ -12,10 +13,12 @@ TEXT_SUFFIXES = {
     ".ps1", ".cmd", ".bat", ".sh", ".toml", ".config", ".manifest", ".txt", ".svg",
 }
 TEXT_NAMES = {".editorconfig", ".gitattributes", ".gitignore", "LICENSE"}
+
+
 def check_source(root):
     if emit_versions(inspect_versions(root)):
         return 1
-    records = source_files(root)
+    records = source_files(root, captured=None)
     errors = []
     for record in records:
         relative = record["path"]
@@ -34,7 +37,10 @@ def check_source(root):
     for error in errors:
         print(error, file=sys.stderr)
     print(f"source check: {len(records)} files, {len(errors)} errors", flush=True)
-    return int(bool(errors))
+    baseline = root / "tooling/lint-baseline.json"
+    lint = scan_lint(root, "plugins", records=records, baseline=baseline if baseline.is_file() else None, strict=False, blob=None, update_baseline=None)
+    lint_code = emit_lint(lint, hard_only=True, as_json=False)
+    return 1 if errors or lint_code else 0
 
 
 if __name__ == "__main__":

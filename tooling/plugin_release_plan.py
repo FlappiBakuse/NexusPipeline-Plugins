@@ -37,8 +37,8 @@ def declarations(root):
 def sdk_contract_changed(root, cursor, commit):
     path = "contracts/sdk-source-lock.json"
     try:
-        before = parse(git(root, "show", cursor + ":" + path))
-        after = parse(git(root, "show", commit + ":" + path) if commit else (root / path).read_bytes())
+        before = parse(git(root, "show", cursor + ":" + path, data=None))
+        after = parse(git(root, "show", commit + ":" + path, data=None) if commit else (root / path).read_bytes())
         return before.get("contractFingerprint") != after.get("contractFingerprint")
     except (OSError, ValueError, subprocess.CalledProcessError):
         return True
@@ -92,13 +92,13 @@ def retention(files, artifact, target_version):
     return sorted(versions[value] for value in sorted(versions, key=version, reverse=True)[3:])
 
 
-def make_plan(root, distribution_root, distribution_commit, source_commit=None, channel="stable"):
+def make_plan(root, distribution_root, distribution_commit, source_commit, channel):
     root, distribution_root = ordinary_path(root).resolve(strict=True), ordinary_path(distribution_root).resolve(strict=True)
     require(channel in ("stable", "preview"), "Unknown plugin release channel")
     fixed = sha(distribution_commit)
     baseline, state, files = distribution(distribution_root, fixed)
     cursor = state["sourceCommit"]
-    head = sha(source_commit) if source_commit else sha(git(root, "rev-parse", "HEAD").decode().strip())
+    head = sha(source_commit) if source_commit else sha(git(root, "rev-parse", "HEAD", data=None).decode().strip())
     source = source_identity(root, source_commit)
     current = declarations(root)
     paths, reasons = [], {}

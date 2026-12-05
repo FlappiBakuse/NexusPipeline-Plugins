@@ -61,7 +61,7 @@ class SliceInputTests(unittest.TestCase):
         path.write_text(text, encoding='utf-8', newline='\n')
 
     def component(self):
-        source = snapshot(self.root, self.output)
+        source = snapshot(self.root, self.output, git_commit=None, sdk_lock=None)
         frozen = Path(source['exportRoot'])
         return source, managed_inputs(frozen, frozen / self.plugin.relative_to(self.root), source,
             self.package, self.manifest, os.environ)
@@ -165,7 +165,7 @@ class SliceInputTests(unittest.TestCase):
 
         second = Path(json.loads(pointer.read_bytes())['path'])
         self.assertEqual(first, json.loads(second.read_bytes())['reusedCompilation'])
-        _, new_members, _ = inputs(self.root, second, self.sdk)
+        _, new_members, _ = inputs(self.root, second, self.sdk, frontend_receipt=None, runtime_receipt=None, sdk_input=None, production=False)
         with zipfile.ZipFile(BytesIO(archive(new_members))) as packaged:
             self.assertEqual(b'controlled-compiler-output', packaged.read('Slice.dll'))
             self.assertEqual(b'Revised package documentation\n', packaged.read('README.md'))

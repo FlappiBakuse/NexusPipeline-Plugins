@@ -96,11 +96,13 @@ def managed_inputs(root, plugin, source, package, manifest, environment):
                     raise ValueError('Unresolved managed project evaluation: ' + node.tag)
                 if node.tag == 'ProjectReference':
                     pending.extend(expand(project.parent, node.attrib['Include']))
-                elif node.tag == 'Compile':
-                    if 'Include' in node.attrib:
-                        compiled.update(expand(project.parent, node.attrib['Include']))
-                    if 'Remove' in node.attrib:
-                        compiled.difference_update(expand(project.parent, node.attrib['Remove']))
+                    continue
+                if node.tag != 'Compile':
+                    continue
+                include = node.get('Include')
+                remove = node.get('Remove')
+                compiled.update(expand(project.parent, include) if include is not None else ())
+                compiled.difference_update(expand(project.parent, remove) if remove is not None else ())
             except (ValueError, KeyError) as reason:
                 unknown.append(str(reason))
         paths.update(compiled)
@@ -110,10 +112,11 @@ def managed_inputs(root, plugin, source, package, manifest, environment):
             for name in ('Directory.Build.props', 'Directory.Build.targets', 'Directory.Packages.props', 'NuGet.Config',
                          'global.json', 'packages.lock.json', '.editorconfig', '.globalconfig'):
                 candidate = directory / name
-                if candidate.is_file():
-                    paths.add(candidate)
-                    if candidate.suffix in ('.props', '.targets'):
-                        unknown.append('Shared build evaluation requires a fresh managed invocation')
+                if not candidate.is_file():
+                    continue
+                paths.add(candidate)
+                if candidate.suffix in ('.props', '.targets'):
+                    unknown.append('Shared build evaluation requires a fresh managed invocation')
             if directory == root:
                 break
     files = json.loads(Path(source['sourceManifestPath']).read_bytes())['files'] if unknown else records(root, paths)

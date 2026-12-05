@@ -38,7 +38,7 @@ def assets(api, release_id):
     raise ValueError("Preview asset collection exceeds its bound")
 
 
-def read_asset(api, record, output, expected=None, maximum=100 * 1024 ** 2):
+def read_asset(api, record, output, expected, maximum):
     identity = positive(record.get("id"))
     current = api.fetch(PREFIX + "/releases/assets/" + str(identity))
     require(current.get("id") == identity and current.get("name") == record.get("name") and current.get("state") == "uploaded" and
@@ -63,7 +63,7 @@ def upload_immutable(api, release_id, path, name, expected, current, output):
     if record is None:
         record = api.upload(REPOSITORY, release_id, path, name)
     require(record.get("name") == name, "Preview upload asset name differs")
-    read_asset(api, record, output, expected)
+    read_asset(api, record, output, expected, maximum=100 * 1024 ** 2)
     current[name] = record
     return record
 
@@ -71,11 +71,11 @@ def upload_immutable(api, release_id, path, name, expected, current, output):
 def restore_catalog(api, release_id, previous, candidate, owned_id, output):
     current = assets(api, release_id).get("catalog.json")
     if current is not None:
-        raw = read_asset(api, current, output / "current", maximum=8 * 1024 ** 2)
+        raw = read_asset(api, current, output / "current", maximum=8 * 1024 ** 2, expected=None)
         if raw == previous:
             return
         require(current["id"] == owned_id or raw == candidate, "Preview catalog changed outside this publisher; preserve remote state")
-        api.request(PREFIX + "/releases/assets/" + str(current["id"]), "DELETE")
+        api.request(PREFIX + "/releases/assets/" + str(current["id"]), "DELETE", data=None, accept='application/vnd.github+json', limit=8388608)
     if previous is not None:
         path = output / "original/catalog.json"
         path.parent.mkdir(parents=True)
@@ -87,5 +87,5 @@ def restore_catalog(api, release_id, previous, candidate, owned_id, output):
     if previous is None:
         require(restored is None, "Preview catalog removal was not observed")
     else:
-        require(restored is not None and read_asset(api, restored, output / "final", maximum=8 * 1024 ** 2) == previous,
+        require(restored is not None and read_asset(api, restored, output / "final", maximum=8 * 1024 ** 2, expected=None) == previous,
                 "Original preview catalog was not restored")

@@ -6,7 +6,7 @@ import zipfile
 from source_snapshot import encode, sha, ordinary_path
 
 
-def import_sdk(root, receipt_path, *, project=True):
+def import_sdk(root, receipt_path, *, project):
     root = ordinary_path(root).resolve(strict=True)
     receipt_path = ordinary_path(receipt_path).resolve(strict=True)
     receipt = json.loads(receipt_path.read_bytes())
@@ -61,4 +61,4 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--receipt", type=Path, required=True)
     args = parser.parse_args()
-    print(json.dumps(import_sdk(Path(__file__).resolve().parent.parent, args.receipt), indent=2))
+    print(json.dumps(import_sdk(Path(__file__).resolve().parent.parent, args.receipt, project=True), indent=2))

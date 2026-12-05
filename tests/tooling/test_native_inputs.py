@@ -32,7 +32,7 @@ class NativeInputTests(unittest.TestCase):
         saved = json.loads(receipt.read_bytes())
         saved["assetMetadataOrigin"] = "pinned-offline-archive"
         receipt.write_text(json.dumps(saved), encoding="utf-8")
-        self.assertEqual(qualified, runtime_members(manifest, pin_path, receipt)[0])
+        self.assertEqual(qualified, runtime_members(manifest, pin_path, receipt, production=False)[0])
         with self.assertRaisesRegex(ValueError, "GitHub release asset metadata"):
             runtime_members(manifest, pin_path, receipt, production=True)
 
@@ -59,7 +59,7 @@ class NativeInputTests(unittest.TestCase):
 
     def invoke(self, root, output, asset):
         with patch.object(native_inputs.urllib.request, "urlopen", return_value=io.BytesIO(json.dumps(asset).encode())):
-            return native_inputs.maa_runtime(root, output)
+            return native_inputs.maa_runtime(root, output, offline_archive=None, release=False)
 
     def test_accepts_fixed_archive_and_preserves_receipt(self):
         root, output, _, asset = self.prepare(["bin/MaaFramework.dll"])
@@ -93,10 +93,10 @@ class NativeInputTests(unittest.TestCase):
         metadata = json.dumps(asset).encode()
         with patch.object(native_inputs.urllib.request, "urlopen", side_effect=[io.BytesIO(metadata), io.BytesIO(b"partial")]):
             with self.assertRaisesRegex(ValueError, "digest or size"):
-                native_inputs.maa_runtime(root, output)
+                native_inputs.maa_runtime(root, output, offline_archive=None, release=False)
         self.assertFalse(archive.exists())
         with patch.object(native_inputs.urllib.request, "urlopen", side_effect=[io.BytesIO(metadata), io.BytesIO(pinned)]):
-            receipt = native_inputs.maa_runtime(root, output)
+            receipt = native_inputs.maa_runtime(root, output, offline_archive=None, release=False)
         self.assertEqual(pinned, archive.read_bytes())
         self.assertEqual("VERIFIED_BINARY_INPUT_ONLY", json.loads(receipt.read_bytes())["status"])
 
@@ -136,11 +136,11 @@ class NativeInputTests(unittest.TestCase):
     def test_explicit_offline_archive_skips_the_network_and_checks_the_pin(self):
         root, output, archive, _ = self.prepare(["bin/MaaFramework.dll"])
         with patch.object(native_inputs.urllib.request, "urlopen", side_effect=AssertionError("network accessed")):
-            report = json.loads(native_inputs.maa_runtime(root, output, offline_archive=archive).read_bytes())
+            report = json.loads(native_inputs.maa_runtime(root, output, offline_archive=archive, release=False).read_bytes())
             self.assertEqual("pinned-offline-archive", report["assetMetadataOrigin"])
             archive.write_bytes(b"changed")
             with self.assertRaisesRegex(ValueError, "digest or size"):
-                native_inputs.maa_runtime(root, output, offline_archive=archive)
+                native_inputs.maa_runtime(root, output, offline_archive=archive, release=False)
 
 
 if __name__ == "__main__":

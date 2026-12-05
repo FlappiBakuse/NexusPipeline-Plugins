@@ -28,7 +28,7 @@ class PluginBatchTests(unittest.TestCase):
               patch("build_plugins_batch.snapshot", return_value={"exportRoot": str(projection)}) as frozen,
               patch("build_plugins_batch.verified_sdk", return_value=(b"sdk", {"hostSource": {}}, {}, None)),
               patch("build_plugins_batch.declarations", return_value={})):
-            self.assertEqual("PASS", batch(source, self.root / "slot", sdk, [], jobs=2)["status"])
+            self.assertEqual("PASS", batch(source, self.root / "slot", sdk, [], jobs=2, git_commit=None, maa_archive=None, release=False)["status"])
         imported.assert_called_once_with(source, sdk, project=False)
         frozen.assert_called_once_with(source, self.root / "slot/consumer", None, sdk_lock={"sdk": 1})
 
@@ -68,8 +68,8 @@ class PluginBatchTests(unittest.TestCase):
                         str(slot)], check=True)
         with patch("build_plugins_batch.build_batch", return_value="started"):
             with artifact_lock(slot), self.assertRaisesRegex(ValueError, "Another producer"):
-                batch(source, slot, self.root / "sdk", [])
-            self.assertEqual("started", batch(source, slot, self.root / "sdk", []))
+                batch(source, slot, self.root / "sdk", [], jobs=2, git_commit=None, maa_archive=None, release=False)
+            self.assertEqual("started", batch(source, slot, self.root / "sdk", [], jobs=2, git_commit=None, maa_archive=None, release=False))
 
     def test_parallel_determinism(self):
         def compile_all(jobs):

@@ -40,7 +40,7 @@ def assemble(args):
     require(args.sdk_receipt is not None and args.host_build_receipt is not None, "Preview requires a fixed SDK and Host producer")
     partner = source_identity(partner_root, args.partner_commit)
     sdk_raw, sdk, bindings = sdk_producer(args.sdk_receipt, args.host_build_receipt, partner, args.profile)
-    original_records = {item["path"]: item for item in source_files(root)}
+    original_records = {item["path"]: item for item in source_files(root, captured=None)}
     original_catalog = object_json(distribution_root, args.distribution_commit, CATALOG)
     previous = {item["artifactName"]: item for item in original_catalog["plugins"]}
     facts, packages, entries = {}, {}, []

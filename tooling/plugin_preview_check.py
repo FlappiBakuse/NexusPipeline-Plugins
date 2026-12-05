@@ -13,11 +13,11 @@ from release_provenance import require, resolve_candidate
 from source_snapshot import external_directory
 
 
-def verify_original(args, api=None):
+def verify_original(args, api):
     root = Path(__file__).resolve().parent.parent
     output = external_directory(root, args.output)
     require(not output.exists(), "Preview verification output requires a new directory")
-    api = api if api is not None else GitHub()
+    api = api if api is not None else GitHub(token=None)
     provenance = resolve_candidate(api.fetch, "preview", args.run_id, args.writer_id, args.artifact_id)
     if args.publish:
         control = writer_control("preview")
@@ -49,7 +49,7 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--publish", action="store_true")
     try:
-        print(json.dumps(verify_original(parser.parse_args()), ensure_ascii=False, indent=2))
+        print(json.dumps(verify_original(parser.parse_args(), api=None), ensure_ascii=False, indent=2))
         return 0
     except (OSError, ValueError, KeyError) as error:
         print("ERROR: " + str(error), file=sys.stderr)

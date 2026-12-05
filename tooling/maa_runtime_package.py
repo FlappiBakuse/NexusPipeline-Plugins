@@ -20,7 +20,7 @@ def ordinary(path):
     return resolved
 
 
-def runtime_members(manifest, pin_path, receipt_path, *, production=False):
+def runtime_members(manifest, pin_path, receipt_path, *, production):
     if manifest["extensionId"] != "maa-framework":
         raise ValueError("Maa runtime cannot be added to another extension")
     pin_path, receipt_path = ordinary(pin_path), ordinary(receipt_path)

@@ -25,7 +25,7 @@ def canonical(value):
     return (json.dumps(value) + "\n").encode("utf-8")
 
 
-def bootstrap_stable(api, expected_main, publish=False):
+def bootstrap_stable(api, expected_main, publish):
     expected_main = sha(expected_main)
     require(head(api) == expected_main, "Bootstrap expected main is stale")
     current_tree = commit(api, expected_main)["tree"]["sha"]
@@ -33,7 +33,7 @@ def bootstrap_stable(api, expected_main, publish=False):
     require(METADATA <= files.keys() and files["catalog.json"]["sha"] == files[CATALOG]["sha"] == LEGACY_CATALOG
             and files[STATE]["sha"] == LEGACY_STATE and directories.get("packages") == LEGACY_PACKAGES,
             "Bootstrap requires the pinned legacy distribution")
-    raw = blob(api, LEGACY_CATALOG)
+    raw = blob(api, LEGACY_CATALOG, maximum=8 * 1024 ** 2)
     catalog = parse(raw)
     require(catalog["schemaVersion"] == 2 and catalog["repository"] == REPOSITORY, "Bootstrap requires legacy schema 2")
     packages = sorted(path for path in files if path.startswith("packages/"))
@@ -51,7 +51,7 @@ def bootstrap_stable(api, expected_main, publish=False):
     published, changed = publish_tree(api, expected_main, current_tree, files, expected, replacements,
                                       "Initialize plugin stable v1 distribution")
     for path, data in replacements.items():
-        require(blob(api, expected[path]["sha"]) == data, "Bootstrap metadata readback differs")
+        require(blob(api, expected[path]["sha"], maximum=8 * 1024 ** 2) == data, "Bootstrap metadata readback differs")
     require(head(api) == published, "Bootstrap main advanced during publication readback")
     return {**result, "status": "PUBLISHED", "remoteWritten": True, "publishedCommit": published, "changedPaths": changed}
 
@@ -63,10 +63,10 @@ def main():
     args = parser.parse_args()
     try:
         if args.publish:
-            control = writer_control()
+            control = writer_control(kind="stable")
             source_identity(Path(__file__).resolve().parents[1], control["workflowCommit"])
             require(control["workflowCommit"] == args.expected_main, "Bootstrap requires the dispatched main commit")
-        print(json.dumps(bootstrap_stable(GitHub(), args.expected_main, args.publish), indent=2))
+        print(json.dumps(bootstrap_stable(GitHub(token=None), args.expected_main, args.publish), indent=2))
         return 0
     except (OSError, ValueError, KeyError) as error:
         print("ERROR: " + str(error), file=sys.stderr)

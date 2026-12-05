@@ -37,14 +37,14 @@ class PluginCandidateTests(unittest.TestCase):
         self.write(self.host / 'contracts/fingerprint.json', {'contractFingerprint': self.fingerprint})
         self.write(self.host / 'README.md', b'Controlled Host source\n')
         self.host_commit = self.commit(self.host)
-        self.host_source = snapshot(self.host, self.scope / 'host-export', self.host_commit)
+        self.host_source = snapshot(self.host, self.scope / 'host-export', self.host_commit, sdk_lock=None)
         self.sdk_receipt = self.scope / 'sdk-receipt.json'
         self.host_receipt = self.scope / 'host-build.json'
         self.sdk_archive = self.scope / 'sdk.nupkg'
         with zipfile.ZipFile(self.sdk_archive, 'w') as package:
             package.writestr('contracts/fingerprint.json', (self.host / 'contracts/fingerprint.json').read_bytes())
         self.sdk('production')
-        import_sdk(self.root, self.sdk_receipt)
+        import_sdk(self.root, self.sdk_receipt, project=True)
         lock_path = self.root / 'contracts/sdk-source-lock.json'
         lock = json.loads(lock_path.read_bytes())
         lock['dotnetPackageSha256'] = 'b' * 64
@@ -130,7 +130,7 @@ class PluginCandidateTests(unittest.TestCase):
                  'assembly': {'path': str(assembly), 'sha256': sha(assembly.read_bytes())}}
         build_path = self.scope / 'plugin-build.json'
         self.write(build_path, build)
-        manifest, members, binding = inputs(frozen, build_path, self.sdk_receipt)
+        manifest, members, binding = inputs(frozen, build_path, self.sdk_receipt, frontend_receipt=None, runtime_receipt=None, sdk_input=None, production=False)
         data = archive(members)
         target = self.scope / 'Alpha-0.5.0.zip'
         self.write(target, data)

@@ -2,6 +2,7 @@
 import argparse
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from datetime import datetime, timezone
+from functools import partial
 import json
 from pathlib import Path
 import shutil
@@ -61,7 +62,7 @@ def execute_nodes(nodes, jobs, log_root, records):
                 raise ValueError("Unresolved plugin build dependencies")
 
 
-def batch(root, output, sdk_receipt, selected, *, jobs=2, git_commit=None, maa_archive=None, release=False):
+def batch(root, output, sdk_receipt, selected, *, jobs, git_commit, maa_archive, release):
     if jobs < 1:
         raise ValueError("Plugin jobs must be positive")
     if release and git_commit is None:
@@ -133,15 +134,15 @@ def build_batch(root, output, sdk_receipt, selected, jobs, git_commit, maa_archi
     if frontend_names:
         nodes["frontend"] = (("freeze",), frontend_build)
     for name in selected:
-        nodes[name + "-compile"] = (("freeze",), lambda log, name=name: compile_plugin(name, values[name]["kind"], log))
+        nodes[name + "-compile"] = (("freeze",), partial(compile_plugin, name, values[name]["kind"]))
         dependencies = [name + "-compile"]
         if values[name]["frontend"]:
             dependencies.append("frontend")
         if values[name]["native"]:
             native = name + "-native"
-            nodes[native] = (("freeze",), lambda log, name=name: native_build(name, log))
+            nodes[native] = (("freeze",), partial(native_build, name))
             dependencies.append(native)
-        nodes[name + "-package"] = (tuple(dependencies), lambda log, name=name: package_plugin(name, log))
+        nodes[name + "-package"] = (tuple(dependencies), partial(package_plugin, name))
     execute_nodes(nodes, jobs, log_root, records)
     packages = [records[name + "-package"]["result"] for name in selected if "result" in records[name + "-package"]]
     report = dict(format="nexus.plugins.batch", version=1, status="PASS" if len(packages) == len(selected) else "FAIL",

@@ -49,9 +49,9 @@ def tree(api, identity):
     return files, directories
 
 
-def blob(api, identity, maximum=8 * 1024 ** 2):
+def blob(api, identity, maximum):
     require(type(maximum) is int and 0 < maximum <= MAX_BLOB, "Git blob budget is invalid")
-    value = api.request(PREFIX + "/git/blobs/" + sha(identity), limit=4 * ((maximum + 2) // 3) + 4096)
+    value = api.request(PREFIX + "/git/blobs/" + sha(identity), limit=4 * ((maximum + 2) // 3) + 4096, method='GET', data=None, accept='application/vnd.github+json')
     require(value.get("sha") == identity and value.get("encoding") == "base64" and
             type(value.get("content")) is str and type(value.get("size")) is int and
             0 <= value["size"] <= maximum, "Git blob server facts differ")

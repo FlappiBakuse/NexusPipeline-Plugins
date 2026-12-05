@@ -211,7 +211,7 @@ class PluginReleasePublishTests(unittest.TestCase):
 
     def test_bootstraps_actual_legacy_distribution_and_publishes_twice(self):
         legacy = "408d4e1d57918d471d3a2d3fcdcbd133ac1ebebe"
-        legacy_files = {path: identity for path, identity in tree_files(ROOT, legacy).items() if published(path)}
+        legacy_files = {path: identity for path, identity in tree_files(ROOT, legacy, prefix=None).items() if published(path)}
         objects = ("\n".join(sorted(set(legacy_files.values()))) + "\n").encode()
         pack = subprocess.check_output(["git", "-C", str(ROOT), "pack-objects", "--stdout"], input=objects)
         self.api.git("index-pack", "--stdin", input=pack)
@@ -224,7 +224,7 @@ class PluginReleasePublishTests(unittest.TestCase):
         self.api.remote = self.api.new_commit(source, self.api.build_tree(source_tree, changes))
         original = self.api.remote
         self.api.events.clear()
-        result = bootstrap_stable(self.api, original)
+        result = bootstrap_stable(self.api, original, publish=False)
         self.assertEqual("VERIFIED_NOT_PUBLISHED", result["status"])
         self.assertEqual(45, len(result["changedPaths"]))
         self.assertTrue(all(method == "GET" for method, _, _ in self.api.events))
@@ -277,7 +277,7 @@ class PluginReleasePublishTests(unittest.TestCase):
         self.assertEqual("0.5.1", state["released"]["Alpha"]["version"])
 
     def test_preserves_readonly(self):
-        result = publish_stable(self.api, self.directory, self.verified)
+        result = publish_stable(self.api, self.directory, self.verified, publish=False)
         self.assertEqual('VERIFIED_NOT_PUBLISHED', result['status'])
         self.assertFalse(result['remoteWritten'])
         self.assertTrue(all(method == 'GET' for method, _, _ in self.api.events))
@@ -512,7 +512,7 @@ class PluginReleasePublishTests(unittest.TestCase):
         original = {'manifest.json': self.encode(self.manifest), 'adapter/main.js': b'globalThis.nexusDiscoverScript = () => ({});'}
         self.packages = {'Beta': archive(original)}
         self.build_candidate()
-        self.assertEqual('VERIFIED_NOT_PUBLISHED', publish_stable(self.api, self.directory, self.verified)['status'])
+        self.assertEqual('VERIFIED_NOT_PUBLISHED', publish_stable(self.api, self.directory, self.verified, publish=False)['status'])
         for name, content, reason in [
             ('worker/evil.dll', b'Undeclared payload', 'has an undeclared payload'),
             ('frontend/main.js', b'Undeclared payload', 'has an undeclared payload'),

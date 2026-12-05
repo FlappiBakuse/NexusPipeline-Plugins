@@ -70,7 +70,7 @@ def read_payload(directory, verified):
         fact, entry = facts[artifact], entries[artifact]
         require(all(actual[fact["path"]][key] == fact[key] for key in ("path", "sha256", "sizeBytes")),
                 "Preview package bytes differ from PackageMetadata")
-        manifest = package(directory / fact["path"], fact, declaration)
+        manifest = package(directory / fact["path"], fact, declaration, profile="production")
         require(manifest.get("artifactName") == artifact and entry.get("name") == declaration["extensionId"] and
                 entry.get("version") == declaration["version"] and entry.get("kind") == manifest["kind"] and
                 entry.get("sdkVersion") == manifest["sdkVersion"] and entry.get("minHostVersion") == manifest["minHostVersion"] and

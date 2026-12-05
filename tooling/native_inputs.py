@@ -40,7 +40,7 @@ def download(url, target, digest, size):
     return target, data
 
 
-def maa_runtime(plugins, output, *, offline_archive=None, release=False):
+def maa_runtime(plugins, output, *, offline_archive, release):
     plugin = plugins / "plugins/managed/maa-framework"
     pin = json.loads((plugin / "runtime.release.json").read_bytes())
     url = "https://github.com/" + pin["repository"] + "/releases/download/" + pin["tag"] + "/" + pin["assetName"]

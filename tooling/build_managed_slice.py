@@ -67,13 +67,13 @@ def main():
     parser.add_argument("--sdk-receipt", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    return build(Path(__file__).resolve().parent.parent, args)[0]
+    return build(Path(__file__).resolve().parent.parent, args, source=None, sdk_input=None)[0]
 
 
-def build(root, args, *, source=None, sdk_input=None):
+def build(root, args, *, source, sdk_input):
     output = external_directory(root, args.output)
     sdk_bytes, sdk, package, package_path = sdk_input or verified_sdk(root, args.sdk_receipt)
-    source = snapshot(root, output) if source is None else source
+    source = snapshot(root, output, git_commit=None, sdk_lock=None) if source is None else source
     run = output / "runs" / datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
     run.mkdir(parents=True)
     (run / "sdk-consumer-receipt.json").write_bytes(sdk_bytes)

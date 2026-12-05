@@ -79,7 +79,7 @@ def candidate_package(root, original, declaration, receipt, sdk_receipt, sdk_raw
     frontend = ordinary_path(value["frontendReceipt"]) if value.get("frontendReceipt") else None
     runtime = ordinary_path(value["runtimeInput"]["inputReceipt"]) if value.get("runtimeInput") else None
     compiled, expected_members, binding = inputs(exported, ordinary_path(value["buildReceipt"]), sdk_receipt,
-                                                  frontend, runtime, production=profile == "production")
+                                                  frontend, runtime, production=profile == "production", sdk_input=None)
     require(all(value.get(key) == item for key, item in binding.items()), "Candidate package input receipts differ from the original producer")
     archive = ordinary_path(value["artifact"]["path"]).resolve(strict=True)
     data = archive.read_bytes()
@@ -95,7 +95,7 @@ def candidate_package(root, original, declaration, receipt, sdk_receipt, sdk_raw
     source_tree = None
     if source_commit:
         from git_source import git
-        source_tree = git(root, "rev-parse", source_commit + ":" + declaration["path"]).decode().strip()
+        source_tree = git(root, "rev-parse", source_commit + ":" + declaration["path"], data=None).decode().strip()
         require(object_json(root, source_commit, declaration["path"] + "/extension.json") == manifest,
                 "Candidate declaration differs from its fixed Git source")
     fact = {"path": f"packages/{artifact}/{artifact}-{expected['packageVersion']}.zip",

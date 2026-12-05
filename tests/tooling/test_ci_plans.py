@@ -9,7 +9,7 @@ from ci_fixture import GitFixture, PLUGINS, production_tools
 class PluginCiPlanTests(GitFixture):
     def test_rejects_host_role(self):
         with production_tools(PLUGINS) as owner, self.assertRaisesRegex(ValueError, "only the plugins"):
-            owner.ci_plan.make_plan(self.repo, "host", None, None, None, local=True)
+                owner.ci_plan.make_plan(self.repo, "host", None, None, None, local=True, partner_root=None)
 
     def test_dispatches_declared_packages_to_the_batch_owner(self):
         output = self.scope / "assembly"
@@ -33,7 +33,7 @@ class PluginCiPlanTests(GitFixture):
         with production_tools(PLUGINS) as owner:
             owner.ci_build.package_plugins(python, None, self.repo, self.repo, self.scope / "build", output,
                                           ["native-plugin", "plain-plugin"], result,
-                                          git_commit="a" * 40, maa_archive=archive, release=True)
+                                          git_commit="a" * 40, jobs=2, maa_archive=archive, release=True)
         self.assertEqual(["sdk-packages", "plugin-batch"], [event[0] for event in events])
         self.assertEqual(("plugin-batch", self.repo, "tooling/build_plugins_batch.py", (
             "--sdk-receipt", sdk_receipt,
@@ -76,15 +76,15 @@ class PluginCiPlanTests(GitFixture):
             with self.subTest(repository=root.name), production_tools(root) as owner:
                 real_git = owner.ci_plan.git
 
-                def fixed(repository, *arguments):
+                def fixed(repository, *arguments, data):
                     if arguments[0] == "ls-remote":
                         return (head + "\trefs/heads/next\n").encode()
                     if arguments == ("show", "-s", "--format=%P", head):
                         raise subprocess.CalledProcessError(1, ["git", *arguments])
-                    return real_git(repository, *arguments)
+                    return real_git(repository, *arguments, data=data)
 
                 with patch.object(owner.ci_plan, "git", side_effect=fixed):
-                    plan = owner.ci_plan.make_plan(self.repo, "plugins", base, head, head)
+                    plan = owner.ci_plan.make_plan(self.repo, "plugins", base, head, head, local=False, partner_root=None)
                     self.assertEqual(protected, plan["forbiddenChanges"])
                     with self.assertRaisesRegex(ValueError, "publisher-owned"):
                         owner.ci_plan.verify_plan(self.repo, plan)

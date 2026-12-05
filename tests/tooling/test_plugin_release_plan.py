@@ -175,7 +175,7 @@ class PluginReleasePlanTests(unittest.TestCase):
             self.write(STATE, json.dumps(bad))
             distribution = self.commit()
             with self.subTest(field=field), self.assertRaisesRegex(ValueError, 'Published package facts disagree'):
-                make_plan(self.repo, self.repo, distribution, distribution)
+                make_plan(self.repo, self.repo, distribution, distribution, channel="stable")
 
     def test_rejects_ambiguous(self):
         path = self.repo / 'plugins/managed/gamma/extension.json'
@@ -263,7 +263,7 @@ class PluginReleasePlanTests(unittest.TestCase):
                 self.write('catalog.json', '{}')
             distribution = self.commit()
             with self.subTest(field=field), self.assertRaisesRegex(ValueError, reason):
-                make_plan(self.repo, self.repo, distribution, distribution)
+                make_plan(self.repo, self.repo, distribution, distribution, channel="stable")
 
     def tearDown(self):
         scope = self.scope.resolve(strict=True)

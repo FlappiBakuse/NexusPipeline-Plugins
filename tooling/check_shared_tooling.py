@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 
 FILES = {"release_provenance.py", "release_github.py", "release_candidate.py", "git_source.py", "artifact_paths.mjs",
-         "version_guard.py", "artifact_lock.py"}
+         "version_guard.py", "artifact_lock.py", "code_lint.py", "frontend_lint.mjs"}
 
 
 def verify(root):

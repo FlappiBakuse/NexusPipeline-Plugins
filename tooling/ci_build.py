@@ -73,7 +73,7 @@ def run_check(root, kind, plan, partner, output):
         python("host-production", partner, "tooling/nexus.py", "build", "--profile", "production", "--output", build,
                "--project", "NexusPipeline.Extensibility", "--project", "NexusPipeline.Boundaries", "--git-commit", partner_commit)
         package_plugins(python, run, partner, root, build, output, plan["scope"]["extensions"], report,
-                        git_commit=plugin_commit)
+                        git_commit=plugin_commit, jobs=2, maa_archive=None, release=False)
         verify_plan(root, plan)
         if source_identity(partner, partner_commit) != partner_before:
             raise ValueError("Partner source changed during its production check")
@@ -88,7 +88,7 @@ def run_check(root, kind, plan, partner, output):
 
 
 def package_plugins(python, run, host, consumer, build, output, selected, report, *,
-                    git_commit=None, jobs=2, maa_archive=None, release=False):
+                    git_commit, jobs, maa_archive, release):
     python("sdk-packages", host, "tooling/nexus.py", "sdk-packages", "--build-root", build,
            "--consumer-root", consumer / "tests/consumers", "--output", output / "sdk", "--cache", output / "cache", "--compile-only")
     sdk = Path(json.loads((output / "sdk/sdk-consumers-current.json").read_bytes())["receipt"])

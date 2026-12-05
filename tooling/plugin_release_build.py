@@ -24,13 +24,13 @@ def build(args):
     distribution = args.distribution_root.resolve(strict=True)
     require(not emit_versions(inspect_versions(root, full=True)), 'Plugins version guard failed')
     control = writer_control(args.channel)
-    api = GitHub()
+    api = GitHub(token=None)
     source = source_identity(root, sha(args.source_commit))
     partner = source_identity(host, sha(args.host_commit))
     verify_source(api.fetch, control['repository'], source, 'next' if args.channel == 'preview' else 'main')
-    verify_source(api.fetch, 'FlappiBakuse/NexusPipeline', partner)
+    verify_source(api.fetch, 'FlappiBakuse/NexusPipeline', partner, branch='main')
     baseline = source_identity(distribution, sha(args.distribution_commit))
-    verify_source(api.fetch, control['repository'], baseline)
+    verify_source(api.fetch, control['repository'], baseline, branch='main')
     plan = make_plan(root, distribution, args.distribution_commit, args.source_commit, args.channel)
     output = external(root, host, args.output)
     require(distribution not in output.parents and output not in distribution.parents, 'Output overlaps distribution source')
@@ -69,7 +69,7 @@ def build(args):
                    '--project', 'NexusPipeline.Extensibility', '--project', 'NexusPipeline.Boundaries', '--git-commit', args.host_commit)
             package_plugins(python, run, host, root, build_root, output,
                             [plan['plugins'][name]['extensionId'] for name in selected], report,
-                            git_commit=args.source_commit, release=True)
+                            git_commit=args.source_commit, release=True, jobs=2, maa_archive=None)
         assembler = __import__('plugin_preview_assemble' if args.channel == 'preview' else 'plugin_release_assemble')
         result = assembler.assemble(SimpleNamespace(source_root=root, partner_root=host, distribution_root=distribution,
             source_commit=args.source_commit, partner_commit=args.host_commit, distribution_commit=args.distribution_commit,

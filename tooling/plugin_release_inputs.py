@@ -22,12 +22,12 @@ def version(value):
     return int(major), int(minor), int(patch), {"beta": 0, "rc": 1, None: 2}[stage], int(ordinal or 0)
 
 
-def tree_files(root, commit, prefix=None):
+def tree_files(root, commit, prefix):
     arguments = ["ls-tree", "-r", "-z", "--full-tree", sha(commit)]
     if prefix:
         arguments += ["--", prefix]
     result = {}
-    for row in git(root, *arguments).split(b"\0"):
+    for row in git(root, *arguments, data=None).split(b"\0"):
         if not row:
             continue
         metadata, path = row.split(b"\t", 1)
@@ -39,7 +39,7 @@ def tree_files(root, commit, prefix=None):
 
 
 def object_json(root, commit, path):
-    return parse(git(root, "show", sha(commit) + ":" + path))
+    return parse(git(root, "show", sha(commit) + ":" + path, data=None))
 
 
 def ancestor(root, older, newer):
@@ -77,10 +77,10 @@ def distribution_cursor(catalog, entries, state, files):
 
 
 def distribution(root, commit):
-    files = tree_files(root, commit)
+    files = tree_files(root, commit, prefix=None)
     require({CATALOG, STATE, "catalog.json"} <= files.keys(), "Distribution snapshot lacks canonical catalog, projection or state")
-    raw = git(root, "show", commit + ":" + CATALOG)
-    require(raw == git(root, "show", commit + ":catalog.json"), "Published catalog projection differs from its authority")
+    raw = git(root, "show", commit + ":" + CATALOG, data=None)
+    require(raw == git(root, "show", commit + ":catalog.json", data=None), "Published catalog projection differs from its authority")
     catalog, state = parse(raw), object_json(root, commit, STATE)
     entries = catalog_entries(catalog)
     cursor = distribution_cursor(catalog, entries, state, files)
@@ -96,7 +96,7 @@ def distribution(root, commit):
         require(f"packages/{artifact}/{artifact}-{record['version']}.zip" in files, "Published package path is missing")
     if cursor is not None:
         ancestor(root, cursor, commit)
-    return {"commit": commit, "tree": git(root, "rev-parse", commit + "^{tree}").decode().strip(),
+    return {"commit": commit, "tree": git(root, "rev-parse", commit + "^{tree}", data=None).decode().strip(),
             "catalogBlob": files[CATALOG], "stateBlob": files[STATE]}, state, files
 
 
@@ -122,9 +122,9 @@ def changed_paths(root, cursor, commit):
     arguments = ["diff", "--name-only", "--no-renames", "-z", sha(cursor)]
     if commit:
         arguments.append(sha(commit))
-    data = git(root, *arguments)
+    data = git(root, *arguments, data=None)
     if commit is None:
-        data += git(root, "ls-files", "--others", "--exclude-standard", "-z")
+        data += git(root, "ls-files", "--others", "--exclude-standard", "-z", data=None)
     return sorted(set(data.decode("utf-8").split("\0")) - {""})
 
 
@@ -148,8 +148,8 @@ def payload_change(root, cursor, commit, path, previous, current):
     if not relative.endswith((".csproj", ".fsproj", ".vbproj")):
         return True
     try:
-        before = git(root, "show", cursor + ":" + previous["path"] + "/" + relative)
-        after = git(root, "show", commit + ":" + path) if commit else (root / path).read_bytes()
+        before = git(root, "show", cursor + ":" + previous["path"] + "/" + relative, data=None)
+        after = git(root, "show", commit + ":" + path, data=None) if commit else (root / path).read_bytes()
         return project_signature(before) != project_signature(after)
     except (OSError, subprocess.CalledProcessError, ET.ParseError):
         return True

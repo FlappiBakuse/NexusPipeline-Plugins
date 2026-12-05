@@ -13,7 +13,7 @@ from release_provenance import POLICIES, positive, require, resolve_candidate, s
 from source_snapshot import external_directory
 
 
-def writer_control(kind="stable"):
+def writer_control(kind):
     require(kind in ("stable", "preview"), "Unknown plugin writer channel")
     policy = POLICIES[kind]
     require(os.environ.get("GITHUB_REPOSITORY") == policy["repository"] and
@@ -25,14 +25,14 @@ def writer_control(kind="stable"):
             "runAttempt": positive(int(os.environ.get("GITHUB_RUN_ATTEMPT", "0")))}
 
 
-def verify_original(args, api=None):
+def verify_original(args, api):
     root = Path(__file__).resolve().parent.parent
     output = external_directory(root, args.output)
     require(not output.exists(), "Stable verification output requires a new owned directory")
-    api = api if api is not None else GitHub()
+    api = api if api is not None else GitHub(token=None)
     provenance = resolve_candidate(api.fetch, "stable", args.run_id, args.writer_id, args.artifact_id)
     if args.publish:
-        control = writer_control()
+        control = writer_control(kind="stable")
         require(control == provenance["writer"], "Stable writer control differs from its server-owned run")
         source_identity(root, control["workflowCommit"])
     output.mkdir(parents=True)
@@ -62,7 +62,7 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--publish", action="store_true")
     try:
-        print(json.dumps(verify_original(parser.parse_args()), ensure_ascii=False, indent=2))
+        print(json.dumps(verify_original(parser.parse_args(), api=None), ensure_ascii=False, indent=2))
         return 0
     except (OSError, ValueError, KeyError) as error:
         print("ERROR: " + str(error), file=sys.stderr)

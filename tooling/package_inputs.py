@@ -17,7 +17,7 @@ def read_identity(value):
     return data
 
 
-def inputs(root, build_receipt, sdk_receipt, frontend_receipt=None, runtime_receipt=None, *, sdk_input=None, production=False):
+def inputs(root, build_receipt, sdk_receipt, frontend_receipt, runtime_receipt, *, sdk_input, production):
     for path in (build_receipt, sdk_receipt, frontend_receipt, runtime_receipt):
         if path is not None:
             ordinary_path(path)

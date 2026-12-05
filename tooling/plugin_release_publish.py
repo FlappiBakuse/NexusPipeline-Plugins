@@ -16,11 +16,11 @@ def check_metadata(api, files, source_files, directories, payload):
     baseline = plan["distribution"]
     require(files[CATALOG]["sha"] == baseline["catalogBlob"] and files[STATE]["sha"] == baseline["stateBlob"],
             "Stable baseline metadata identity differs")
-    raw = blob(api, files[CATALOG]["sha"])
-    require(raw == blob(api, files["catalog.json"]["sha"]), "Published catalog projection differs")
+    raw = blob(api, files[CATALOG]["sha"], maximum=8 * 1024 ** 2)
+    require(raw == blob(api, files["catalog.json"]["sha"], maximum=8 * 1024 ** 2), "Published catalog projection differs")
     catalog = parse(raw)
     previous = catalog_entries(catalog)
-    old_state = parse(blob(api, files[STATE]["sha"]))
+    old_state = parse(blob(api, files[STATE]["sha"], maximum=8 * 1024 ** 2))
     require(distribution_cursor(catalog, previous, old_state, files) == plan["base"], "Stable published cursor differs")
     current = plan["plugins"]
     declarations = {path for path in source_files if path.startswith(("plugins/managed/", "plugins/specialized/")) and
@@ -85,7 +85,7 @@ def expected_tree(files, replacements, plan):
     return result
 
 
-def publish_stable(api, directory, verified, publish=False):
+def publish_stable(api, directory, verified, publish):
     payload = read_payload(directory, verified)
     plan, _, _, _, actual, _ = payload
     source = sha(verified["source"]["sourceCommit"])
@@ -153,21 +153,21 @@ def publish_tree(api, current, current_tree, current_files, expected, replacemen
         item = expected.get(name)
         if name in replacements and item["sha"] not in uploaded:
             record = api.request(PREFIX + "/git/blobs", "POST", {"encoding": "base64",
-                "content": base64.b64encode(replacements[name]).decode("ascii")})
+                "content": base64.b64encode(replacements[name]).decode("ascii")}, accept='application/vnd.github+json', limit=8388608)
             require(record.get("sha") == item["sha"], "Uploaded Git blob identity differs")
             uploaded.add(item["sha"])
         changes.append({"path": name, "mode": "100644", "type": "blob", "sha": item["sha"] if item else None})
     require(changes, "Stable writer refuses an empty commit")
-    prepared = api.request(PREFIX + "/git/trees", "POST", {"base_tree": current_tree, "tree": changes})
+    prepared = api.request(PREFIX + "/git/trees", "POST", {"base_tree": current_tree, "tree": changes}, accept='application/vnd.github+json', limit=8388608)
     prepared_tree = sha(prepared.get("sha"))
     require(tree(api, prepared_tree)[0] == expected, "Prepared stable tree exceeds its exact whitelist")
-    created = api.request(PREFIX + "/git/commits", "POST", {"message": message, "tree": prepared_tree, "parents": [current]})
+    created = api.request(PREFIX + "/git/commits", "POST", {"message": message, "tree": prepared_tree, "parents": [current]}, accept='application/vnd.github+json', limit=8388608)
     created_sha = sha(created.get("sha"))
     prepared_commit = commit(api, created_sha)
     require(prepared_commit["tree"]["sha"] == prepared_tree and
             [item.get("sha") for item in prepared_commit.get("parents", [])] == [current], "Prepared stable commit identity differs")
     require(head(api) == current, "Stable main advanced before the atomic update")
-    updated = api.request(PREFIX + "/git/refs/heads/main", "PATCH", {"sha": created_sha, "force": False})
+    updated = api.request(PREFIX + "/git/refs/heads/main", "PATCH", {"sha": created_sha, "force": False}, accept='application/vnd.github+json', limit=8388608)
     require(updated.get("object", {}).get("sha") == created_sha and head(api) == created_sha,
             "Stable main did not reach its prepared commit")
     require(tree(api, commit(api, created_sha)["tree"]["sha"])[0] == expected, "Published stable tree differs from its prepared transaction")

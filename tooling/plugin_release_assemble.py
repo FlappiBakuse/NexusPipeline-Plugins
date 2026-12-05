@@ -34,14 +34,14 @@ def assemble(args):
         require(args.source_commit is not None and args.partner_commit is not None, "Production candidates require fixed clean Git source commits")
         sha(args.source_commit)
         sha(args.partner_commit)
-    control = writer_control() if production else None
+    control = writer_control(kind="stable") if production else None
     output = prepare_output(args.output, [root, partner_root, distribution_root])
-    plan = make_plan(root, distribution_root, args.distribution_commit, args.source_commit)
+    plan = make_plan(root, distribution_root, args.distribution_commit, args.source_commit, channel="stable")
     if plan["status"] == "NO_CHANGES":
         require(not args.package_receipt, "No-change candidate cannot consume package receipts")
         return {"status": "NO_CHANGES", "remoteWritten": False, "publishable": False, "source": plan["source"]}
     partner = source_identity(partner_root, args.partner_commit)
-    original_records = {item["path"]: item for item in source_files(root)}
+    original_records = {item["path"]: item for item in source_files(root, captured=None)}
     original_catalog = object_json(distribution_root, args.distribution_commit, CATALOG)
     old_state = object_json(distribution_root, args.distribution_commit, STATE)
     entries = deepcopy(catalog_entries(original_catalog))

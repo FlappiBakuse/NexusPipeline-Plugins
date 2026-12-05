@@ -37,7 +37,7 @@ def require_source(api, verified, payload):
 def previous_catalog(api, release, output, source):
     current = assets(api, release["id"]) if release is not None else {}
     record = current.get("catalog.json")
-    previous = read_asset(api, record, output, maximum=8 * 1024 ** 2) if record is not None else None
+    previous = read_asset(api, record, output, maximum=8 * 1024 ** 2, expected=None) if record is not None else None
     if previous is not None:
         catalog = parse(previous)
         require(catalog.get("schemaVersion") == 1 and catalog.get("repository") == REPOSITORY and catalog.get("channel") == "develop",
@@ -48,7 +48,7 @@ def previous_catalog(api, release, output, source):
     return current, previous
 
 
-def publish_preview(api, directory, verified, output, publish=False):
+def publish_preview(api, directory, verified, output, publish):
     directory = ordinary_path(directory).resolve(strict=True)
     output = ordinary_path(output)
     require(not output.exists() and directory not in output.parents and output not in directory.parents,
@@ -63,7 +63,7 @@ def publish_preview(api, directory, verified, output, publish=False):
         return result
     if release is None:
         release = api.request(PREFIX + "/releases", "POST", dict(tag_name="plugins-develop", target_commitish=source,
-            name="Plugins develop preview", body="sourceCommit=" + source, draft=True, prerelease=True))
+            name="Plugins develop preview", body="sourceCommit=" + source, draft=True, prerelease=True), accept='application/vnd.github+json', limit=8388608)
     release_id = positive(release.get("id"))
     require(release.get("tag_name") == "plugins-develop" and release.get("prerelease") is True,
             "Preview release changed before writing")
@@ -91,7 +91,7 @@ def publish_preview(api, directory, verified, output, publish=False):
         if previous != catalog:
             mutated = True
             if latest is not None:
-                api.request(PREFIX + "/releases/assets/" + str(latest["id"]), "DELETE")
+                api.request(PREFIX + "/releases/assets/" + str(latest["id"]), "DELETE", data=None, accept='application/vnd.github+json', limit=8388608)
             uploaded = api.upload(REPOSITORY, release_id, directory / "catalog.json", "catalog.json")
             owned_id = positive(uploaded.get("id"))
             read_asset(api, uploaded, output / "catalog", actual["catalog.json"], maximum=8 * 1024 ** 2)
@@ -102,10 +102,10 @@ def publish_preview(api, directory, verified, output, publish=False):
             fact = facts[artifact]
             name = fact["path"].split("/")[-1]
             require(name in final and final[name]["id"] == current[name]["id"], "Preview package asset identity changed")
-            read_asset(api, final[name], output / "final-packages", dict(path=name, sizeBytes=fact["sizeBytes"], sha256=fact["sha256"]))
+            read_asset(api, final[name], output / "final-packages", dict(path=name, sizeBytes=fact["sizeBytes"], sha256=fact["sha256"]), maximum=100 * 1024 ** 2)
         require_head(api, source)
         if release.get("draft") is True:
-            api.request(PREFIX + "/releases/" + str(release_id), "PATCH", dict(draft=False, prerelease=True))
+            api.request(PREFIX + "/releases/" + str(release_id), "PATCH", dict(draft=False, prerelease=True), accept='application/vnd.github+json', limit=8388608)
         published = find_release(api)
         require(published is not None and published["id"] == release_id and published.get("draft") is False,
                 "Preview release did not reach its public prerelease state")

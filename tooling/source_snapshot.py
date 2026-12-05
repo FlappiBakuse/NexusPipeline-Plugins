@@ -55,7 +55,7 @@ def immutable(path, data):
             stream.write(data)
 
 
-def source_files(root, *, captured=None):
+def source_files(root, *, captured):
     result = subprocess.run(
         ["git", "-C", str(root), "ls-files", "--cached", "--others", "--exclude-standard", "-z"],
         check=True, capture_output=True,
@@ -91,7 +91,7 @@ def source_files(root, *, captured=None):
     return sorted(records, key=lambda record: record["path"].encode("utf-8"))
 
 
-def snapshot(root, output, git_commit=None, *, sdk_lock=None):
+def snapshot(root, output, git_commit, *, sdk_lock):
     output = external_directory(root, output)
     root = root.resolve(strict=True)
     if git_commit is not None:
@@ -174,6 +174,6 @@ if __name__ == "__main__":
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--git-commit", help="Require exact clean Git bytes; no publication qualification")
     args = parser.parse_args()
-    result = snapshot(Path(__file__).resolve().parent.parent, args.output, args.git_commit)
+    result = snapshot(Path(__file__).resolve().parent.parent, args.output, args.git_commit, sdk_lock=None)
     (args.output / "source-receipt.json").write_bytes(encode(result))
     print(json.dumps(result, indent=2))

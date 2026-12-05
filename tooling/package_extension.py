@@ -75,10 +75,10 @@ def main():
     parser.add_argument("--runtime-receipt", type=Path)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    print(json.dumps(package(Path(__file__).resolve().parent.parent, args)))
+    print(json.dumps(package(Path(__file__).resolve().parent.parent, args, sdk_input=None, production=False)))
 
 
-def package(root, args, *, sdk_input=None, production=False):
+def package(root, args, *, sdk_input, production):
     output = external_directory(root, args.output)
     if root == output or root in output.parents or output in root.parents:
         raise ValueError("Package output must be disjoint from the repository")
