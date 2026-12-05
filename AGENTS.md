@@ -29,7 +29,7 @@
 - **专项脚本受限协议**：专项脚本只返回受限协议结果；物理文件、writer、进程与事务统一由 Host 管理。保留未知任务与原字节；面对 Unknown 或 partial 副作用禁止自动重放。
 - **状态与秘密隔离**：普通状态通过 revision/CAS 更新，`keep`、`set`、`clear` 必须明确区分。秘密不得进入普通 DTO、浏览器存储、日志、截图或 Git 仓库。
 - **前端边界**：前端模块复用公开 SDK 与 `frontend-ui`；订阅、取消、幂等提交、单源发布与晚到结果均绑定所属 scope。
-- **文本与代码组织**：手写文本统一使用 UTF-8 编码与 LF 换行。按功能、资源生命周期和契约组织文件，使用能表达职责的命名。文件超过 800 个物理行或函数超过 100 行时，应审查其职责划分与导航成本，并记录公开入口、实际阅读与修改的文件、跨文件调用跳转及独立消费者。
+- **文本与代码组织**：手写文本统一使用 UTF-8 编码与 LF 换行。按功能、资源生命周期和契约组织文件，使用能表达职责的命名。单个生产源码文件最多 800 个物理行，控制流最多嵌套 4 层（线性 `else if` 链计 1 层）。优先保留高内聚，减少不足 40 个有效行且无独立边界的文件。仅在函数超过 200 行，或超过 100 行且嵌套超过 4 层时审查拆分。
 - **生成物与路径隔离**：SDK 来源、身份、锁文件和本地化资源均由当前生成器更新，禁止手填身份或 PASS。依赖、夹具、插件包与回执均写入显式仓外根目录，本机临时材料放入 Temp。
 - **删除前核对**：删除代码前必须核对符号引用与[加载约定](docs/architecture/overview.md#从加载约定定位)，覆盖 manifest、拼接脚本、常量生成、SDK 实现与原生回调，保留公开类型的外部调用边界。
 
@@ -37,7 +37,7 @@
 
 - 未发布迭代原地维护当前实现和测试，禁止递增内部版本或保留旧格式兼容与 fallback。运行版本守卫 `python -B tooling/version_guard.py`。守卫报错须暂停版本变更，向用户说明位点、理由和影响，取得明确授权后再决定后续操作。
 
-- 整仓文本编码与换行检查：`python -B tooling/source_checks.py`。
+- 整仓文本与硬错误检查使用 `python -B tooling/source_checks.py`。共享 Lint 报告使用 `python -B tooling/code_lint.py --repo plugins`。
 - 按 [CONTRIBUTING](CONTRIBUTING.md) 集中完成本批选定代码、必要断言与文档修改，再合并执行定向验证计划；失败时只补修直接受影响项。
 - 专项切片构建示例：`python -B tooling/build_specialized_slice.py --extension oknte --sdk-receipt <同源SDK回执> --output <仓外根>`；完整输入与打包命令见[构建指南](docs/development/building.md)。
 - 纯 JS 产品向量：`node tests/specialized/component.mjs <Plugins绝对根> oknte <新仓外报告根>`。需要 Jint 验证时，直接调用[验证指南](docs/development/validation.md)中的父入口并复用其 Node 子套件。
