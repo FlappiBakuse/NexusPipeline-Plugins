@@ -47,7 +47,7 @@ export function activityDetailReads(ports: ActivityPorts, feed: ActivityFeed, re
       if (cached) return cached;
       const candidate = await ports.readCover(id, signal);
       signal.throwIfAborted();
-      const blob = await boundedImage(candidate);
+      const blob = await boundedImage(candidate, 8 * 1024 * 1024);
       signal.throwIfAborted();
       return blob;
     })();
@@ -58,7 +58,7 @@ export function activityDetailReads(ports: ActivityPorts, feed: ActivityFeed, re
     return result;
   }
 
-  function warm(now: number, intent = false): void {
+  function warm(now: number, intent: boolean): void {
     void read().then(async result => {
       signal.throwIfAborted();
       const id = firstActivityEvents(result, now).find(event => event.coverId)?.coverId;
@@ -66,7 +66,7 @@ export function activityDetailReads(ports: ActivityPorts, feed: ActivityFeed, re
       if (!local && ports.readCachedCover) {
         local = { id, blob: ports.readCachedCover(id, signal).then(blob => {
           signal.throwIfAborted();
-          return boundedImage(blob);
+          return boundedImage(blob, 8 * 1024 * 1024);
         }).catch(() => undefined) };
       }
       if (intent) await image(id, true);

@@ -32,15 +32,15 @@ function march7thIntents(input, config) {
 }
 
 function march7thConfiguration(input, config) {
-  const diagnostics = [], edits = [], add = (code, severity = 'blocking') => diagnostics.push({ code, resourceId: 'main', severity });
+  const diagnostics = [], edits = [], add = (code, severity) => diagnostics.push({ code, resourceId: 'main', severity });
   if (config.rows.some(row => !row.known && row.enabled)) add('march7th_unknown_enabled_task_preserved', 'warning');
   const finish = config.get('after_finish');
   if (!['None', 'Exit', '无操作', '退出程序'].includes(finish)) {
-    add('march7th_finish_action_requires_host_policy');
+    add('march7th_finish_action_requires_host_policy', 'blocking');
     if (typeof config.document.after_finish === 'string') edits.push({ selector: ['after_finish'], expected: finish, value: 'None' });
   }
-  if (config.get('cloud_game_enable') !== true && (typeof config.get('game_path') !== 'string' || !config.get('game_path').trim())) add('march7th_game_path_required');
-  if (!march7thFailurePatterns(config).length) add('march7th_failure_notification_template_unrecognized');
+  if (config.get('cloud_game_enable') !== true && (typeof config.get('game_path') !== 'string' || !config.get('game_path').trim())) add('march7th_game_path_required', 'blocking');
+  if (!march7thFailurePatterns(config).length) add('march7th_failure_notification_template_unrecognized', 'blocking');
   if (config.rows.some(row => row.selected && !march7thOwn(config.document, row.key))) add('march7th_default_selection_requires_projection', 'warning');
   const intents = march7thIntents(input, config);
   return { diagnostics, configPatches: intents.length ? intents : edits.length && Number.isSafeInteger(config.main.revision) && config.main.revision > 0 ? [{

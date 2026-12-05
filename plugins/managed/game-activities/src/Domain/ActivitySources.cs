@@ -1,7 +1,7 @@
 namespace NexusPipeline.Extensions.GameActivities;
 
-internal sealed record ActivitySource(string GameId, string ProgressionId, string File, string Server, string Locale = "zh-CN",
-    int? DefaultOffsetMinutes = null)
+internal sealed record ActivitySource(string GameId, string ProgressionId, string File, string Server, string Locale,
+    int? DefaultOffsetMinutes)
 {
     internal string Id => GameId + "/" + ProgressionId;
     internal string DocumentName => "feed-" + File.ToLowerInvariant();
@@ -11,16 +11,16 @@ internal sealed record ActivitySource(string GameId, string ProgressionId, strin
 internal static class ActivitySources
 {
     internal static readonly ActivitySource[] All = [
-        new("blue-archive", "cn", "ba-cn", "国服", DefaultOffsetMinutes: 480), new("blue-archive", "jp", "ba-jp", "日服", DefaultOffsetMinutes: 480),
-        new("blue-archive", "global", "ba-global", "国际服", DefaultOffsetMinutes: 480), new("genshin-impact", "default", "ys", "默认", DefaultOffsetMinutes: 480),
-        new("arknights-endfield", "default", "end", "默认", DefaultOffsetMinutes: 480), new("stella-sora", "default", "xtlr", "默认", DefaultOffsetMinutes: 480),
-        new("honkai-star-rail", "default", "sr", "默认", DefaultOffsetMinutes: 480), new("wuthering-waves", "default", "ww", "默认", DefaultOffsetMinutes: 480),
-        new("zenless-zone-zero", "default", "zzz", "默认", DefaultOffsetMinutes: 480), new("neverness-to-everness", "cn", "nte", "国服", DefaultOffsetMinutes: 480),
+        new("blue-archive", "cn", "ba-cn", "国服", DefaultOffsetMinutes: 480, Locale: "zh-CN"), new("blue-archive", "jp", "ba-jp", "日服", DefaultOffsetMinutes: 480, Locale: "zh-CN"),
+        new("blue-archive", "global", "ba-global", "国际服", DefaultOffsetMinutes: 480, Locale: "zh-CN"), new("genshin-impact", "default", "ys", "默认", DefaultOffsetMinutes: 480, Locale: "zh-CN"),
+        new("arknights-endfield", "default", "end", "默认", DefaultOffsetMinutes: 480, Locale: "zh-CN"), new("stella-sora", "default", "xtlr", "默认", DefaultOffsetMinutes: 480, Locale: "zh-CN"),
+        new("honkai-star-rail", "default", "sr", "默认", DefaultOffsetMinutes: 480, Locale: "zh-CN"), new("wuthering-waves", "default", "ww", "默认", DefaultOffsetMinutes: 480, Locale: "zh-CN"),
+        new("zenless-zone-zero", "default", "zzz", "默认", DefaultOffsetMinutes: 480, Locale: "zh-CN"), new("neverness-to-everness", "cn", "nte", "国服", DefaultOffsetMinutes: 480, Locale: "zh-CN"),
         new("neverness-to-everness", "global", "nte-en-US", "国际服", "en-US", 480)
     ];
     internal static readonly string[] Games = All.Select(source => source.GameId).Distinct(StringComparer.Ordinal).ToArray();
     internal static ActivitySource Resolve(string id) => All.SingleOrDefault(source => source.Id == id)
-        ?? throw new ActivityFailure("activity_feed_unknown");
+        ?? throw new ActivityFailure("activity_feed_unknown", retryAfter: null);
     internal static ActivitySource[] Selected(ActivitySettings settings) => settings.SelectedGames.Select(game =>
         All.Single(source => source.GameId == game && source.ProgressionId == settings.Progressions.GetValueOrDefault(game, "default"))).ToArray();
 }
@@ -44,13 +44,13 @@ internal sealed record ActivitySettings
             RotationSeconds != -1 && RotationSeconds is < 10 or > 120 || !PauseOnInteraction || Progressions.Count != 2 ||
             !Progressions.TryGetValue("blue-archive", out var ba) || !new[] { "cn", "jp", "global" }.Contains(ba) ||
             !Progressions.TryGetValue("neverness-to-everness", out var nte) || !new[] { "cn", "global" }.Contains(nte))
-            throw new ActivityFailure("activity_settings_invalid");
+            throw new ActivityFailure("activity_settings_invalid", retryAfter: null);
         return this with { GameOrder = GameOrder.ToArray(), SelectedGames = GameOrder.Where(SelectedGames.Contains).ToArray(),
             Progressions = new(Progressions, StringComparer.Ordinal) };
     }
 }
 
-internal sealed class ActivityFailure(string code, DateTimeOffset? retryAfter = null) : Exception(code)
+internal sealed class ActivityFailure(string code, DateTimeOffset? retryAfter) : Exception(code)
 {
     internal string Code { get; } = code;
     internal DateTimeOffset? RetryAfter { get; } = retryAfter;

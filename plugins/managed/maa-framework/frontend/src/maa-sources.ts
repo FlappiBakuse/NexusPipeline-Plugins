@@ -1,6 +1,6 @@
 import { choice, type Panel } from '../../../frontend-ui/src/elements.js';
 import type { MaaDiscovery, MaaProfile } from './ports.js';
-import { fieldHelp } from '../../../frontend-ui/src/field-help.js';
+import { fieldHelp } from '../../../frontend-ui/src/elements.js';
 
 export class MaaSources {
   discovery: MaaDiscovery | undefined;
@@ -26,7 +26,7 @@ export class MaaSources {
           changed();
           void panel.run(discover);
         });
-      fieldHelp(panel, control, '请先选择项目接口，再继续编辑配置。');
+      fieldHelp(panel, control, '请先选择项目接口，再继续编辑配置。', panel.signal);
       if (!this.confirmed || !discovery.interfaceCandidates.includes(profile.interfacePath)) return false;
     }
     if (discovery?.candidates.length) {
@@ -37,7 +37,7 @@ export class MaaSources {
           changed();
         });
       control.toggleAttribute('disabled', discovery.candidates.length === 1);
-      if (discovery.candidates.length > 1) fieldHelp(panel, control, '请选择要同步的来源配置。');
+      if (discovery.candidates.length > 1) fieldHelp(panel, control, '请选择要同步的来源配置。', panel.signal);
     }
     return true;
   }

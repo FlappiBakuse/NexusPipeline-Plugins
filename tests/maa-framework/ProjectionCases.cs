@@ -15,10 +15,10 @@ internal static class ProjectionCases
             declaration["task"]![0]!["pipeline_override"] = new JsonObject { ["source~name/with/slash"] = new JsonObject { ["value"] = new string('x', 4096) } };
             declaration["controller"]![0]!["private_extension"] = new JsonObject { ["future_field"] = "preserve" };
             var input = CompilerFixture.Input("assets/interface.json", declaration.ToJsonString());
-            return new MaaPiCompiler(new([input])).Compile(input.Path);
+            return new MaaPiCompiler(new([input], knownPaths: null, observationFingerprint: "", configurationBindings: null), clientKind: "project").Compile(input.Path, language: "zh_cn", cancellationToken: CancellationToken.None);
         }
         run("compact-pi-asset-preserves-full-declaration-and-binds-externalized-pipeline", () => {
-            var project = Project(); var projection = MaaCompactProjection.Build(project);
+            var project = Project(); var projection = MaaCompactProjection.Build(project, maximumViewBytes: 524288);
             var artifact = MaaJson.Read(projection.Artifact);
             var view = MaaJson.Read(projection.View);
             var pipeline = JsonSerializer.SerializeToUtf8Bytes(project.Declaration["task"]![0]!["pipeline_override"]);
@@ -34,17 +34,17 @@ internal static class ProjectionCases
                 metadata["task"]![0]!["pipeline_override"] is null);
         });
         run("compact-is-bound-to-original-sources-and-compiler-identity", () => {
-            var project = Project(); var projection = MaaCompactProjection.Build(project);
+            var project = Project(); var projection = MaaCompactProjection.Build(project, maximumViewBytes: 524288);
             Assert(MaaJson.Required(MaaJson.Read(projection.Artifact), "compilationFingerprint") == project.CompilationFingerprint &&
                 MaaJson.Required(MaaJson.Read(projection.View), "compilationFingerprint") == project.CompilationFingerprint);
-            Reject(() => MaaCompactProjection.Build(project with { SourceFingerprint = new string('0', 64) }));
+            Reject(() => MaaCompactProjection.Build(project with { SourceFingerprint = new string('0', 64) }, maximumViewBytes: 524288));
         });
         run("compact-pages-large-option-description-and-preserves-unicode-and-generic-metadata", () => {
             var project = Project();
             var text = string.Concat(Enumerable.Range(0, 55000).Select(index => $"{index:D5}选项😀\n"));
             project.Declaration["option"] = new JsonObject { ["CompleteOption"] = new JsonObject { ["description"] = text } };
             project.Declaration["future"] = new JsonObject { [""] = "空键😀", ["line\nkey"] = "preserve" };
-            var projection = MaaCompactProjection.Build(project);
+            var projection = MaaCompactProjection.Build(project, maximumViewBytes: 524288);
             var metadata = MaaJson.Read(projection.View)["metadata"]!;
             var options = Member(projection.Pages, metadata, "option");
             var description = Member(projection.Pages, Member(projection.Pages, options, "CompleteOption"), "description");
@@ -56,7 +56,7 @@ internal static class ProjectionCases
         });
         run("compact-externalized-asset-escapes-exact-option-identities", () => {
             var project = Project(); project.Declaration["option"]!["name/with~special"] = new JsonObject { ["pipeline_override"] = new JsonObject { ["v"] = new string('x', 4096) } };
-            var projection = MaaCompactProjection.Build(project);
+            var projection = MaaCompactProjection.Build(project, maximumViewBytes: 524288);
             var bindings = MaaJson.Read(projection.View)["externalized"]!["value"]!.AsArray();
             Assert(bindings.Any(binding => binding!["Pointer"]!.GetValue<string>() == "/option/name~1with~0special/pipeline_override"));
         });

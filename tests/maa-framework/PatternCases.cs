@@ -23,7 +23,7 @@ internal static class PatternCases
             var input = new JsonObject { ["name"] = "token", ["password"] = true, ["verify"] = expression };
             var key = MaaProtectedInput.Key("scope", "Credentials", "token");
             var fields = MaaInputValues.Read(new JsonObject { ["type"] = "input", ["inputs"] = new JsonArray(input) },
-                new JsonObject { ["token"] = MaaProtectedInput.Binding(key) }, "Win32");
+                new JsonObject { ["token"] = MaaProtectedInput.Binding(key) }, "Win32", raw: false);
             var pipeline = new JsonObject { ["Node"] = new JsonObject { ["text"] = fields["token"]!.DeepClone() } };
             Check(MaaProtectedPipeline.Resolve(pipeline, _ => "Hard1234")["Node"]!["text"]!.GetValue<string>() == "Hard1234");
             Reject(() => MaaProtectedPipeline.Resolve(pipeline, _ => "1"), "maa_input_verify_failed");

@@ -10,6 +10,7 @@ function baahStorageSuffix(filename) {
   bytes.push(0, 0, 0, 0, (length >>> 24) & 255, (length >>> 16) & 255, (length >>> 8) & 255, length & 255);
   const rotate = (value, count) => (value << count) | (value >>> (32 - count));
   let h0 = 0x67452301, h1 = 0xefcdab89, h2 = 0x98badcfe, h3 = 0x10325476, h4 = 0xc3d2e1f0;
+  const constants = [0x5a827999, 0x6ed9eba1, 0x8f1bbcdc, 0xca62c1d6];
   for (let offset = 0; offset < bytes.length; offset += 64) {
     const words = [];
     for (let index = 0; index < 16; index++) {
@@ -20,7 +21,7 @@ function baahStorageSuffix(filename) {
     let a = h0, b = h1, c = h2, d = h3, e = h4;
     for (let index = 0; index < 80; index++) {
       const f = index < 20 ? (b & c) | (~b & d) : index < 40 || index >= 60 ? b ^ c ^ d : (b & c) | (b & d) | (c & d);
-      const k = index < 20 ? 0x5a827999 : index < 40 ? 0x6ed9eba1 : index < 60 ? 0x8f1bbcdc : 0xca62c1d6;
+      const k = constants[Math.floor(index / 20)];
       const next = (rotate(a, 5) + f + e + k + words[index]) | 0;
       e = d; d = c; c = rotate(b, 30); b = a; a = next;
     }
@@ -33,11 +34,11 @@ globalThis.nexusDiscoverScript = discoverFromSource(input => {
   const paths = sourceFiles('BAAH_CONFIGS', /\.json$/i);
   const candidates = paths.map(path => {
     const name = path.slice('BAAH_CONFIGS/'.length), storage = 'DATA/USER_STORAGE/STORAGE' + baahStorageSuffix(name) + '.json';
-    return sourceCandidate(path, name, 'BAAH.exe', [name], [sourceResource('main', path),
-      sourceResource('software-config', 'DATA/CONFIGS/software_config.json'),
-      ...(sourceExists(storage) ? [sourceResource('progress', storage)] : [])], ['DATA/LOGS/log_*.txt']);
+    return sourceCandidate(path, name, 'BAAH.exe', [name], [sourceResource('main', path, 'json'),
+      sourceResource('software-config', 'DATA/CONFIGS/software_config.json', 'json'),
+      ...(sourceExists(storage, 'file') ? [sourceResource('progress', storage, 'json')] : [])], ['DATA/LOGS/log_*.txt']);
   });
   return sourceResult(input, candidates, input.purpose === 'edit' && candidates.some(item => !item) ?
     ['baah_source_software_config_missing'] : [],
-    sourceEditor(input, 'BAAH.exe', ['BAAH_CONFIGS', 'DATA/CONFIGS/software_config.json', 'DATA/USER_STORAGE'], true));
+    sourceEditor(input, 'BAAH.exe', ['BAAH_CONFIGS', 'DATA/CONFIGS/software_config.json', 'DATA/USER_STORAGE'], true, false));
 });

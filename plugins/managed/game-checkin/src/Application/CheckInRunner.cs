@@ -13,7 +13,7 @@ internal sealed class CheckInRunner(ICheckInPersistence persistence, CheckInProt
         var taskId = task.Id;
         var selected = CheckInCatalog.Platforms.SelectMany(platform => platform.Games.Where(game => task.Games.GetValueOrDefault(platform.Id)?.Contains(game.Code) == true)
             .Select(game => (Platform: platform.Id, Game: game.Code))).ToArray();
-        var results = selected.Select(game => CheckInResults.Result(game.Platform, game.Game, "pending")).ToArray();
+        var results = selected.Select(game => CheckInResults.Result(game.Platform, game.Game, "pending", success: false, effectState: "notSubmitted")).ToArray();
         var run = new CheckInRun(identity.RunId.ToString("D"), identity.Trigger, "running", clock.GetUtcNow(), null, results,
             identity.AttemptId.ToString("D"), task.Revision);
         var previous = await persistence.ReadRunAsync(taskId, cancellationToken);
@@ -34,19 +34,19 @@ internal sealed class CheckInRunner(ICheckInPersistence persistence, CheckInProt
         for (var index = 0; index < selected.Length; index++)
         {
             var game = selected[index]; cancellationToken.ThrowIfCancellationRequested();
-            results[index] = CheckInResults.Result(game.Platform, game.Game, "running");
+            results[index] = CheckInResults.Result(game.Platform, game.Game, "running", success: false, effectState: "notSubmitted");
             await SaveAsync(2 * index + 1);
             try
             {
                 using var credential = await persistence.ReadCredentialAsync(taskId, game.Platform, cancellationToken);
                 if (!credential.Configured || credential.Material is null || credential.Error is not null)
-                    results[index] = CheckInResults.Result(game.Platform, game.Game, credential.Error ?? "credential_not_configured");
+                    results[index] = CheckInResults.Result(game.Platform, game.Game, credential.Error ?? "credential_not_configured", success: false, effectState: "notSubmitted");
                 else results[index] = await protocols.SignAsync(task, game.Platform, game.Game, credential, identity.LocalDate, cancellationToken);
             }
             catch (CheckInInterrupted interrupted)
             {
-                results[index] = CheckInResults.Result(game.Platform, game.Game, "cancelled", effectState: interrupted.Unknown ? "unknown" : "notSubmitted");
-                for (var pending = index + 1; pending < selected.Length; pending++) results[pending] = CheckInResults.Result(selected[pending].Platform, selected[pending].Game, "cancelled");
+                results[index] = CheckInResults.Result(game.Platform, game.Game, "cancelled", effectState: interrupted.Unknown ? "unknown" : "notSubmitted", success: false);
+                for (var pending = index + 1; pending < selected.Length; pending++) results[pending] = CheckInResults.Result(selected[pending].Platform, selected[pending].Game, "cancelled", success: false, effectState: "notSubmitted");
                 return run with { Status = "cancelled", CompletedAt = clock.GetUtcNow(), Results = results };
             }
             if (index + 1 < selected.Length) await SaveAsync(2 * index + 2);
@@ -62,4 +62,58 @@ internal sealed class CheckInRunner(ICheckInPersistence persistence, CheckInProt
         var digest = SHA256.HashData(Encoding.UTF8.GetBytes("nexus.game-checkin.result/1\n" + attemptId.ToString("D") + "\n" + stage.ToString(System.Globalization.CultureInfo.InvariantCulture)));
         digest[6] = (byte)((digest[6] & 15) | 128); digest[8] = (byte)((digest[8] & 63) | 128); return new(digest.AsSpan(0, 16), bigEndian: true);
     }
+}
+
+internal sealed record CheckInEffectScope(string Platform, string GameCode, string RoleId, string ServerId);
+internal sealed record CheckInEffectLease(string Id, string State);
+internal interface ICheckInEffects
+{
+    ValueTask<CheckInEffectLease> BeginGameAsync(string platform, string gameCode, CancellationToken cancellationToken);
+    ValueTask GameConfirmedAsync(CheckInEffectLease lease, CancellationToken cancellationToken);
+    ValueTask<CheckInEffectLease> AcquireAsync(CheckInEffectScope scope, CancellationToken cancellationToken);
+    ValueTask SubmittedAsync(CheckInEffectLease lease, CancellationToken cancellationToken);
+    ValueTask ConfirmedAsync(CheckInEffectLease lease, string evidenceCode, CancellationToken cancellationToken);
+}
+internal sealed record CheckInGameGate(CheckInEffectLease Lease, bool MaySubmit, CheckInGameResult? Result);
+internal static class CheckInEffectGate
+{
+    internal static async ValueTask<CheckInGameGate> BeginAsync(ICheckInEffects effects, string platform, string game, CancellationToken cancellationToken)
+    {
+        var lease = await effects.BeginGameAsync(platform, game, cancellationToken);
+        return lease.State switch {
+            "new" => new(lease, true, null), "unknown" => new(lease, false, null),
+            "confirmed" => new(lease, false, CheckInResults.Result(platform, game, "already", true, "confirmed")),
+            "busy" => new(lease, false, CheckInResults.Result(platform, game, "effect_busy", effectState: "unknown", success: false)),
+            _ => new(lease, false, CheckInResults.Result(platform, game, "effect_unavailable", success: false, effectState: "notSubmitted")) };
+    }
+    internal static async Task<CheckInGameResult> FinishAsync(ICheckInEffects effects, CheckInGameGate gate, CheckInGameResult result, CancellationToken cancellationToken)
+    {
+        if (!result.Success) return result;
+        try { await effects.GameConfirmedAsync(gate.Lease, cancellationToken); return result; }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            CheckInDiagnostics.Failure(error, "game-confirmation", operationId: null, secondary: null);
+            return CheckInResults.Result(result.Platform, result.GameCode, "success_unconfirmed", effectState: "unknown", success: false);
+        }
+    }
+}
+
+internal sealed record CheckInTaskSnapshot(long Revision, CheckInTaskStore Store);
+internal sealed record CheckInPublication(Guid OperationId, long Revision, bool IsNew, string Sha256);
+internal sealed record CheckInRecentRunSnapshot(long Revision, CheckInRun? Run);
+internal sealed record CheckInCredentialRead(long Revision, bool Configured, CredentialMaterial? Material, string? Error) : IDisposable
+{
+    public void Dispose() => Material?.Dispose();
+    public override string ToString() => "[saved check-in credential]";
+}
+internal interface ICheckInPersistence
+{
+    ValueTask<CheckInTaskSnapshot> ReadTasksAsync(CancellationToken cancellationToken);
+    ValueTask<CheckInCredentialRead> ReadCredentialAsync(Guid taskId, string platform, CancellationToken cancellationToken);
+    ValueTask<CheckInPublication> PublishAsync(Guid operationId, long expectedDocumentRevision, ReadOnlyMemory<byte> document,
+        Guid? secretSubjectId, IReadOnlyList<CredentialMutation> changes, CancellationToken cancellationToken);
+    ValueTask<CheckInPublication?> ReadPublicationAsync(Guid operationId, CancellationToken cancellationToken);
+    ValueTask<CheckInRecentRunSnapshot> ReadRunAsync(Guid taskId, CancellationToken cancellationToken);
+    ValueTask<long> WriteRunAsync(Guid operationId, Guid taskId, long expectedRevision, CheckInRun run, CancellationToken cancellationToken);
 }

@@ -1,6 +1,6 @@
 'use strict';
 
-function maaendOptionValue(config, row, key, values = row.saved.optionValues ?? {}) {
+function maaendOptionValue(config, row, key, values) {
   const definition = config.options[key];
   if (!definition) return null;
   const saved = values[key], cases = definition.cases ?? [];
@@ -18,7 +18,7 @@ function maaendOptionValue(config, row, key, values = row.saved.optionValues ?? 
   return null;
 }
 
-function maaendReachableOptions(config, row, values = row.saved.optionValues ?? {}) {
+function maaendReachableOptions(config, row, values) {
   const reachable = [], visiting = new Set();
   function visit(key, depth) {
     if (depth > 32 || visiting.has(key)) throw new Error('maaend_option_dependency_cycle');
@@ -159,13 +159,13 @@ function maaendIntents(input, config) {
 
 function maaendConfiguration(input, config) {
   const diagnostics = maaDataDiagnostics(config, 'maaend'), configPatches = [], edits = [];
-  const add = (code, severity = 'blocking') => diagnostics.push({ code, resourceId: config.main.resourceId, severity });
+  const add = (code, severity) => diagnostics.push({ code, resourceId: config.main.resourceId, severity });
   if (config.instance.controllerName !== config.controller.name) add('maaend_controller_default_used', 'warning');
   if (config.instance.resourceName !== config.resource.name) add('maaend_resource_default_used', 'warning');
   for (const row of config.rows) {
     if (!row.known && row.saved.enabled) add('maaend_task_definition_missing', 'warning');
     if (row.known && !row.compatible && row.saved.enabled) add('maaend_task_incompatible', 'warning');
-    if (row.known && row.compatible && row.saved.enabled) maaendReachableOptions(config, row);
+    if (row.known && row.compatible && row.saved.enabled) maaendReachableOptions(config, row, row.saved.optionValues ?? {});
     if (row.saved.taskName === '__MXU_POWER__') {
       if (row.saved.enabled) edits.push({ selector: maaendTaskSelector(config, row, 'enabled'), expected: true, value: false });
       for (const [controller, enabled] of Object.entries(row.saved.enabledByController ?? {}))
@@ -173,24 +173,24 @@ function maaendConfiguration(input, config) {
     }
   }
   if (edits.length) {
-    add('maaend_power_action_requires_host_policy');
+    add('maaend_power_action_requires_host_policy', 'blocking');
     if (!input.configurationIntents?.length && Number.isSafeInteger(config.main.revision) && config.main.revision >= 1)
       configPatches.push({ format: 'nexus.config.patch', version: 1, operationId: input.operationId, resourceId: config.main.resourceId,
         sourceSha256: config.main.sha256, expectedRevision: config.main.revision, edits });
   }
   if (config.controller.type === 'Win32') {
     const launch = config.rows.filter(row => row.saved.taskName === '__MXU_PRETASK__LaunchGamePC' && row.saved.enabled && row.compatible);
-    if (launch.length !== 1) add('maaend_launch_game_pc_pretask_required');
+    if (launch.length !== 1) add('maaend_launch_game_pc_pretask_required', 'blocking');
     else {
-      const choice = maaendOptionValue(config, launch[0], 'LaunchGamePCLauncherPath');
+      const choice = maaendOptionValue(config, launch[0], 'LaunchGamePCLauncherPath', launch[0].saved.optionValues ?? {});
       if (choice?.name === 'Manual') {
         const path = launch[0].saved.optionValues?.LaunchGamePCLauncherExe?.values?.LauncherExe;
-        if (typeof path !== 'string' || !/^"?.+[\\/][Ll]auncher\.exe"?$/.test(path.trim())) add('maaend_manual_launcher_invalid');
-      } else if (choice?.name !== 'Auto') add('maaend_launcher_mode_unknown');
+        if (typeof path !== 'string' || !/^"?.+[\\/][Ll]auncher\.exe"?$/.test(path.trim())) add('maaend_manual_launcher_invalid', 'blocking');
+      } else if (choice?.name !== 'Auto') add('maaend_launcher_mode_unknown', 'blocking');
     }
   }
   if (config.document.instances.some(instance => instance.id !== config.instance.id && instance.schedulePolicies?.some(policy => policy.enabled)))
-    add('maaend_other_instance_schedule_ambiguous');
+    add('maaend_other_instance_schedule_ambiguous', 'blocking');
   const intents = maaendIntents(input, config);
   return { diagnostics, configPatches: intents.length ? intents : configPatches };
 }

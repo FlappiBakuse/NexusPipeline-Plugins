@@ -1,6 +1,5 @@
-import type { Translate } from './localize.js';
-import type { EditorDraftScope } from '@nexuspipeline/extension-sdk';
-import { surfaceToast } from './toast.js';
+import { type Translate, bindLocale } from './localize.js';
+import type { EditorDraftScope, UiElement } from '@nexuspipeline/extension-sdk';
 
 type Field = HTMLElement & { value: unknown; checked?: boolean; type?: string };
 type Baseline = { value: unknown; changed: boolean; sensitive: boolean; itemId: string };
@@ -28,7 +27,7 @@ export class DraftPresentation {
 
   constructor(public existing: boolean, private readonly translate: Translate) {}
 
-  attach(root: HTMLElement, visible = true): void {
+  attach(root: HTMLElement, visible: boolean): void {
     if (this.root !== root) {
       this.detach();
       this.state.restored = this.restored.get(root) ?? this.retained;
@@ -158,4 +157,17 @@ export function draftPresentation(scope: EditorDraftScope, existing: boolean, tr
   const presentation = scope.protect('presentation', () => new DraftPresentation(existing, translate), value => value.clear());
   if (edited) presentation.edited = edited;
   return presentation;
+}
+
+export function surfaceToast(parent: Element, translate: Translate, signal: AbortSignal) {
+  const element = document.createElement('nexus-toast') as UiElement<'nexus-toast'>;
+  if (!signal.aborted) parent.append(element);
+  signal.addEventListener('abort', () => element.remove(), { once: true });
+  function show(message: string, tone: UiElement<'nexus-toast'>['tone']) {
+    if (signal.aborted) return;
+    element.message = '';
+    element.tone = tone;
+    bindLocale(translate, signal, element, 'message', () => { element.message = message ? translate(message) : ''; });
+  }
+  return { element, show };
 }

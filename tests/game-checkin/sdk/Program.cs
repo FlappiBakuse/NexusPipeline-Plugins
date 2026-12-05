@@ -27,7 +27,7 @@ void Assert(bool value) { if (!value) throw new InvalidOperationException("asser
 await Run("actual-sdk-six-field-atomic-save-and-owned-secret-memory", async () =>
 {
     using var ports = new PersistencePorts(); var adapter = new SdkCheckInPersistence(ports, ports, ports); var id = Guid.NewGuid();
-    using var material = new CredentialMaterial("synthetic-sensitive-canary", "manual");
+    using var material = new CredentialMaterial("synthetic-sensitive-canary", "manual", maskedAccount: null, web: null);
     var changes = CheckInCatalog.Platforms.Select(platform => new CredentialMutation(platform.Id, 0, platform.Id == "kuro" ? "set" : "keep", platform.Id == "kuro" ? material : null)).ToArray();
     var store = new CheckInTaskStore { Tasks = [new() { Id = id, Revision = 1, Name = "one", Games = new() { ["kuro"] = ["ww"] } }] };
     ReadOnlyMemory<byte> document = CheckInJson.Bytes(store);
@@ -42,7 +42,7 @@ await Run("actual-sdk-six-field-atomic-save-and-owned-secret-memory", async () =
 await Run("atomic-rejection-disposes-every-sdk-change-without-ordinary-write", async () =>
 {
     using var ports = new PersistencePorts { RejectAtomic = true }; var adapter = new SdkCheckInPersistence(ports, ports, ports);
-    using var material = new CredentialMaterial("synthetic-sensitive-canary", "manual");
+    using var material = new CredentialMaterial("synthetic-sensitive-canary", "manual", maskedAccount: null, web: null);
     try { await adapter.PublishAsync(Guid.NewGuid(), 0, CheckInJson.Bytes(new CheckInTaskStore()), Guid.NewGuid(), [new("kuro", 0, "set", material)], default); throw new InvalidOperationException("rejection_expected"); }
     catch (IOException) { }
     Assert(ports.Document is null && ports.SingleWrites == 0 && ports.Applies == 0);

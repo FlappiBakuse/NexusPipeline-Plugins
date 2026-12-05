@@ -52,7 +52,7 @@ class RuntimeTests(unittest.TestCase):
 
     def invoke(self):
         self.pin_path.write_bytes(encoded(self.pin)); self.receipt_path.write_bytes(encoded(self.receipt))
-        return runtime_members(self.manifest, self.pin_path, self.receipt_path)
+        return runtime_members(self.manifest, self.pin_path, self.receipt_path, production=False)
 
     def test_complete_closure(self):
         members, proof = self.invoke()

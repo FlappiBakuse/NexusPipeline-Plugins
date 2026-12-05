@@ -1,5 +1,5 @@
 import type { FrontendTransport } from '@nexuspipeline/extension-sdk';
-import { createIdentity } from '../../../frontend-ui/src/identity.js';
+import { createIdentity } from '../../../frontend-ui/src/transport-invalidations.js';
 import { transportInvalidations } from '../../../frontend-ui/src/transport-invalidations.js';
 import type { CheckInPorts, CheckInState, CredentialEditor } from './ports.js';
 
@@ -50,7 +50,7 @@ export class CheckInError extends Error {
 export function transportPorts(transport: FrontendTransport): CheckInPorts {
   const invalidations = transportInvalidations(transport);
   const cancellations = new Map<string, Promise<void>>();
-  const call = async <T>(operation: string, input: unknown, signal: AbortSignal, write = false, operationId?: string): Promise<T> => {
+  const call = async <T>(operation: string, input: unknown, signal: AbortSignal, write: boolean, operationId?: string): Promise<T> => {
     const reply = await transport.invoke(operation, input, signal, write ? operationId ?? createIdentity() : undefined) as Reply<T>;
     if (!reply || typeof reply !== 'object' || typeof reply.ok !== 'boolean') throw new CheckInError('checkin_reply_invalid');
     if (!reply.ok) {
@@ -63,14 +63,14 @@ export function transportPorts(transport: FrontendTransport): CheckInPorts {
     if (!Number.isSafeInteger(value) || value! < 0) throw new CheckInError('checkin_configuration_revision_required');
     return value!;
   };
-  const state = async (operation: string, input: unknown, signal: AbortSignal, write = false, operationId?: string): Promise<CheckInState> => {
+  const state = async (operation: string, input: unknown, signal: AbortSignal, write: boolean, operationId?: string): Promise<CheckInState> => {
     const result = await call<CheckInState>(operation, input, signal, write, operationId);
     if (!result || !Number.isSafeInteger(result.revision) || !Number.isSafeInteger(result.configurationRevision) ||
         !Array.isArray(result.tasks) || !Array.isArray(result.platforms) || !Array.isArray(result.notificationTasks))
       throw new CheckInError('checkin_state_invalid');
     return result;
   };
-  const editor = async (operation: string, input: unknown, signal: AbortSignal, write = false): Promise<CredentialEditor> => {
+  const editor = async (operation: string, input: unknown, signal: AbortSignal, write: boolean): Promise<CredentialEditor> => {
     const result = await call<CredentialEditor>(operation, input, signal, write);
     if (!result || typeof result.editorSessionId !== 'string' || !Number.isSafeInteger(result.revision) || result.revision! < 0 || !result.fields || typeof result.fields !== 'object')
       throw new CheckInError('credential_editor_invalid');
@@ -85,15 +85,15 @@ export function transportPorts(transport: FrontendTransport): CheckInPorts {
   };
   const currentEditor = async (editorSessionId: string, signal: AbortSignal) => {
     await cancellations.get(editorSessionId);
-    return editor('read-editor', { editorSessionId }, signal);
+    return editor('read-editor', { editorSessionId }, signal, false);
   };
   return {
     get canReveal() { return transport.connectionKind === 'local'; },
-    readState: signal => state('read-state', {}, signal),
+    readState: signal => state('read-state', {}, signal, false),
     subscribe: invalidations.subscribe,
     async readPublication(operationId, signal) {
       const result = await call<{ operationId: string; committed: boolean; revision: number | null }>(
-        'read-publication', { publicationOperationId: operationId }, signal);
+        'read-publication', { publicationOperationId: operationId }, signal, false);
       if (result?.operationId !== operationId || (result.committed !== true || !Number.isSafeInteger(result.revision) || result.revision! <= 0) &&
           (result.committed !== false || result.revision !== null)) throw new CheckInError('checkin_reply_invalid');
       return result.revision;

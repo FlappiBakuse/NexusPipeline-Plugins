@@ -358,6 +358,6 @@ export async function runAdditionalCases({ page, test, reportRoot }) {
   await checkinEditorCases({ page, test });
   const { maaEditorCases } = await import('./maa-editor-cases.mjs');
   await maaEditorCases({ page, test });
-  const { maaScriptCases } = await import('./maa-script-cases.mjs');
+  const { maaScriptCases } = await import('./maa-project-cases.mjs');
   await maaScriptCases({ page, test });
 }

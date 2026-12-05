@@ -9,7 +9,7 @@ internal static class RunPublicationCases
         static void Assert(bool value) { if (!value) throw new InvalidOperationException("assertion_failed"); }
         var task = Guid.NewGuid(); var started = DateTimeOffset.UtcNow;
         var result = new CheckInRun(Guid.NewGuid().ToString("D"), "manual", "failed", started, started,
-            [CheckInResults.Result("kuro", "ww", "credential_not_configured")], Guid.NewGuid().ToString("D"), 7);
+            [CheckInResults.Result("kuro", "ww", "credential_not_configured", success: false, effectState: "notSubmitted")], Guid.NewGuid().ToString("D"), 7);
         await run("actual-sdk-result-document-roundtrips-at-exact-cas-revision", async () =>
         {
             using var secrets = new PersistencePorts(); var documents = new RunDocuments();

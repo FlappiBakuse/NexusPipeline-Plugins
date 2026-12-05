@@ -31,7 +31,7 @@ internal static class AgentCases
         var agents = new MaaAgentSession(Path.Combine(runtime, "MaaAgentClient.dll"), client.GetProperty("sizeBytes").GetInt64(), client.GetProperty("sha256").GetString()!,
             [new(address, 3000, Start)], inputs.RequireCurrent);
         var controller = new NoInputController(File.ReadAllBytes(Path.Combine(root, "base/image/sample.png")));
-        return (new(inputs, controller, TimeSpan.FromSeconds(15), TimeSpan.FromSeconds(8), agents: agents), report, () => process!);
+        return (new(inputs, controller, TimeSpan.FromSeconds(15), TimeSpan.FromSeconds(8), agents: agents, outputScope: null, clock: null, payloadFactory: null), report, () => process!);
     }
     private static MaaSessionTask Row() => new("agent-task", "agent-source", "OwnedCustom", Encoding.UTF8.GetBytes(
         "{\"OwnedCustom\":{\"recognition\":\"DirectHit\",\"action\":\"Custom\",\"custom_action\":\"OwnedAgentAction\",\"custom_action_param\":{\"text\":\"中文 Agent\"}}}"), 1);

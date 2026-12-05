@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace NexusPipeline.Extensions.GameCheckIn;
 
@@ -39,7 +40,29 @@ internal static class CheckInHttp
             var mime = result.ContentType.Split(';')[0].Trim();
             if (!mime.Equals("application/json", StringComparison.OrdinalIgnoreCase) && !(mime.StartsWith("application/", StringComparison.OrdinalIgnoreCase) && mime.EndsWith("+json", StringComparison.OrdinalIgnoreCase)))
                 throw new CheckInFailure("checkin_response_content_type");
-            return CheckInJson.Parse(result.Content);
+            return CheckInJson.Parse(result.Content, limit: 262144);
         }
+    }
+}
+
+internal static class CheckInDiagnostics
+{
+    private static readonly JsonSerializerOptions Options = new() { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
+
+    internal static string Failure(Exception error, string phase, Guid? operationId, Exception? secondary)
+    {
+        var reason = error switch {
+            CheckInFailure failure => failure.Code,
+            HttpRequestException or System.Net.Sockets.SocketException or TaskCanceledException => "transport_error",
+            JsonException => "response_invalid",
+            _ => "internal_error"
+        };
+        try
+        {
+            Console.Error.WriteLine(JsonSerializer.Serialize(new { kind = "checkin.failure", phase, reason, operationId,
+                exceptionType = error.GetType().Name, secondaryType = secondary?.GetType().Name }, Options));
+        }
+        catch (Exception outputFailure) when (outputFailure is IOException or ObjectDisposedException) { }
+        return reason;
     }
 }

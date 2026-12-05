@@ -20,7 +20,7 @@ internal static class FeedQueueCases
                     { FeedId = source.Id, Content = content, LastGoodAt = clock.Now, NextCheckAt = clock.Now.AddHours(6) }), default);
                 http.Handler = (_, _) => transportFailure ? Task.FromException<ActivityResponse>(new IOException(marker)) :
                     Task.FromResult(new ActivityResponse(200, new Dictionary<string, string[]>(), Encoding.UTF8.GetBytes(marker)));
-                await using var service = new ActivityCoordinator(docs, new SdkActivityNetwork(http), clock);
+                await using var service = new ActivityCoordinator(docs, new SdkActivityNetwork(http), clock, imageStore: null);
                 await service.InitializeAsync(default);
                 var operation = Guid.NewGuid();
                 using var output = new StringWriter();
@@ -52,7 +52,7 @@ internal static class FeedQueueCases
                 var index = Array.IndexOf(files, Path.GetFileNameWithoutExtension(url.AbsolutePath));
                 started[index].TrySetResult(); return responses[index].Task.WaitAsync(token);
             };
-            await using var service = new ActivityCoordinator(docs, new SdkActivityNetwork(http), new TestClock());
+            await using var service = new ActivityCoordinator(docs, new SdkActivityNetwork(http), new TestClock(), imageStore: null);
             await service.InitializeAsync(default);
             try
             {
@@ -96,7 +96,7 @@ internal static class FeedQueueCases
                 await (isCover ? releaseCover : releaseFeeds).Task.WaitAsync(token);
                 return isCover ? TestNetwork.Image(coverBytes) : TestNetwork.Feed("joined", cover: cover);
             };
-            await using var service = new ActivityCoordinator(docs, new SdkActivityNetwork(http), clock);
+            await using var service = new ActivityCoordinator(docs, new SdkActivityNetwork(http), clock, imageStore: null);
             await service.InitializeAsync(default); await service.TickAsync(default);
             await first.Task.WaitAsync(TimeSpan.FromSeconds(5));
             var image = service.CoverAsync(ActivityCovers.Identity(cover)!, default);

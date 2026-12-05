@@ -2,7 +2,7 @@
 
 function okScriptInstallation(directory, extensionId, version, origins, inputs) {
   const appFile = directory + '/app.json';
-  if (!sourceExists(appFile)) return extensionId + '_runtime_installation_required';
+  if (!sourceExists(appFile, 'file')) return extensionId + '_runtime_installation_required';
   const app = strictConfigurationJson(nexusReadSource(appFile), extensionId);
   const profiles = Array.isArray(app.profiles) ? app.profiles.filter(row => row?.name === app.current_profile) : [];
   const profile = profiles[0];
@@ -11,7 +11,7 @@ function okScriptInstallation(directory, extensionId, version, origins, inputs) 
     return extensionId + '_runtime_profile_unverified';
   for (const input of inputs) {
     const working = directory + '/working/' + input, repository = directory + '/repo/' + input;
-    if (!sourceExists(working) || !sourceExists(repository) || nexusReadSource(working) !== nexusReadSource(repository))
+    if (!sourceExists(working, 'file') || !sourceExists(repository, 'file') || nexusReadSource(working) !== nexusReadSource(repository))
       return extensionId + '_runtime_working_source_unverified';
   }
   return null;

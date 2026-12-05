@@ -9,7 +9,7 @@ internal static class CorpusBundle
     {
         var controller = project.Declaration["controller"]!.AsArray().Select(MaaJson.Object)
             .First(item => MaaJson.Required(item, "type") == "Win32")["name"]!.GetValue<string>();
-        var resource = MaaJson.Required(MaaJson.Objects(project.Declaration["resource"]).First(), "name");
+        var resource = MaaJson.Required(MaaJson.Objects(project.Declaration["resource"], singleton: false).First(), "name");
         var enabledName = name == "MaaEnd" ? "WeaponUpgrade" : "登录游戏";
         if (!project.Tasks.Any(task => MaaJson.Required(task, "name") == enabledName)) throw new InvalidDataException("corpus_enabled_task_missing");
         var inputs = lockedInputs.ToList(); MaaImportSelection selection;
@@ -35,8 +35,8 @@ internal static class CorpusBundle
             inputs.Add(CompilerFixture.Input("config/instances/corpus.json", source.ToJsonString()));
             selection = new("mfa", "config/instances/corpus.json", "corpus");
         }
-        var sources = new MaaSourceSet(inputs);
-        var bundle = MaaCompilationBundle.Build(sources, new(project.InterfacePath, project.ClientKind, "zh_cn", selection));
+        var sources = new MaaSourceSet(inputs, knownPaths: null, observationFingerprint: "", configurationBindings: null);
+        var bundle = MaaCompilationBundle.Build(sources, new(project.InterfacePath, project.ClientKind, "zh_cn", selection), maximumExecutionBytes: 262144, cancellationToken: CancellationToken.None);
         var selected = new SelectedSourceFixture();
         foreach (var input in inputs) selected.Add(input);
         if (selection.Kind == "mxu") selected.Mount(selection.Path, NexusPipeline.Extensibility.Compilation.SourceEntryKind.File, "corpus");

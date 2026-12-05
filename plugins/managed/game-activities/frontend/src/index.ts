@@ -9,7 +9,7 @@ import { SettingsWrites } from '../../../frontend-ui/src/settings-writes.js';
 import { boundedImage } from '../../../frontend-ui/src/image-bound.js';
 import { createPanel } from '../../../frontend-ui/src/elements.js';
 import { localize, type Translate } from '../../../frontend-ui/src/localize.js';
-import type { PluginModal } from '../../../frontend-ui/src/modal.js';
+import type { PluginModal } from '../../../frontend-ui/src/elements.js';
 import { transportPorts, type ActivityFeed, type ActivityPorts, type ActivityState } from './ports.js';
 import { createCarousel } from './carousel-view.js';
 import { openActivityDetails } from './activity-details.js';
@@ -19,11 +19,11 @@ import { english } from './messages.js';
 import '../../../frontend-ui/src/style.css';
 import './style.css';
 
-async function mountCarousel(surface: ExtensionSurface, t: Translate, locale: string, ports?: ActivityPorts, prepared?: ActivityState, covers: ReadonlyMap<string, Blob> = new Map(), commands?: SettingsWrites<ActivityState>) {
+async function mountCarousel(surface: ExtensionSurface, t: Translate, locale: string, covers: ReadonlyMap<string, Blob>, ports?: ActivityPorts, prepared?: ActivityState, commands?: SettingsWrites<ActivityState>) {
   const panel = createPanel(surface, '游戏活动', t);
   panel.card.classList.add('activity-panel');
   if (!ports) {
-    panel.say('活动服务尚未接入');
+    panel.say('活动服务尚未接入', false);
     return panel.cleanup;
   }
   let state: ActivityState | undefined,
@@ -76,7 +76,7 @@ async function mountCarousel(surface: ExtensionSurface, t: Translate, locale: st
     clearPreview();
     return preview = activityDetailReads(ports!, feed, revision, panel.signal);
   }
-  function prepareDetails(intent = false, target?: ActivityFeed): void {
+  function prepareDetails(intent: boolean, target?: ActivityFeed): void {
     const feed = feeds()[active];
     if (!state || !feed || !visible || document.hidden || details || settings) { clearPreview(); return; }
     if (!target || target.id === feed.id) detailReads(feed, state.revision).warm(now(), intent);
@@ -86,7 +86,7 @@ async function mountCarousel(surface: ExtensionSurface, t: Translate, locale: st
     active = size ? (index + size) % size : 0;
     view.select(active);
     reset();
-    prepareDetails();
+    prepareDetails(false);
   };
   const showDetails = (feed: ActivityFeed) => {
     if (details || settings || !state || feeds()[active]?.id !== feed.id) return;
@@ -95,7 +95,7 @@ async function mountCarousel(surface: ExtensionSurface, t: Translate, locale: st
     details = openActivityDetails(panel, owned, feed, state, locale, now(), () => {
       details = undefined;
       reset();
-      prepareDetails();
+      prepareDetails(false);
     });
     scheduleRotation();
   };
@@ -105,7 +105,7 @@ async function mountCarousel(surface: ExtensionSurface, t: Translate, locale: st
     settings = openActivitySettings(panel, state, locale, commands!, update, () => {
       settings = undefined;
       reset();
-      prepareDetails();
+      prepareDetails(false);
     }, tray.restored, visible && !document.hidden);
     delete tray.restored;
     scheduleRotation();
@@ -159,8 +159,9 @@ async function mountCarousel(surface: ExtensionSurface, t: Translate, locale: st
         details.replace(opened ? activityDetailReads(ports!, opened, next.revision, panel.signal) : undefined, now());
       }
       reset();
-    } else view.tick();
-    prepareDetails();
+    }
+    scheduleCountdown();
+    prepareDetails(false);
     view.status(next);
     const refresh = next.refreshStatus ?? next.refreshOperation?.status;
     const failure =
@@ -168,7 +169,16 @@ async function mountCarousel(surface: ExtensionSurface, t: Translate, locale: st
     panel.status.setAttribute('role', failure ? 'alert' : 'status');
     panel.say(failure, !!failure);
   }
-  let countdown: ReturnType<typeof setInterval> | undefined;
+  let countdown: ReturnType<typeof setTimeout> | undefined;
+  function scheduleCountdown(): void {
+    clearTimeout(countdown);
+    if (!visible || document.hidden) return;
+    view.tick();
+    const current = now();
+    const remaining = feeds().map(feed => Date.parse(feed.overview.end?.instantUtc ?? '') - current)
+      .filter(time => time > 0);
+    if (remaining.length) countdown = setTimeout(scheduleCountdown, Math.ceil(Math.min(1000, ...remaining)));
+  }
   let unsubscribe: (() => void) | undefined;
   let reading: AbortController | undefined;
   reducedMotion.addEventListener('change', reset, { signal: panel.signal });
@@ -206,7 +216,7 @@ async function mountCarousel(surface: ExtensionSurface, t: Translate, locale: st
   );
   const stopDisplay = () => {
     clearTimeout(rotation); rotation = undefined;
-    clearInterval(countdown); countdown = undefined;
+    clearTimeout(countdown); countdown = undefined;
     unsubscribe?.(); unsubscribe = undefined;
     reading?.abort(); reading = undefined;
   };
@@ -227,8 +237,8 @@ async function mountCarousel(surface: ExtensionSurface, t: Translate, locale: st
       panel.status.setAttribute('role', 'alert');
       panel.say('刷新失败，保留原数据', true);
     });
-    countdown = setInterval(() => view.tick(), 1000);
-    if (initialSnapshot) { initialSnapshot = false; prepareDetails(); return; }
+    scheduleCountdown();
+    if (initialSnapshot) { initialSnapshot = false; prepareDetails(false); return; }
     void panel.run(async () => {
       const next = await ports.readState(AbortSignal.any([panel.signal, owner.signal]));
       if (!owner.signal.aborted && reading === owner) update(next);
@@ -274,7 +284,7 @@ export function createExtension(ports?: ActivityPorts): FrontendExtension {
         while (next < pending.length && !context.scope.signal.aborted) {
           const id = pending[next++]!.overview.coverId!;
           if (!ports?.readCachedCover) continue;
-          try { covers.set(id, await boundedImage(await ports.readCachedCover(id, context.scope.signal))); }
+          try { covers.set(id, await boundedImage(await ports.readCachedCover(id, context.scope.signal), 8 * 1024 * 1024)); }
           catch (error) { if (context.scope.signal.aborted) throw error; }
         }
       }));
@@ -285,7 +295,7 @@ export function createExtension(ports?: ActivityPorts): FrontendExtension {
         target: 'overview.cards',
         dashboard: { key: 'game-activities', get title() { return localize(context, english)('游戏活动'); },
           get description() { return localize(context, english)('查看订阅游戏的版本与活动。'); }, defaultVisible: true, order: -100 },
-        mount: (surface) => mountCarousel(surface, localize(context, english), context.locale, ports, state, covers, commands)
+        mount: (surface) => mountCarousel(surface, localize(context, english), context.locale, covers, ports, state, commands)
       });
     }
   };

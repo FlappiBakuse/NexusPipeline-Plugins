@@ -39,7 +39,7 @@ internal sealed class PassportCheckIn(ICheckInNetwork network, ICheckInEffects e
         {
             var gate = await CheckInEffectGate.BeginAsync(effects, platform, gameCode, cancellationToken);
             if (gate.Result is not null) return gate.Result;
-            if (!gate.MaySubmit) return CheckInResults.Result(platform, gameCode, "effect_unknown", effectState: "unknown");
+            if (!gate.MaySubmit) return CheckInResults.Result(platform, gameCode, "effect_unknown", effectState: "unknown", success: false);
             var session = await AuthenticateAsync(platform, endfield, material, cancellationToken);
             if (endfield && material.Web is null && platform == "skland") session = session with { Device = "" };
             using var bindings = await SignedAsync(session, session.Profile.ApiOrigin + "/api/v1/game/player/binding", null, null, cancellationToken);
@@ -50,15 +50,15 @@ internal sealed class PassportCheckIn(ICheckInNetwork network, ICheckInEffects e
             return await CheckInEffectGate.FinishAsync(effects, gate, result, cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
-        catch (CheckInFailure error) { return CheckInResults.Result(platform, gameCode, error.Code); }
-        catch (Exception error) when (error is not OutOfMemoryException) { return CheckInResults.Result(platform, gameCode, CheckInDiagnostics.Failure(error, "PassportCheckIn.prepare")); }
+        catch (CheckInFailure error) { return CheckInResults.Result(platform, gameCode, error.Code, success: false, effectState: "notSubmitted"); }
+        catch (Exception error) when (error is not OutOfMemoryException) { return CheckInResults.Result(platform, gameCode, CheckInDiagnostics.Failure(error, "PassportCheckIn.prepare", operationId: null, secondary: null), success: false, effectState: "notSubmitted"); }
     }
     private async Task<CheckInGameResult> AttendanceAsync(string platform, string game, Session session, CheckInRole role,
         bool endfield, CancellationToken cancellationToken)
     {
         var lease = await effects.AcquireAsync(new(platform, game, role.RoleId, role.ServerId), cancellationToken);
         if (lease.State == "confirmed") return CheckInResults.Result(platform, game, "already", true, "confirmed");
-        if (lease.State != "new") return CheckInResults.Result(platform, game, "effect_unknown", effectState: "unknown");
+        if (lease.State != "new") return CheckInResults.Result(platform, game, "effect_unknown", effectState: "unknown", success: false);
         var submitted = false;
         try
         {
@@ -72,11 +72,11 @@ internal sealed class PassportCheckIn(ICheckInNetwork network, ICheckInEffects e
                 await effects.ConfirmedAsync(lease, "passport_attendance_" + code, cancellationToken);
                 return CheckInResults.Result(platform, game, code == 0 ? "success" : "already", true, "confirmed");
             }
-            return CheckInResults.Result(platform, game, code is 401 or 10002 ? "credential_expired" : "api_error", effectState: "unknown");
+            return CheckInResults.Result(platform, game, code is 401 or 10002 ? "credential_expired" : "api_error", effectState: "unknown", success: false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (Exception error) when (error is not OutOfMemoryException)
-        { return CheckInResults.Result(platform, game, submitted ? "success_unconfirmed" : "effect_unavailable", effectState: submitted ? "unknown" : "notSubmitted"); }
+        { return CheckInResults.Result(platform, game, submitted ? "success_unconfirmed" : "effect_unavailable", effectState: submitted ? "unknown" : "notSubmitted", success: false); }
     }
     private async Task<Session> AuthenticateAsync(string platform, bool endfield, CredentialMaterial material, CancellationToken cancellationToken)
     {

@@ -17,7 +17,7 @@ internal sealed class SdkCheckInPersistence(IExtensionDocuments documents, IExte
         _ = CheckInCatalog.Platform(platform);
         var (content, secretId, revision) = await secrets.ReadVersionedAsync(taskId, platform, cancellationToken);
         using var draft = content;
-        if (secretId is null) return new(revision, false, null);
+        if (secretId is null) return new(revision, false, null, Error: null);
         if (draft is null) return new(revision, true, null, "credential_unavailable");
         CredentialMaterial? material = null; string? error = null;
         draft.Use(value =>
@@ -85,7 +85,7 @@ internal sealed class SdkCheckInPersistence(IExtensionDocuments documents, IExte
         }
         if (committed?.OperationId != operationId || committed.Revision != expectedRevision + 1 || committed.Sha256 != sha256)
         {
-            if (publicationFailure is not null) CheckInDiagnostics.Failure(publicationFailure, "run-publication", operationId);
+            if (publicationFailure is not null) CheckInDiagnostics.Failure(publicationFailure, "run-publication", operationId, secondary: null);
             throw new CheckInFailure("checkin_run_publication_unknown");
         }
         return committed.Revision;
@@ -102,4 +102,29 @@ internal sealed class SdkCheckInPersistence(IExtensionDocuments documents, IExte
     }
     private static string RunName(Guid taskId)
     { if (taskId == Guid.Empty) throw new CheckInFailure("checkin_task_not_found"); return "run-" + taskId.ToString("N"); }
+}
+
+internal static class SdkCheckInIdentity
+{
+    internal static bool CanRotate(string field, SecretDraft before, SecretDraft after)
+    {
+        char[]? previous = null; var allowed = false;
+        try
+        {
+            before.Use(value => previous = value.ToArray());
+            after.Use(value => allowed = CredentialRotation.CanRotate(field, previous!, value));
+            return allowed;
+        }
+        finally { if (previous is not null) Array.Clear(previous); }
+    }
+    internal static SecretDraft Project(string field, SecretDraft actualStoredMaterial)
+    {
+        char[]? projected = null;
+        try
+        {
+            actualStoredMaterial.Use(value => projected = CredentialIdentity.Project(field, value));
+            return new SecretDraft(projected!);
+        }
+        finally { if (projected is not null) Array.Clear(projected); }
+    }
 }

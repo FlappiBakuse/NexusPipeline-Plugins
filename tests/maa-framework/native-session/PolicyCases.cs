@@ -7,7 +7,7 @@ internal static class PolicyCases
     {
         foreach (var completed in new[] { -1, 3, 4 })
             yield return ("repeat-rejects-invalid-offset-" + completed, () => {
-                try { _ = MaaSessionPlan.Freeze([new("row", "source", "x", Encoding.UTF8.GetBytes("{}"), 3) { CompletedRepetitions = completed }]); }
+                try { _ = MaaSessionPlan.Freeze([new("row", "source", "x", Encoding.UTF8.GetBytes("{}"), 3) { CompletedRepetitions = completed }], outputScope: false); }
                 catch (IOException failure) when (failure.Message == "maa_session_task_invalid") { return; }
                 throw new IOException("fixture_repetition_not_rejected");
             });
@@ -20,24 +20,24 @@ internal static class PolicyCases
         });
         yield return ("guard-description-and-entry-strings-are-data", () => {
             var text = "{\"Command\":{\"action\":\"DoNothing\",\"description\":\"Screencap Command \\\"action\\\":\\\"Command\\\"\"}}";
-            MaaPipelineGuard.Check(MaaJson.Read(Encoding.UTF8.GetBytes(text)));
-            _ = MaaSessionPlan.Freeze([new("row", "source", "Command", Encoding.UTF8.GetBytes(text), 1)]);
+            MaaPipelineGuard.Check(MaaJson.Read(Encoding.UTF8.GetBytes(text)), outputScope: false);
+            _ = MaaSessionPlan.Freeze([new("row", "source", "Command", Encoding.UTF8.GetBytes(text), 1)], outputScope: false);
         });
         yield return ("guard-duplicate-action-not-accepted", () => {
-            try { _ = MaaSessionPlan.Freeze([new("row", "source", "x", Encoding.UTF8.GetBytes("{\"x\":{\"action\":\"Command\",\"action\":\"DoNothing\"}}"), 1)]); }
+            try { _ = MaaSessionPlan.Freeze([new("row", "source", "x", Encoding.UTF8.GetBytes("{\"x\":{\"action\":\"Command\",\"action\":\"DoNothing\"}}"), 1)], outputScope: false); }
             catch (MaaInputFailure failure) when (failure.Code == "maa_duplicate_field") { return; }
             throw new IOException("fixture_duplicate_not_rejected");
         });
     }
     private static void Deny(string text, string action)
     {
-        try { MaaPipelineGuard.Check(MaaJson.Read(Encoding.UTF8.GetBytes(text))); }
+        try { MaaPipelineGuard.Check(MaaJson.Read(Encoding.UTF8.GetBytes(text)), outputScope: false); }
         catch (IOException failure) when (failure.Message == "maa_native_action_requires_host_owner:" + action) { return; }
         throw new IOException("fixture_action_not_rejected");
     }
     private static void DenyPlan(string text, string action)
     {
-        try { _ = MaaSessionPlan.Freeze([new("row", "source", "x", Encoding.UTF8.GetBytes(text), 1)]); }
+        try { _ = MaaSessionPlan.Freeze([new("row", "source", "x", Encoding.UTF8.GetBytes(text), 1)], outputScope: false); }
         catch (IOException failure) when (failure.Message == "maa_native_action_requires_host_owner:" + action) { return; }
         throw new IOException("fixture_override_not_rejected");
     }

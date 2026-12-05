@@ -50,7 +50,7 @@ internal static class TaskEditingCases
             var service = new CheckInTaskEditing(store, editors, new EditingQuiescence()); var opened = service.OpenAsync(client, null, 0, default).Result;
             var editor = editors.Get(client, opened.Editor.EditorSessionId); var target = editor.TargetId;
             var draft = new CheckInTaskDraft(null, "new", "", true, new() { ["kuro"] = ["ww"] }, [], new());
-            var actions = new Dictionary<string, CredentialAction> { ["kuro"] = new("set", 0, "synthetic-new-token") };
+            var actions = new Dictionary<string, CredentialAction> { ["kuro"] = new("set", 0, "synthetic-new-token", CandidateId: null) };
             var result = service.SaveAsync(client, Guid.NewGuid(), editor.Id, draft, actions, default).Result;
             Assert(result.Revision == 1 && result.Store.Tasks.Single().Id == target && store.Subject == target && store.Writes == 1);
             Assert(store.Mutations.Length == 6 && store.Mutations.Single(change => change.Platform == "kuro").Action == "set");
@@ -64,7 +64,7 @@ internal static class TaskEditingCases
             var opened = service.OpenAsync(client, task.Id, 0, default).Result;
             var editor = editors.Get(client, opened.Editor.EditorSessionId);
             var binding = editor.Prepare(client, "kuro", 0);
-            var candidate = editor.Accept(client, binding, new("synthetic-candidate", "browser", "kuro · 12**56"));
+            var candidate = editor.Accept(client, binding, new("synthetic-candidate", "browser", "kuro · 12**56", web: null));
             var generation = editor.View(client).Fields["kuro"].FieldGeneration; store.Revision++;
             Reject(() => service.SaveAsync(client, Guid.NewGuid(), opened.Editor.EditorSessionId, Draft(task), new Dictionary<string, CredentialAction>(), default).AsTask().GetAwaiter().GetResult(),
                 "checkin_configuration_conflict");
@@ -164,7 +164,7 @@ internal sealed class EditingPersistence(CheckInTaskStore initial) : ICheckInPer
     private CheckInPublication? commit;
     public ValueTask<CheckInTaskSnapshot> ReadTasksAsync(CancellationToken cancellationToken) => ValueTask.FromResult(new CheckInTaskSnapshot(Revision, Store.Validate()));
     public ValueTask<CheckInCredentialRead> ReadCredentialAsync(Guid taskId, string platform, CancellationToken cancellationToken)
-    { SecretReads++; ReadCredential?.Invoke(); return ValueTask.FromResult(new CheckInCredentialRead(0, false, null)); }
+    { SecretReads++; ReadCredential?.Invoke(); return ValueTask.FromResult(new CheckInCredentialRead(0, false, null, Error: null)); }
     public ValueTask<CheckInPublication> PublishAsync(Guid operationId, long expectedDocumentRevision, ReadOnlyMemory<byte> document,
         Guid? secretSubjectId, IReadOnlyList<CredentialMutation> changes, CancellationToken cancellationToken)
     {

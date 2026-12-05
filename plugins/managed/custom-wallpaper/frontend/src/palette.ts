@@ -24,18 +24,13 @@ export function accentHex(value: string | undefined): string | undefined {
   const chroma = (1 - Math.abs(2 * light - 1)) * saturation;
   const sector = angle / 60;
   const middle = chroma * (1 - Math.abs((sector % 2) - 1));
-  const channels =
-    sector < 1
-      ? [chroma, middle, 0]
-      : sector < 2
-        ? [middle, chroma, 0]
-        : sector < 3
-          ? [0, chroma, middle]
-          : sector < 4
-            ? [0, middle, chroma]
-            : sector < 5
-              ? [middle, 0, chroma]
-              : [chroma, 0, middle];
+  let channels: number[];
+  if (sector < 1) channels = [chroma, middle, 0];
+  else if (sector < 2) channels = [middle, chroma, 0];
+  else if (sector < 3) channels = [0, chroma, middle];
+  else if (sector < 4) channels = [0, middle, chroma];
+  else if (sector < 5) channels = [middle, 0, chroma];
+  else channels = [chroma, 0, middle];
   const offset = light - chroma / 2;
   return (
     '#' +

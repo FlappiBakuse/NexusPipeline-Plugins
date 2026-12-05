@@ -1,3 +1,6 @@
+global using NexusPipeline.Extensibility.Emulation;
+using NexusPipeline.Extensibility.Lifecycle;
+
 namespace NexusPipeline.Extensions.EmulatorSupport;
 
 internal sealed class EmulatorSession(IEmulatorHost host, EmulatorTarget target) : IEmulatorSession
@@ -82,4 +85,11 @@ internal sealed class EmulatorSession(IEmulatorHost host, EmulatorTarget target)
             target.InstanceEvidenceId is null || session.InstanceEvidenceId != target.InstanceEvidenceId)
             throw new EmulatorFailure("emulator_adb_binding_invalid");
     }
+}
+
+public sealed class EmulatorExtension(ExtensionActivationContext context) : IExtension
+{
+    public ValueTask ActivateAsync(IExtensionScope scope, CancellationToken cancellationToken) =>
+        (context.Emulators ?? throw new IOException("emulator_registration_unavailable"))
+            .RegisterAsync("vendors", new EmulatorProvider(), cancellationToken);
 }

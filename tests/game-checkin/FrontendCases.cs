@@ -77,7 +77,7 @@ internal static class FrontendCases
                 "{\"kuro\":{\"action\":\"set\",\"fieldGeneration\":0.5,\"value\":\"synthetic\"}}",
                 "{\"kuro\":{\"action\":\"keep\",\"fieldGeneration\":0,\"password\":\"synthetic\"}}" })
             {
-                using var json = CheckInJson.Parse(Encoding.UTF8.GetBytes(body));
+                using var json = CheckInJson.Parse(Encoding.UTF8.GetBytes(body), limit: 262144);
                 try { CheckInFrontendInputs.ParseCredentialEditActions(json.RootElement); throw new InvalidOperationException("rejection_expected"); } catch (CheckInFailure) { }
             }
         });
@@ -104,7 +104,7 @@ internal static class FrontendCases
         run("discard-editor-logins-clears-previous-candidate-and-preserves-original-cas", () =>
         {
             using var fixture = new FrontendFixture(native: true); var task = Guid.NewGuid();
-            var saved = new Dictionary<string, SavedCredentialField> { ["cn"] = new(4, true, "manual", "cn · 12**56") };
+            var saved = new Dictionary<string, SavedCredentialField> { ["cn"] = new(4, true, "manual", "cn · 12**56", Error: null) };
             var editor = fixture.Editors.Add(fixture.Client, task, 9, saved);
             fixture.Capture.Reply = FrontendFixture.CaptureCn();
             var first = fixture.Browser.BeginAsync(fixture.Client, editor.Id, "cn", 0, Guid.NewGuid(), default).Result;
@@ -117,7 +117,7 @@ internal static class FrontendCases
             Assert(restored.EditorSessionId == editor.Id && editor.DocumentRevision == 9 && field.Configured &&
                 field.Source == "manual" && field.CandidateId is null && fixture.Persistence.Writes == 0);
             var clear = new Dictionary<string, CredentialAction> { ["cn"] = new("clear", field.FieldGeneration, null, null) };
-            saved["cn"] = new(5, true, "manual", "cn · 12**56");
+            saved["cn"] = new(5, true, "manual", "cn · 12**56", Error: null);
             Reject(() => editor.Reserve(fixture.Client, task, clear, saved), "credential_saved_conflict");
         });
         run("browser-late-capture-after-cancel-cannot-replace-new-flow", () =>
@@ -144,7 +144,7 @@ internal static class FrontendCases
             var payload = CheckInJson.Bytes(new { editorSessionId = editor.Id, platformId = "cn", fieldGeneration = accepted.FieldGeneration });
             var pending = fixture.Frontend.InvokeAsync("begin-browser-login", Guid.NewGuid(), fixture.Client, payload, default).AsTask();
             fixture.Capture.Pending.SetException(new CheckInFailure("credential_login_canceled"));
-            using var reply = CheckInJson.Parse(CheckInJson.Bytes(pending.GetAwaiter().GetResult()));
+            using var reply = CheckInJson.Parse(CheckInJson.Bytes(pending.GetAwaiter().GetResult()), limit: 262144);
             var result = reply.RootElement;
             var field = result.GetProperty("editor").GetProperty("fields").GetProperty("cn");
             Assert(result.GetProperty("canceled").GetBoolean() && field.GetProperty("candidateId").GetString() == accepted.CandidateId);
@@ -175,12 +175,12 @@ internal static class FrontendCases
         run("reveal-candidate-requires-same-client-confirmation-and-no-document-write", () =>
         {
             using var fixture = new FrontendFixture(); var editor = fixture.Editors.Add(fixture.Client, null, 0, new Dictionary<string, SavedCredentialField>());
-            var binding = editor.Prepare(fixture.Client, "kuro", 0); editor.Accept(fixture.Client, binding, new("synthetic-sensitive-canary", "browser", "kuro · 12**56"));
+            var binding = editor.Prepare(fixture.Client, "kuro", 0); editor.Accept(fixture.Client, binding, new("synthetic-sensitive-canary", "browser", "kuro · 12**56", web: null));
             var payload = JsonSerializer.Serialize(new { platformId = "kuro", editorSessionId = editor.Id });
             Reject(() => fixture.Invoke("reveal-credential", payload), "reveal_confirmation_required");
             string EditorInput(string id) => JsonSerializer.Serialize(new { editorSessionId = id });
             bool Confirmed(string id) {
-                using var status = CheckInJson.Parse(CheckInJson.Bytes(fixture.Invoke("read-reveal-grant", EditorInput(id))));
+                using var status = CheckInJson.Parse(CheckInJson.Bytes(fixture.Invoke("read-reveal-grant", EditorInput(id))), limit: 262144);
                 return status.RootElement.GetProperty("confirmed").GetBoolean();
             }
             Assert(!Confirmed(editor.Id));

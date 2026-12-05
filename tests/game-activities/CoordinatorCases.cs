@@ -7,7 +7,7 @@ internal static class CoordinatorCases
         await run("default-no-requests-and-no-settings-write", async () =>
         {
             var docs = new TestDocuments(); var net = new TestNetwork();
-            await using var service = new ActivityCoordinator(docs, net, new TestClock()); await service.InitializeAsync(default);
+            await using var service = new ActivityCoordinator(docs, net, new TestClock(), imageStore: null); await service.InitializeAsync(default);
             await service.TickAsync(default);
             Check.That(net.Calls.Count == 0 && docs.Writes == 0 && (await TestActivity.State(service)).GetProperty("feeds").GetArrayLength() == 11);
         });
@@ -15,7 +15,7 @@ internal static class CoordinatorCases
         {
             var docs = new TestDocuments(); var net = new TestNetwork(); var clock = new TestClock();
             net.Handler = (_, _) => Task.FromResult(TestNetwork.Feed("1", "[{\"name\":\"event\"}]"));
-            await using var service = new ActivityCoordinator(docs, net, clock); await service.InitializeAsync(default);
+            await using var service = new ActivityCoordinator(docs, net, clock, imageStore: null); await service.InitializeAsync(default);
             await service.SaveAsync(Guid.NewGuid(), 0, TestActivity.Select("blue-archive"), default); await TestActivity.Idle(service);
             Check.That(TestActivity.Cache(docs).Content?.Events.Length == 1);
             clock.Advance(TimeSpan.FromHours(6) - TimeSpan.FromSeconds(1)); await service.TickAsync(default); Check.That(net.Calls.Count == 1);
@@ -26,7 +26,7 @@ internal static class CoordinatorCases
         await run("failure-retains-good-and-retry-after-backoff", async () =>
         {
             var docs = new TestDocuments(); var net = new TestNetwork(); var clock = new TestClock();
-            await using var service = new ActivityCoordinator(docs, net, clock); await service.InitializeAsync(default);
+            await using var service = new ActivityCoordinator(docs, net, clock, imageStore: null); await service.InitializeAsync(default);
             await service.SaveAsync(Guid.NewGuid(), 0, TestActivity.Select("blue-archive"), default); await TestActivity.Idle(service);
             var original = TestActivity.Cache(docs); clock.Advance(TimeSpan.FromHours(6));
             net.Handler = (_, _) => Task.FromResult(new ActivityResponse(429, new Dictionary<string, string[]> { ["Retry-After"] = ["600"] }, ReadOnlyMemory<byte>.Empty));
@@ -39,7 +39,7 @@ internal static class CoordinatorCases
         {
             var docs = new TestDocuments(); var net = new TestNetwork();
             net.Handler = (url, _) => Task.FromResult(url.AbsolutePath.Contains("ba-cn", StringComparison.Ordinal) ? new ActivityResponse(500, new Dictionary<string, string[]>(), ReadOnlyMemory<byte>.Empty) : TestNetwork.Feed());
-            await using var service = new ActivityCoordinator(docs, net, new TestClock()); await service.InitializeAsync(default);
+            await using var service = new ActivityCoordinator(docs, net, new TestClock(), imageStore: null); await service.InitializeAsync(default);
             await service.SaveAsync(Guid.NewGuid(), 0, TestActivity.Select("blue-archive", "genshin-impact"), default); await TestActivity.Idle(service);
             Check.That(TestActivity.Cache(docs).Content is null && TestActivity.Cache(docs, "ys").Content is not null &&
                 (await TestActivity.State(service)).GetProperty("refreshOperation").GetProperty("status").GetString() == "partial");
@@ -47,7 +47,7 @@ internal static class CoordinatorCases
         await run("manual-sixty-seconds-persisted-and-replay", async () =>
         {
             var docs = new TestDocuments(); var net = new TestNetwork(); var clock = new TestClock(); var op = Guid.NewGuid();
-            await using (var service = new ActivityCoordinator(docs, net, clock))
+            await using (var service = new ActivityCoordinator(docs, net, clock, imageStore: null))
             {
                 await service.InitializeAsync(default); await service.RefreshAsync(op, default); await TestActivity.Idle(service);
                 var before = await TestActivity.State(service);
@@ -56,14 +56,14 @@ internal static class CoordinatorCases
                 Check.That(before.GetProperty("refreshOperation").GetRawText() == replay.GetProperty("refreshOperation").GetRawText());
                 await Check.Reject(() => service.RefreshAsync(Guid.NewGuid(), default), "rate_limited");
             }
-            await using var restarted = new ActivityCoordinator(docs, net, clock); await restarted.InitializeAsync(default);
+            await using var restarted = new ActivityCoordinator(docs, net, clock, imageStore: null); await restarted.InitializeAsync(default);
             clock.Advance(TimeSpan.FromSeconds(59)); await Check.Reject(() => restarted.RefreshAsync(Guid.NewGuid(), default), "rate_limited");
             clock.Advance(TimeSpan.FromSeconds(1)); await restarted.RefreshAsync(Guid.NewGuid(), default); await TestActivity.Idle(restarted);
         });
         await run("two-clients-settings-cas-cannot-overwrite", async () =>
         {
             var docs = new TestDocuments(); var net = new TestNetwork();
-            await using var first = new ActivityCoordinator(docs, net, new TestClock()); await using var second = new ActivityCoordinator(docs, net, new TestClock());
+            await using var first = new ActivityCoordinator(docs, net, new TestClock(), imageStore: null); await using var second = new ActivityCoordinator(docs, net, new TestClock(), imageStore: null);
             await first.InitializeAsync(default); await second.InitializeAsync(default);
             await first.SaveAsync(Guid.NewGuid(), 0, new ActivitySettings { RotationSeconds = 40 }, default);
             await Check.Reject(() => second.SaveAsync(Guid.NewGuid(), 0, new ActivitySettings { RotationSeconds = 50 }, default), "revision_conflict");
@@ -72,7 +72,7 @@ internal static class CoordinatorCases
         await run("lost-write-response-replay-reads-latest-winner", async () =>
         {
             var docs = new TestDocuments(); var net = new TestNetwork(); var op = Guid.NewGuid(); var proposed = new ActivitySettings { RotationSeconds = 40 };
-            await using var service = new ActivityCoordinator(docs, net, new TestClock()); await service.InitializeAsync(default);
+            await using var service = new ActivityCoordinator(docs, net, new TestClock(), imageStore: null); await service.InitializeAsync(default);
             docs.LoseReply = true; await Check.Reject(() => service.SaveAsync(op, 0, proposed, default), "lost_reply");
             await docs.WriteAsync(Guid.NewGuid(), "settings", 1, ActivityJson.Bytes(new ActivitySettings { RotationSeconds = 50 }), default);
             await service.SaveAsync(op, 0, proposed, default);
@@ -83,7 +83,7 @@ internal static class CoordinatorCases
         {
             var docs = new TestDocuments(); var net = new TestNetwork(); var pending = new TaskCompletionSource<ActivityResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
             net.Handler = (_, _) => pending.Task;
-            await using var service = new ActivityCoordinator(docs, net, new TestClock()); await service.InitializeAsync(default);
+            await using var service = new ActivityCoordinator(docs, net, new TestClock(), imageStore: null); await service.InitializeAsync(default);
             await service.SaveAsync(Guid.NewGuid(), 0, TestActivity.Select("blue-archive"), default);
             while (net.Calls.Count == 0) await Task.Delay(1);
             await service.SaveAsync(Guid.NewGuid(), 1, new ActivitySettings(), default); pending.SetResult(TestNetwork.Feed());
@@ -94,7 +94,7 @@ internal static class CoordinatorCases
         {
             var docs = new TestDocuments(); var net = new TestNetwork(); var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             net.Handler = async (_, token) => { started.SetResult(); await Task.Delay(Timeout.Infinite, token); return TestNetwork.Feed(); };
-            var service = new ActivityCoordinator(docs, net, new TestClock()); await service.InitializeAsync(default);
+            var service = new ActivityCoordinator(docs, net, new TestClock(), imageStore: null); await service.InitializeAsync(default);
             await service.SaveAsync(Guid.NewGuid(), 0, TestActivity.Select("blue-archive"), default); await started.Task;
             var before = docs.Values["settings"].Json.ToArray();
             await service.DisposeAsync();
@@ -107,7 +107,7 @@ internal static class CoordinatorCases
             var fast = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             net.Handler = (url, _) => url.AbsolutePath.Contains("ba-cn", StringComparison.Ordinal) ? slow.Task : CompleteFast();
             Task<ActivityResponse> CompleteFast() { fast.TrySetResult(); return Task.FromResult(TestNetwork.Feed("fast")); }
-            await using var service = new ActivityCoordinator(docs, net, new TestClock());
+            await using var service = new ActivityCoordinator(docs, net, new TestClock(), imageStore: null);
             await service.InitializeAsync(default);
             await service.SaveAsync(Guid.NewGuid(), 0, TestActivity.Select("blue-archive", "genshin-impact"), default);
             await fast.Task.WaitAsync(TimeSpan.FromSeconds(5));

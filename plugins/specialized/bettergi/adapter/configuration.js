@@ -61,11 +61,11 @@ function assertFrozenTasks(input, current) {
 
 function bgiConfiguration(input, config) {
   const diagnostics = [], configPatches = [];
-  const add = (code, severity, resourceId = 'one-dragon') => diagnostics.push({ code, resourceId, severity });
-  if (config.cursorUnknown) add('bettergi_cursor_unknown', 'blocking');
+  const add = (code, severity, resourceId) => diagnostics.push({ code, resourceId, severity });
+  if (config.cursorUnknown) add('bettergi_cursor_unknown', 'blocking', 'one-dragon');
   if (config.named && config.keys.some(key => !bgiOwn(config.definitions, key) || !bgiOwn(config.enabled, key)))
-    add('bettergi_undeclared_tasks_preserved', 'warning');
-  if (config.keys.some(key => !config.executable.includes(key))) add('bettergi_omitted_tasks_preserved', 'warning');
+    add('bettergi_undeclared_tasks_preserved', 'warning', 'one-dragon');
+  if (config.keys.some(key => !config.executable.includes(key))) add('bettergi_omitted_tasks_preserved', 'warning', 'one-dragon');
   if (config.user) {
     const selected = config.user.selectedOneDragonFlowConfigName;
     if (typeof selected !== 'string' || !bgiText(config.document.Name, 256) || selected !== config.document.Name) {
@@ -77,7 +77,7 @@ function bgiConfiguration(input, config) {
   const action = config.document.CompletionAction;
   const supported = ['', 'None', '无', '关闭游戏', '关闭软件', '关闭游戏和软件'];
   if (action !== undefined && !supported.includes(action)) {
-    add('bettergi_completion_action_requires_host_policy', 'warning');
+    add('bettergi_completion_action_requires_host_policy', 'warning', 'one-dragon');
     const resource = config.resource;
     if (!input.configurationIntents?.length && Number.isSafeInteger(resource.revision) && resource.revision >= 1)
       configPatches.push({ format: 'nexus.config.patch', version: 1, operationId: input.operationId,

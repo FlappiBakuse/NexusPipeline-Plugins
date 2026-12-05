@@ -1,4 +1,5 @@
 using NexusPipeline.Extensibility.Scheduling;
+using NexusPipeline.Extensibility.Lifecycle;
 
 namespace NexusPipeline.Extensions.GameCheckIn;
 
@@ -57,4 +58,61 @@ internal sealed class SdkCheckInRuntime(IWorkTasks tasks, ICheckInPersistence pe
             (run.Completion == "returned") != (run.BusinessOutcome is not null) || run.Completion == "returned" && run.CompletedAtUtc is null ||
             run.CompletedAtUtc < run.AcceptedAtUtc) throw new CheckInFailure("checkin_runtime_snapshot_invalid");
     }
+}
+
+internal sealed class SdkCheckInNative(IExtensionDesktop? desktop) : ICheckInNativeLogin
+{
+    public async ValueTask<CheckInNativeAvailability> ReadAsync(CheckInClient client, CancellationToken cancellationToken)
+    {
+        client.Require();
+        if (desktop is null) return new(false, false);
+        var actual = await desktop.ReadClientAsync(cancellationToken); client.Require();
+        return new(actual.IsBound, actual.IsBound && actual.CanCapture);
+    }
+    public async ValueTask RequireAsync(CheckInClient client, CancellationToken cancellationToken)
+    {
+        client.Require();
+        if (desktop is null) throw new CheckInFailure("client_not_supported");
+        try { await desktop.RequireClientAsync(cancellationToken); }
+        catch (NotSupportedException) { throw new CheckInFailure("client_not_supported"); }
+        client.Require();
+    }
+}
+
+internal static class SdkCheckInPageActions
+{
+    private const string Dialog = "[role=\"dialog\"]";
+    private const string MiAvatar = "a.header__avatar";
+    private const string KuroAvatar = ".right-section button.personal-center-btn";
+    private const string SklandEntry = ".header-right .header-button";
+    private const string SkportAvatar = "header .header-right [class*=\"Header__AvatarWrapper\"]";
+    private const string SkportMenu = ".tooltip-modal [class*=\"HAvatar__PopoverWrapper\"] [class*=\"HAvatar__ItemBlock\"]";
+
+    internal static LoginPageActions For(string platform) => platform switch
+    {
+        "cn" => new([
+            Match("#mihoyo-login-platform-iframe, iframe[src*=\"user.miyoushe.com\"], iframe[src*=\"user.mihoyo.com\"], .mhy-login-dialog, " + Dialog, kind: "visible"),
+            Match(MiAvatar, "account-link")
+        ], [Click(MiAvatar, kind: "visible")]),
+        "kuro" => new([Match(Dialog + ", iframe[src*=\"login\"]", kind: "visible"), Match(KuroAvatar, "other-text")], [Click(KuroAvatar, kind: "visible")]),
+        "skland" => new([
+            Match("iframe[src*=\"hypergryph.com\"], " + Dialog + ", .hg-sdk-base-vars", kind: "visible"),
+            Match(SklandEntry, "other-text"),
+            Match(".header-right:not(:has(.header-button)) [class*=\"Avatar\"]", kind: "visible")
+        ], [Click(SklandEntry, "login-text")]),
+        "skport" => new([
+            Match("iframe[src*=\"gryphline.com\"], " + Dialog, kind: "visible"),
+            Match(".hg-sdk-base-vars", "absolute"),
+            Match(SkportAvatar + ":has(img[src]:not([src=\"\"]))", kind: "visible"),
+            new(SkportMenu, "label", ["logout", "log out", "sign out", "退出登录", "退出登錄", "退出", "登出", "注销", "註銷", "ログアウト", "로그아웃"])
+        ], [
+            new(new(SkportMenu, "label", ["login", "log in", "sign in", "登录", "登錄", "登入", "ログイン", "로그인"]), true, SkportAvatar, ""),
+            new(Match(SkportAvatar, kind: "visible"), false, "", SkportMenu)
+        ]),
+        "os" => new([], []),
+        _ => throw new CheckInFailure("credential_capture_policy_invalid")
+    };
+
+    private static LoginPageClick Click(string selector, string kind) => new(Match(selector, kind), false, "", "");
+    private static LoginPageMatch Match(string selector, string kind) => new(selector, kind, []);
 }

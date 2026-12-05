@@ -2,7 +2,7 @@
 
 globalThis.nexusDiscoverScript = discoverFromSource(input => {
   const candidates = [], diagnostics = [], edit = input.purpose === 'edit';
-  const interfaces = ['interface.json', 'interface.jsonc', 'assets/interface.json', 'assets/interface.jsonc'].filter(path => sourceExists(path));
+  const interfaces = ['interface.json', 'interface.jsonc', 'assets/interface.json', 'assets/interface.jsonc'].filter(path => sourceExists(path, 'file'));
   for (const path of sourceFiles('config', /^mxu-.+\.json$/)) {
     const document = sourceConfiguration(input, path, 'maaend_configuration_incomplete', diagnostics,
       content => strictConfigurationJson(content, 'maaend'));
@@ -18,14 +18,13 @@ globalThis.nexusDiscoverScript = discoverFromSource(input => {
     for (const pi of edit ? interfaces.slice(0, 1) : interfaces) for (const instance of selected) {
       const candidate = sourceCandidate((edit ? '' : pi + ':') + path + ':' + instance.id,
         (instance.name || instance.id) + ' · ' + path + ' · ' + (edit ? instance.id : pi),
-        'MaaEnd.exe', ['--autostart', '--quit-after-run'], [sourceResource('main', path)], ['debug/maafw*.log']);
-      if (candidate) {
-        candidate.exclusiveProgram = true;
-        if (edit) candidate.instance = { collection: 'instances', identity: 'id', value: instance.id,
-          selection: ['settings', 'autoStartInstanceId'] };
-        else candidate.runIdentity = path + ':' + instance.id;
-      }
+        'MaaEnd.exe', ['--autostart', '--quit-after-run'], [sourceResource('main', path, 'json')], ['debug/maafw*.log']);
       candidates.push(candidate);
+      if (!candidate) continue;
+      candidate.exclusiveProgram = true;
+      if (edit) candidate.instance = { collection: 'instances', identity: 'id', value: instance.id,
+        selection: ['settings', 'autoStartInstanceId'] };
+      else candidate.runIdentity = path + ':' + instance.id;
     }
   }
   return sourceResult(input, candidates, [...new Set(diagnostics)],

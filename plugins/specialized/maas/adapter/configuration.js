@@ -20,7 +20,7 @@ function maasInputValue(field, value) {
   return false;
 }
 
-function maasOptionChanges(config, oldValue, newValue, allowed, ancestors = []) {
+function maasOptionChanges(config, oldValue, newValue, allowed, ancestors) {
   const before = maasOptionList(oldValue), after = maasOptionList(newValue);
   if (before.length > after.length || after.some(item => !maasObject(item)) || new Set(after.map(item => item.name)).size !== after.length ||
       before.some((item, index) => !maasObject(item) || item.name !== after[index].name)) return false;
@@ -60,7 +60,7 @@ function maasOptionChanges(config, oldValue, newValue, allowed, ancestors = []) 
   return true;
 }
 
-function maasDefaultOptions(config, names, ancestors = []) {
+function maasDefaultOptions(config, names, ancestors) {
   if (ancestors.length > 32) throw new Error('maas_option_dependency_cycle');
   return names.map(name => {
     if (ancestors.includes(name)) throw new Error('maas_option_dependency_cycle');
@@ -100,7 +100,7 @@ function maasOverlayPlan(config) {
     const task = JSON.parse(JSON.stringify(row.item));
     if (row.index === null) {
       task.default_check = row.enabled;
-      task.option = maasDefaultOptions(config, maasArray(row.definition.option));
+      task.option = maasDefaultOptions(config, maasArray(row.definition.option), []);
     }
     return task;
   });
@@ -151,7 +151,7 @@ function maasAllowed(config, selector, value) {
   if (selector[2] === 'repeat_count') return row.definition?.repeatable === true && Number.isSafeInteger(value) && value > 0 && value <= 100;
   if (['remark', 'display_name_override'].includes(selector[2])) return typeof value === 'string' && value.length <= 256;
   if (selector[2] === 'option') return maasOptionChanges(config, row.item.option, value,
-    maasOptionList(row.definition?.option).map(item => item.name));
+    maasOptionList(row.definition?.option).map(item => item.name), []);
   return false;
 }
 
@@ -180,20 +180,20 @@ function maasIntents(input, config) {
 }
 
 function maasConfiguration(input, config) {
-  const diagnostics = maaDataDiagnostics(config, 'maas'), edits = [], add = (code, severity = 'blocking') => diagnostics.push({ code, severity, resourceId: config.main.resourceId });
+  const diagnostics = maaDataDiagnostics(config, 'maas'), edits = [], add = (code, severity) => diagnostics.push({ code, severity, resourceId: config.main.resourceId });
   if (config.requested !== config.cfg) add('maas_missing_profile_default_used', 'warning');
-  if (!config.localTasks) add('maas_local_task_items_required');
-  if (config.rows.some(row => row.index === null)) add('maas_new_defaults_require_native_materialization');
+  if (!config.localTasks) add('maas_local_task_items_required', 'blocking');
+  if (config.rows.some(row => row.index === null)) add('maas_new_defaults_require_native_materialization', 'blocking');
   if (config.rows.some(row => !row.known && row.enabled)) add('maas_unknown_task_preserved', 'warning');
-  if (config.controller.type === 'PlayCover') add('maas_controller_unsupported_on_windows');
+  if (config.controller.type === 'PlayCover') add('maas_controller_unsupported_on_windows', 'blocking');
   const finish = config.get('AfterTask', 'None');
   if (!['None', 'CloseMFA', 'CloseEmulator', 'CloseEmulatorAndMFA'].includes(finish)) {
-    add('maas_finish_action_requires_host_policy');
+    add('maas_finish_action_requires_host_policy', 'blocking');
     edits.push({ selector: ['AfterTask'], expected: config.instance.AfterTask ?? null, ...(maasOwn(config.instance, 'AfterTask') ? {} : { expectedExists: false }), value: 'None' });
   }
   for (const row of config.rows) {
     if (row.item.entry === 'ComputerOperationAction' && row.enabled) {
-      add('maas_computer_operation_requires_host_policy');
+      add('maas_computer_operation_requires_host_policy', 'blocking');
       if (config.localTasks && row.index !== null && maasOwn(row.item, 'default_check'))
         edits.push({ selector: ['TaskItems', row.index, 'default_check'], expected: row.item.default_check, value: false });
     }

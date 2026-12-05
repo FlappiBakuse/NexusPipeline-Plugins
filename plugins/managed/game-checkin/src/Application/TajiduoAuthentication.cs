@@ -38,7 +38,7 @@ internal sealed class TajiduoAuthentication(ICheckInNetwork network, TimeProvide
             "application/x-www-form-urlencoded"), "tajiduo_community_login_rejected", cancellationToken);
         var data = CheckInJson.Property(native.RootElement, "data", JsonValueKind.Object);
         var credential = new TajiduoCredential(CheckInJson.Property(data, "accessToken", JsonValueKind.String).GetString()!,
-            CheckInJson.Property(data, "refreshToken", JsonValueKind.String).GetString()!, CheckInJson.Id(data, "uid", 40), device, sdkToken!, identity);
+            CheckInJson.Property(data, "refreshToken", JsonValueKind.String).GetString()!, CheckInJson.Id(data, "uid", 40), device, sdkToken!, identity, RoleId: null);
         if (credential.NativeFieldError() is { } error) throw new CheckInFailure(error);
         var bytes = credential.Encode(); var characters = Encoding.UTF8.GetChars(bytes);
         try
@@ -46,7 +46,7 @@ internal sealed class TajiduoAuthentication(ICheckInNetwork network, TimeProvide
             _ = TajiduoCredential.Parse(bytes); var uid = credential.Uid;
             if (uid.Length < 4) throw new CheckInFailure("credential_identity_invalid");
             var visible = uid.Length >= 6 ? 2 : 1;
-            return new(characters, "browser", "tajiduo · " + uid[..visible] + new string('*', Math.Min(12, uid.Length - visible * 2)) + uid[^visible..]);
+            return new(characters, "browser", "tajiduo · " + uid[..visible] + new string('*', Math.Min(12, uid.Length - visible * 2)) + uid[^visible..], web: null);
         }
         finally { Array.Clear(bytes); Array.Clear(characters); }
     }

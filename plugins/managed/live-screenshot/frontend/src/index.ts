@@ -5,15 +5,14 @@ import {
   type FrontendExtension,
   type ExtensionSurface,
   type FrontendTransport,
-  type UiElement
+  type UiElement,
+  type SurfaceContext
 } from '@nexuspipeline/extension-sdk';
 import { createPanel } from '../../../frontend-ui/src/elements.js';
-import type { ScreenshotPorts, ScreenshotFrame } from './ports.js';
-import { english } from './messages.js';
 import '../../../frontend-ui/src/style.css';
 import './style.css';
 
-function mountPreview(surface: ExtensionSurface, t: Translate, ports?: ScreenshotPorts, locale = 'zh-CN') {
+function mountPreview(surface: ExtensionSurface, t: Translate, locale: string, ports?: ScreenshotPorts) {
   const panel = createPanel(surface, '实时画面', t);
   panel.card.classList.add('screenshot-panel');
   panel.card.querySelector('h3')?.remove();
@@ -147,6 +146,7 @@ function mountPreview(surface: ExtensionSurface, t: Translate, ports?: Screensho
     request?.abort();
     if (!next) clearImage();
     else if (ports && panel.alive()) {
+      // lint-allow: PERF_NO_FRONTEND_POLLING - capture has no frame push, and sampling stops when the card or document hides or unmounts
       timer = setInterval(() => { void poll(); }, 5000);
       void poll();
     }
@@ -176,7 +176,7 @@ export function createExtension(ports?: ScreenshotPorts): FrontendExtension {
       context.registerSurface({
         id: 'live-screenshot.preview',
         target: 'execution.running.preview',
-        mount: (surface) => mountPreview(surface, localize(context, english), ports, context.locale)
+        mount: (surface) => mountPreview(surface, localize(context, english), context.locale ?? 'zh-CN', ports)
       });
     }
   };
@@ -240,3 +240,40 @@ async function decodePreview(blob: Blob, signal: AbortSignal): Promise<PreviewIm
     return { element, release };
   } catch (error) { release(); throw error; }
 }
+
+interface ScreenshotFrame {
+  readonly state:
+    | 'waiting_run'
+    | 'waiting_for_game'
+    | 'window_not_ready'
+    | 'emulator_not_ready'
+    | 'unavailable'
+    | 'ready';
+  readonly blob?: Blob;
+  readonly capturedAt?: string;
+  readonly source?: 'pc_game' | 'emulator';
+  readonly release?: () => void;
+}
+
+interface ScreenshotPorts {
+  readFrame(context: SurfaceContext, signal: AbortSignal): Promise<ScreenshotFrame>;
+}
+
+const english: Readonly<Record<string, string>> = {
+  实时画面: 'Live preview',
+  当前游戏画面: 'Current game view',
+  实时截图: 'Live screenshot',
+  等待: 'Waiting',
+  等待任务画面: 'Waiting for a run image',
+  当前运行截图: 'Current run screenshot',
+  '每 5 秒更新': 'Updates every 5 seconds',
+  模拟器: 'Emulator',
+  'PC 游戏': 'PC game',
+  截图已就绪: 'Screenshot ready',
+  最近更新: 'Last updated',
+  '正在等待游戏窗口…': 'Waiting for game window…',
+  '正在等待模拟器画面…': 'Waiting for emulator image…',
+  暂时无法获取游戏窗口画面: 'Game window image is temporarily unavailable',
+  截图暂时不可用: 'Screenshot temporarily unavailable',
+  实时截图服务尚未接入: 'Live screenshot service is not connected'
+};

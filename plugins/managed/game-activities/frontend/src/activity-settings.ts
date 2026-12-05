@@ -1,13 +1,13 @@
 import { bindLocale } from '../../../frontend-ui/src/localize.js';
-import { fieldHelp } from '../../../frontend-ui/src/field-help.js';
+import { fieldHelp } from '../../../frontend-ui/src/elements.js';
 import type { Panel } from '../../../frontend-ui/src/elements.js';
 import type { UiElement } from '@nexuspipeline/extension-sdk';
 import { button } from '../../../frontend-ui/src/elements.js';
-import { createModal } from '../../../frontend-ui/src/modal.js';
+import { createModal } from '../../../frontend-ui/src/elements.js';
 import type { ActivityFeed, ActivityState } from './ports.js';
-import { activityGames, gameName } from './activity-labels.js';
+import { activityGames, gameName } from './messages.js';
 import { rebaseSettings, type SettingsWrites } from '../../../frontend-ui/src/settings-writes.js';
-import { surfaceToast } from '../../../frontend-ui/src/toast.js';
+import { surfaceToast } from '../../../frontend-ui/src/draft-presentation.js';
 
 const readSettings = (value: ActivityState) => ({ selectedFeedIds: [...value.selectedFeedIds],
   gameOrder: [...(value.gameOrder || [])], progressions: { ...value.progressions }, rotationSeconds: value.rotationSeconds });

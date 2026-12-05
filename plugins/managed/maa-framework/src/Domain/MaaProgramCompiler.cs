@@ -58,7 +58,7 @@ internal static class MaaProgramCompiler
             var timeout = declaration["timeout"]?.GetValue<long>() ?? (agent ? 10000 : 900000);
             if ((timeout < 1 || timeout > (agent ? 120000 : 1200000)) && !(agent && timeout == -1))
                 throw new MaaInputFailure("maa_program_timeout_invalid");
-            var identifier = agent ? MaaJson.Text(declaration, "identifier") : "";
+            var identifier = agent ? MaaJson.Text(declaration, "identifier", fallback: "") : "";
             if (identifier.Length > 128 || identifier.Any(char.IsControl)) throw new MaaInputFailure("maa_agent_identifier_invalid");
             return new(id, kind, executable, arguments, timeout, identifier, payload, scriptIndex);
         }

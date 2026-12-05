@@ -41,10 +41,10 @@ internal static class ModelCases
             ("2026-11-01T01:30:00-04:00", "2026-11-01T05:30:00.0000000+00:00"),
             ("2026-11-01T01:30:00-05:00", "2026-11-01T06:30:00.0000000+00:00"),
             ("2026-10-25T12:00:00Z", "2026-10-25T12:00:00.0000000+00:00") })
-            await run("explicit-time/" + input, () => Check.Sync(() => Check.That(ActivityTimes.Parse(input)?.InstantUtc?.ToString("O") == expected)));
+            await run("explicit-time/" + input, () => Check.Sync(() => Check.That(ActivityTimes.Parse(input, source: null)?.InstantUtc?.ToString("O") == expected)));
         foreach (var input in new[] { "2026-10-25T12:00:00", "2026-11-01", "2026-11-01T01:30", "2026-02-30T10:00:00Z", "bad", "2026-10-25 12:00" })
             await run("unknown-time/" + input, () => Check.Sync(() =>
-            { var parsed = ActivityTimes.Parse(input); Check.That(parsed?.InstantUtc is null && parsed?.RawValue == input && parsed.TimeBasis == "unknown"); }));
+            { var parsed = ActivityTimes.Parse(input, source: null); Check.That(parsed?.InstantUtc is null && parsed?.RawValue == input && parsed.TimeBasis == "unknown"); }));
         await run("defaults-none-full-game-order", () => Check.Sync(() =>
         { var settings = new ActivitySettings().Validate(); Check.That(settings.GameOrder.Length == 8 && ActivitySources.All.Length == 11 && ActivitySources.Selected(settings).Length == 0); }));
         await run("progressions-persist-while-unsubscribed", () => Check.Sync(() =>

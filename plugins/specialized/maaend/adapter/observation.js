@@ -53,16 +53,13 @@ function maaendObserve(input, config, tasks) {
       if (outcome === 'start') {
         if (state.stop === 0 && selected[state.prefix]?.taskId === task.taskId) state.prefix++;
         else state.ordered = false;
-        if (previous || state.active.includes(task.taskId)) {
-          if (!state.repeated.includes(task.taskId)) state.repeated.push(task.taskId);
-        }
+        if ((previous || state.active.includes(task.taskId)) && !state.repeated.includes(task.taskId))
+          state.repeated.push(task.taskId);
         if (!state.active.includes(task.taskId)) state.active.push(task.taskId);
       } else if (state.active.includes(task.taskId) || outcome === 'failed' && previous?.epoch === event.epoch) {
         const result = { taskId: task.taskId, state: outcome, reasonCode: 'maaend_paired_outer_' + outcome, epoch: event.epoch };
-        if (previous?.state !== 'failed') {
-          if (previous) Object.assign(previous, result);
-          else state.results.push(result);
-        }
+        if (!previous) state.results.push(result);
+        else if (previous.state !== 'failed') Object.assign(previous, result);
         state.active = state.active.filter(id => id !== task.taskId);
       }
       break;

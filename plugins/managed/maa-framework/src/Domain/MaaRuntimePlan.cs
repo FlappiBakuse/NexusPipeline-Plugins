@@ -22,7 +22,7 @@ internal sealed class MaaRuntimePlan
     internal MaaTaskOccurrence[] Pretasks => Read<MaaTaskOccurrence[]>(JsonSerializer.SerializeToNode(semantic.Pretasks));
 
     internal static MaaRuntimePlan Read(ReadOnlyMemory<byte> artifact, ReadOnlyMemory<byte> piArtifact,
-        JsonElement frozenView, CancellationToken cancellation = default)
+        JsonElement frozenView, CancellationToken cancellation)
     {
         cancellation.ThrowIfCancellationRequested();
         if (artifact.Length < 1 || piArtifact.Length < 1 ||
@@ -30,13 +30,15 @@ internal sealed class MaaRuntimePlan
             throw new MaaInputFailure("maa_runtime_plan_budget");
         var viewBytes = JsonSerializer.SerializeToUtf8Bytes(frozenView);
         if (viewBytes.Length > MaaCompilationBundle.MaximumExecutionBytes) throw new MaaInputFailure("maa_runtime_view_budget");
-        var view = MaaJson.Read(viewBytes);
+        var view = MaaJson.Read(frozenView);
         if (MaaJson.Required(view, "artifactSha256") != MaaCompilationBundle.Hash(artifact.Span))
             throw new MaaInputFailure("maa_runtime_plan_unbound");
-        var full = MaaJson.Read(artifact);
+        using var artifactDocument = MaaJson.Parse(artifact);
+        var artifactRoot = artifactDocument.RootElement;
+        var full = MaaJson.Read(artifactRoot);
         if (MaaJson.Required(view, "format") != "maa-internal-execution" || view["version"]?.GetValue<int>() != 1 ||
             MaaJson.Required(full, "kind") != "maa-internal-compilation" || full["version"]?.GetValue<int>() != 1 ||
-            !MaaJson.Boolean(view, "canExecute") || !MaaJson.Boolean(full, "canExecute"))
+            !MaaJson.Boolean(view, "canExecute", fallback: false) || !MaaJson.Boolean(full, "canExecute", fallback: false))
             throw new MaaInputFailure("maa_runtime_plan_unbound");
         foreach (var field in new[] { "snapshotFingerprint", "compilationFingerprint", "sourceFingerprint", "semanticFingerprint" })
             if (MaaJson.Required(full, field) != MaaJson.Required(view, field)) throw new MaaInputFailure("maa_runtime_plan_unbound");
@@ -51,13 +53,17 @@ internal sealed class MaaRuntimePlan
         var runtime = MaaRuntimeSelection.Read(full["selection"]?["Runtime"]);
         var semantic = MaaSemanticCompiler.Compile(project, profile, cancellation, runtime);
         if (semantic.Fingerprint != MaaJson.Required(full, "semanticFingerprint") ||
-            !JsonNode.DeepEquals(JsonSerializer.SerializeToNode(semantic), full["semantic"]))
+            !artifactRoot.TryGetProperty("semantic", out var savedSemantic))
+            throw new MaaInputFailure("maa_runtime_semantic_changed");
+        var compiledSemantic = JsonSerializer.SerializeToElement(semantic);
+        if (!JsonElement.DeepEquals(compiledSemantic, savedSemantic))
             throw new MaaInputFailure("maa_runtime_semantic_changed");
         var diagnostics = Read<MaaCompilationDiagnostic[]>(full["blockingDiagnostics"]);
         if (diagnostics.Length != 0) throw new MaaInputFailure("maa_runtime_plan_blocked");
         var expected = MaaExecutionProjection.Build(MaaCompilationBundle.Hash(artifact.Span), MaaJson.Required(full, "snapshotFingerprint"),
             project, profile, semantic, diagnostics, Read<MaaConfigBinding[]>(full["configurationBindings"]), MaaCompilationBundle.MaximumExecutionBytes);
-        if (!JsonNode.DeepEquals(MaaJson.Read(expected), view)) throw new MaaInputFailure("maa_runtime_view_changed");
+        using var expectedView = JsonDocument.Parse(expected);
+        if (!JsonElement.DeepEquals(expectedView.RootElement, frozenView)) throw new MaaInputFailure("maa_runtime_view_changed");
         cancellation.ThrowIfCancellationRequested();
         return new(semantic, profile, runtime, project.InterfacePath);
     }
@@ -88,10 +94,33 @@ internal sealed class MaaRuntimePlan
         Read<MaaTaskOccurrence[]>(full["Tasks"]), Read<MaaTaskOccurrence[]>(full["Pretasks"]), MaaJson.Object(full["GlobalOptions"]),
         MaaJson.Object(full["ResourceOptions"]), MaaJson.Object(full["ControllerOptions"]), MaaJson.Object(full["Connection"]),
         MaaJson.Object(full["SourceSnapshot"]), Read<MaaSourceProof[]>(full["Sources"]), MaaJson.Required(full, "SourceFingerprint"),
-        MaaJson.Text(full, "SourceSchema"), MaaJson.Required(full, "PiFingerprint")) {
+        MaaJson.Text(full, "SourceSchema", fallback: ""), MaaJson.Required(full, "PiFingerprint")) {
         Inheritance = full["Inheritance"] is null ? null : Read<MaaProfileInheritance>(full["Inheritance"])
     };
 
     private static T Read<T>(JsonNode? node) => node is null ? throw new MaaInputFailure("maa_runtime_field_missing") :
         node.Deserialize<T>() ?? throw new MaaInputFailure("maa_runtime_field_invalid");
+}
+
+internal sealed record MaaRuntimeSelection(string? NativeDirectory, IReadOnlyDictionary<string, string> Executables, string[] Directories)
+{
+    internal static MaaRuntimeSelection? Read(JsonNode? node)
+    {
+        if (node is null) return null;
+        var value = MaaJson.Object(node);
+        if (value.Any(pair => pair.Key is not ("NativeDirectory" or "Executables" or "Directories")))
+            throw new MaaInputFailure("maa_runtime_selection_unknown");
+        var directory = value["NativeDirectory"] is null ? null : MaaSourceSet.Normalize(MaaJson.Required(value, "NativeDirectory"));
+        var paths = MaaJson.Strings(value["Directories"]).Select(MaaSourceSet.Normalize).ToArray();
+        var executables = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var entry in value["Executables"] is null ? new JsonObject() : MaaJson.Object(value["Executables"]))
+        {
+            if (entry.Key.Length is < 1 or > 4096 || entry.Key.Any(char.IsControl) || entry.Value is not JsonValue scalar ||
+                !scalar.TryGetValue<string>(out var path)) throw new MaaInputFailure("maa_program_binding_invalid");
+            executables.Add(entry.Key, MaaSourceSet.Normalize(path));
+        }
+        if (paths.Length > 32 || paths.Distinct(StringComparer.OrdinalIgnoreCase).Count() != paths.Length || executables.Count > 32)
+            throw new MaaInputFailure("maa_runtime_selection_budget");
+        return new(directory, executables, paths);
+    }
 }

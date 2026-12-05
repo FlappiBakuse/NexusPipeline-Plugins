@@ -49,27 +49,27 @@ foreach (var (body, expected) in new (string, string?)[] {
     ("{\"retcode\":0,\"data\":{\"gt\":\"fixture\",\"challenge\":\"fixture\"}}", "verification_state_unknown"),
     ("{\"retcode\":-100,\"message\":\"captcha\"}", "invalid_cookie"), ("{\"retcode\":-500}", "rate_limited"),
     ("{\"retcode\":-5003}", "success_unconfirmed") })
-    Run("hoyo-risk/" + body, () => { using var document = CheckInJson.Parse(Encoding.UTF8.GetBytes(body)); Assert(HoyoResponses.Error(document.RootElement) == expected); });
+    Run("hoyo-risk/" + body, () => { using var document = CheckInJson.Parse(Encoding.UTF8.GetBytes(body), limit: 262144); Assert(HoyoResponses.Error(document.RootElement) == expected); });
 foreach (var (body, expected) in new (string, bool?)[] {
     ("{\"data\":{\"is_sign\":true}}", true), ("{\"data\":{\"isSign\":false}}", false),
     ("{\"data\":{\"is_sign\":true,\"isSign\":false}}", null), ("{\"data\":{\"is_sign\":\"true\"}}", null), ("{}", null) })
-    Run("hoyo-sign-state/" + body, () => { using var document = CheckInJson.Parse(Encoding.UTF8.GetBytes(body)); Assert(HoyoResponses.Signed(document.RootElement) == expected); });
+    Run("hoyo-sign-state/" + body, () => { using var document = CheckInJson.Parse(Encoding.UTF8.GetBytes(body), limit: 262144); Assert(HoyoResponses.Signed(document.RootElement) == expected); });
 Run("tajiduo-multi-role-never-guesses", () =>
 {
-    using var document = CheckInJson.Parse("{\"data\":{\"roles\":[{\"roleId\":\"123\"},{\"roleId\":\"456\"}]}}"u8.ToArray());
+    using var document = CheckInJson.Parse("{\"data\":{\"roles\":[{\"roleId\":\"123\"},{\"roleId\":\"456\"}]}}"u8.ToArray(), limit: 262144);
     Reject(() => CheckInRoles.Tajiduo(document.RootElement, null)); Assert(CheckInRoles.Tajiduo(document.RootElement, "456") == "456");
     Reject(() => CheckInRoles.Tajiduo(document.RootElement, "789"));
 });
 Run("kuro-roles-filter-game-and-reject-conflicting-account", () =>
 {
-    using var document = CheckInJson.Parse("{\"data\":[{\"gameId\":\"3\",\"roleId\":\"10\",\"serverId\":\"1\",\"userId\":\"11\"},{\"gameId\":\"2\",\"roleId\":\"20\",\"serverId\":\"1\",\"userId\":\"11\"}]}"u8.ToArray());
+    using var document = CheckInJson.Parse("{\"data\":[{\"gameId\":\"3\",\"roleId\":\"10\",\"serverId\":\"1\",\"userId\":\"11\"},{\"gameId\":\"2\",\"roleId\":\"20\",\"serverId\":\"1\",\"userId\":\"11\"}]}"u8.ToArray(), limit: 262144);
     Assert(CheckInRoles.Kuro(document.RootElement, "3").Single().RoleId == "10");
-    using var conflict = CheckInJson.Parse("{\"data\":[{\"roleId\":\"10\",\"serverId\":\"1\",\"userId\":\"11\"},{\"roleId\":\"10\",\"serverId\":\"1\",\"userId\":\"12\"}]}"u8.ToArray());
+    using var conflict = CheckInJson.Parse("{\"data\":[{\"roleId\":\"10\",\"serverId\":\"1\",\"userId\":\"11\"},{\"roleId\":\"10\",\"serverId\":\"1\",\"userId\":\"12\"}]}"u8.ToArray(), limit: 262144);
     Reject(() => CheckInRoles.Kuro(conflict.RootElement, "3"));
 });
 Run("passport-endfield-role-server-header-identities", () =>
 {
-    using var document = CheckInJson.Parse("{\"data\":{\"list\":[{\"appCode\":\"endfield\",\"bindingList\":[{\"uid\":\"123\",\"roles\":[{\"roleId\":\"456\",\"serverId\":\"1\"}]}]}]}}"u8.ToArray());
+    using var document = CheckInJson.Parse("{\"data\":{\"list\":[{\"appCode\":\"endfield\",\"bindingList\":[{\"uid\":\"123\",\"roles\":[{\"roleId\":\"456\",\"serverId\":\"1\"}]}]}]}}"u8.ToArray(), limit: 262144);
     Assert(CheckInRoles.Passport(document.RootElement, true).Single() == new CheckInRole("456", "1", "123"));
     Assert(CheckInRoles.Passport(document.RootElement, false).Length == 0);
 });
@@ -114,7 +114,7 @@ Run("notification-summary-rejects-unfinished-stale-or-incomplete-results", () =>
 {
     var task = new CheckInTask { Id = Guid.NewGuid(), Revision = 1, Name = "task", Games = new() { ["kuro"] = ["ww"] } };
     var started = DateTimeOffset.UtcNow; var run = new CheckInRun(Guid.NewGuid().ToString("D"), "manual", "failed", started, started,
-        [CheckInResults.Result("kuro", "ww", "credential_not_configured")], Guid.NewGuid().ToString("D"), 1);
+        [CheckInResults.Result("kuro", "ww", "credential_not_configured", success: false, effectState: "notSubmitted")], Guid.NewGuid().ToString("D"), 1);
     Reject(() => CheckInSummary.Create(task, run with { Status = "running", CompletedAt = null }));
     Reject(() => CheckInSummary.Create(task, run with { TaskRevision = 2 }));
     Reject(() => CheckInSummary.Create(task, run with { Results = [] }));

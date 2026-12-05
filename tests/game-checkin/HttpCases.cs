@@ -38,7 +38,7 @@ internal static class HttpCases
         run("multi-role-partial-failure-never-becomes-whole-game-success", () =>
         {
             var result = CheckInResults.Aggregate("cn", "gi", [CheckInResults.Result("cn", "gi", "success", true, "confirmed"),
-                CheckInResults.Result("cn", "gi", "success_unconfirmed", effectState: "unknown")]);
+                CheckInResults.Result("cn", "gi", "success_unconfirmed", effectState: "unknown", success: false)]);
             Assert(!result.Success && result.EffectState == "unknown");
         });
     }

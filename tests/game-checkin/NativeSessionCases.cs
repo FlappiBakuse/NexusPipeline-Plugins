@@ -47,7 +47,7 @@ internal static class NativeSessionCases
             run(pruneFirst ? "native-cancel-after-prune-preserves-original-cas" : "native-cancel-at-expiry-before-prune-preserves-original-cas", () =>
             {
                 var client = Client(); var task = Guid.NewGuid(); var clock = new DraftClock(); using var editors = new CheckInEditors();
-                var saved = new Dictionary<string, SavedCredentialField> { ["tajiduo"] = new(5, true, "manual", null) };
+                var saved = new Dictionary<string, SavedCredentialField> { ["tajiduo"] = new(5, true, "manual", null, Error: null) };
                 var editor = editors.Add(client, task, 7, saved);
                 var network = new ClientNetwork(new TestEffects()) { RequireGameGate = false };
                 using var logins = new TajiduoLogins(editors, new(network, clock), new NativeProof(true), clock);
@@ -57,10 +57,10 @@ internal static class NativeSessionCases
                 logins.Cancel(client, operation, editor.Id);
                 var view = editor.View(client); var generation = view.Fields["tajiduo"].FieldGeneration;
                 Assert(view.EditorSessionId == editor.Id && editor.DocumentRevision == 7 && generation == 2 && network.Requests.Count == 0);
-                var action = new Dictionary<string, CredentialAction> { ["tajiduo"] = new("clear", generation) };
+                var action = new Dictionary<string, CredentialAction> { ["tajiduo"] = new("clear", generation, Value: null, CandidateId: null) };
                 using (var reservation = editor.Reserve(client, task, action, saved))
                     Assert(reservation.Changes.Single(change => change.Platform == "tajiduo").ExpectedRevision == 5);
-                saved["tajiduo"] = new(6, true, "manual", null);
+                saved["tajiduo"] = new(6, true, "manual", null, Error: null);
                 Reject(() => editor.Reserve(client, task, action, saved), "credential_saved_conflict");
                 var retry = logins.PrepareAsync(client, editor.Id, generation, default).Result;
                 logins.Cancel(client, operation, editor.Id);
@@ -76,7 +76,7 @@ internal static class NativeSessionCases
             run(code, () =>
             {
                 var network = new ClientNetwork(new TestEffects(), replies) { RequireGameGate = false };
-                using var secret = new CredentialMaterial("123456", "manual");
+                using var secret = new CredentialMaterial("123456", "manual", maskedAccount: null, web: null);
                 var authentication = new TajiduoAuthentication(network, new DraftClock());
                 Reject(() => authentication.LoginAsync("sms", "13800000000", secret, "synthetic-device", default).GetAwaiter().GetResult(), code);
                 Assert(network.Requests.Count == replies.Length);
@@ -92,7 +92,7 @@ internal static class NativeSessionCases
                 var native = $"{{\"code\":0,\"data\":{{\"accessToken\":\"{access}\",\"refreshToken\":\"{refresh}\",\"uid\":\"{uid}\"}}}}";
                 var network = new ClientNetwork(new TestEffects(), "{\"code\":0}",
                     "{\"code\":0,\"result\":{\"token\":\"synthetic-sdk\",\"userId\":\"456789\"}}", native) { RequireGameGate = false };
-                using var secret = new CredentialMaterial("123456", "manual");
+                using var secret = new CredentialMaterial("123456", "manual", maskedAccount: null, web: null);
                 Reject(() => new TajiduoAuthentication(network, new DraftClock())
                     .LoginAsync("sms", "13800000000", secret, "synthetic-device", default).GetAwaiter().GetResult(), code);
                 Assert(network.Requests.Count == 3);
@@ -104,7 +104,7 @@ internal static class NativeSessionCases
             var network = new ClientNetwork(new TestEffects(), "{\"code\":0,\"result\":{\"token\":\"synthetic-sdk\",\"userId\":\"456789\"}}",
                 "{\"code\":0,\"data\":{\"accessToken\":\"synthetic-access\",\"refreshToken\":\"synthetic-refresh\",\"uid\":\"123456\"}}") { RequireGameGate = false };
             using var logins = new TajiduoLogins(editors, new(network, clock), new NativeProof(true), clock);
-            var operation = logins.PrepareAsync(client, editor.Id, 0, default).Result; using var secret = new CredentialMaterial("synthetic-password", "manual");
+            var operation = logins.PrepareAsync(client, editor.Id, 0, default).Result; using var secret = new CredentialMaterial("synthetic-password", "manual", maskedAccount: null, web: null);
             var candidate = logins.LoginAsync(client, operation, editor.Id, "password", "13800000000", secret, default).Result;
             Assert(editor.View(client).Fields["tajiduo"].CandidateId == candidate);
             clock.Advance(TimeSpan.FromMinutes(15));
@@ -120,7 +120,7 @@ internal static class NativeSessionCases
                 "{\"code\":0,\"result\":{\"token\":\"synthetic-sdk\",\"userId\":\"456789\"}}",
                 "{\"code\":0,\"data\":{\"accessToken\":\"synthetic-access\",\"refreshToken\":\"\",\"uid\":\"123456\"}}")
                 { RequireGameGate = false };
-            using var secret = new CredentialMaterial("123456", "manual");
+            using var secret = new CredentialMaterial("123456", "manual", maskedAccount: null, web: null);
             using var candidate = new TajiduoAuthentication(network, clock)
                 .LoginAsync("sms", "13800000000", secret, "synthetic-device", default).GetAwaiter().GetResult();
             var accepted = TajiduoCredential.Read(candidate);
@@ -130,7 +130,7 @@ internal static class NativeSessionCases
         {
             using var lifetime = new CancellationTokenSource(); var client = Client() with { Lifetime = lifetime.Token };
             var clock = new DraftClock(); using var editors = new CheckInEditors(); var editor = editors.Add(client, null, 0, new Dictionary<string, SavedCredentialField>());
-            var binding = editor.Prepare(client, "kuro", 0); var material = new CredentialMaterial("synthetic-sensitive-canary", "browser", "kuro · 12**56");
+            var binding = editor.Prepare(client, "kuro", 0); var material = new CredentialMaterial("synthetic-sensitive-canary", "browser", "kuro · 12**56", web: null);
             editor.Accept(client, binding, material); lifetime.Cancel();
             try { material.Use(_ => { }); throw new InvalidOperationException("candidate_not_cleared"); } catch (ObjectDisposedException) { }
         });
@@ -138,7 +138,7 @@ internal static class NativeSessionCases
         {
             var effects = new TestEffects();
             var network = new ClientNetwork(effects, ClientFixtures.NativeRoles, ClientFixtures.NativeFalse, "{\"code\":0}", ClientFixtures.NativeTrue);
-            using var material = new CredentialMaterial(ClientFixtures.Native.Replace("synthetic-refresh", "", StringComparison.Ordinal), "browser");
+            using var material = new CredentialMaterial(ClientFixtures.Native.Replace("synthetic-refresh", "", StringComparison.Ordinal), "browser", maskedAccount: null, web: null);
             var result = new TajiduoCheckIn(network, effects, TimeProvider.System).SignAsync(material, default).GetAwaiter().GetResult();
             Assert(result.Success && network.Posts == 1 && network.Requests.Count == 4 &&
                 network.Requests[0].Address.EndsWith("/v2/getGameRoles?gameId=1289", StringComparison.Ordinal) &&
@@ -148,7 +148,7 @@ internal static class NativeSessionCases
         run("stored-json-without-sdk-credentials-is-rejected-before-network", () =>
         {
             const string old = "{\"accessToken\":\"synthetic-access\",\"refreshToken\":\"synthetic-refresh\",\"uid\":\"123456\",\"deviceId\":\"synthetic-device\"}";
-            using var material = new CredentialMaterial(old, "manual"); var effects = new TestEffects(); var network = new ClientNetwork(effects);
+            using var material = new CredentialMaterial(old, "manual", maskedAccount: null, web: null); var effects = new TestEffects(); var network = new ClientNetwork(effects);
             var result = new TajiduoCheckIn(network, effects, TimeProvider.System).SignAsync(material, default).GetAwaiter().GetResult();
             Assert(result.Code == "tajiduo_sdk_credential_required" && !result.Success && network.Requests.Count == 0);
             material.Use(value => Assert(value.SequenceEqual(old)));

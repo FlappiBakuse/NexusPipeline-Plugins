@@ -1,3 +1,5 @@
+import type { Translate } from '../../../frontend-ui/src/localize.js';
+
 export const english: Readonly<Record<string, string>> = {
   '活动已取消订阅': 'This activity is no longer subscribed.',
   "所有游戏均可排序，未订阅游戏也可调整；聚焦把手后可用上下方向键排序，保存后生效。": "All games can be reordered, including unsubscribed games. Focus a handle and use the arrow keys; changes apply after saving.",
@@ -101,3 +103,18 @@ export const english: Readonly<Record<string, string>> = {
   取消: 'Cancel',
   '轮播间隔须为 -1 或 10–120 秒': 'Carousel interval must be -1 or 10–120 seconds'
 };
+
+export const activityGames = [
+  ['blue-archive', '蔚蓝档案'],
+  ['genshin-impact', '原神'],
+  ['arknights-endfield', '明日方舟：终末地'],
+  ['stella-sora', '星塔旅人'],
+  ['honkai-star-rail', '崩坏：星穹铁道'],
+  ['neverness-to-everness', '异环'],
+  ['wuthering-waves', '鸣潮'],
+  ['zenless-zone-zero', '绝区零']
+] as const;
+
+export function gameName(id: string, t: Translate): string {
+  return t(activityGames.find((item) => item[0] === id)?.[1] ?? id);
+}

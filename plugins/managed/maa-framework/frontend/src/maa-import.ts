@@ -1,4 +1,4 @@
-import { createIdentity } from '../../../frontend-ui/src/identity';
+import { createIdentity } from '../../../frontend-ui/src/transport-invalidations.js';
 import { choice, confirm, field, type Panel } from '../../../frontend-ui/src/elements.js';
 import type { MaaEditorState, MaaPorts, MaaProfile } from './ports.js';
 
@@ -42,11 +42,11 @@ export class MaaImport {
     field(panel, parent, 'Interface 相对路径', profile.interfacePath, (value) => {
       profile.interfacePath = value;
       this.applyProfile(profile);
-    });
+    }, 'text');
     field(panel, parent, '原生 DLL 相对目录', profile.nativeDirectory, (value) => {
       profile.nativeDirectory = value;
       this.applyProfile(profile);
-    });
+    }, 'text');
     const changed = () => {
       this.state.generation++;
       this.state.pending = undefined;
@@ -55,7 +55,7 @@ export class MaaImport {
     field(panel, parent, '导入源相对路径（只读）', this.state.path, (value) => {
       this.state.path = value;
       changed();
-    });
+    }, 'text');
     choice(
       panel,
       parent,
@@ -75,7 +75,7 @@ export class MaaImport {
     field(panel, parent, '源实例精确 ID', this.state.instance, (value) => {
       this.state.instance = value;
       changed();
-    });
+    }, 'text');
     if (editor.mode === 'script')
       choice(
         panel,
@@ -116,7 +116,7 @@ export class MaaImport {
     if (!this.state.pending?.profile || this.state.pending.key !== this.key()) throw Error('请先预览当前导入选择');
     const candidate = this.state.pending,
       previous = JSON.stringify(this.profile());
-    if (!(await confirm(this.panel, this.panel.t('将此映射载入草稿？源配置不会写入。')))) return;
+    if (!(await confirm(this.panel, this.panel.t('将此映射载入草稿？源配置不会写入。'), 'neutral', '确认'))) return;
     if (
       !this.panel.alive() ||
       candidate !== this.state.pending ||

@@ -69,5 +69,5 @@ internal static class ClientFixtures
     internal const string NativeRoles = "{\"code\":0,\"data\":{\"roles\":[{\"roleId\":\"789123\"}]}}";
     internal const string NativeFalse = "{\"code\":0,\"data\":{\"todaySign\":false}}";
     internal const string NativeTrue = "{\"code\":0,\"data\":{\"todaySign\":true}}";
-    internal static CredentialMaterial Material(string platform) => new(platform == "tajiduo" ? Native : platform is "cn" or "os" ? "synthetic-cookie" : "synthetic-token", "manual");
+    internal static CredentialMaterial Material(string platform) => new(platform == "tajiduo" ? Native : platform is "cn" or "os" ? "synthetic-cookie" : "synthetic-token", "manual", maskedAccount: null, web: null);
 }

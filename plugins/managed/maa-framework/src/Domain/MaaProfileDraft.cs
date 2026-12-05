@@ -17,7 +17,7 @@ internal static class MaaProfileDraft
         return saved with
         {
             Controller = controller, Resource = resource, Tasks = tasks, Pretasks = pretasks,
-            GlobalOptions = Options(project, saved.GlobalOptions, draft, "GlobalOptions", policy),
+            GlobalOptions = Options(project, saved.GlobalOptions, draft, "GlobalOptions", policy, scope: null),
             ResourceOptions = Options(project, saved.ResourceOptions, draft, "ResourceOptions", policy, "ResourceOptions/" + resource),
             ControllerOptions = Options(project, saved.ControllerOptions, draft, "ControllerOptions", policy, "ControllerOptions/" + controller)
         };
@@ -40,18 +40,18 @@ internal static class MaaProfileDraft
             if (name.Length is < 1 or > 512 || original is not null && original.Name != name) throw Invalid();
             var enabled = MaaJson.Boolean(item, "Enabled", original?.Enabled ?? true);
             var definition = role == "business" ? MaaImportRules.Definition(project, name, enabled, policy) :
-                MaaJson.Objects(project.Declaration["pretask"], true).SingleOrDefault(row => "__MXU_PRETASK__" + MaaJson.Text(row, "name") == name)
+                MaaJson.Objects(project.Declaration["pretask"], true).SingleOrDefault(row => "__MXU_PRETASK__" + MaaJson.Text(row, "name", fallback: "") == name)
                     ?? throw new MaaInputFailure("maa_pretask_unmapped");
             var sourceId = original?.SourceId ?? "nexus-profile:" + id;
             if (item.TryGetPropertyValue("SourceId", out var supplied) && supplied?.GetValue<string>() != sourceId) throw Invalid();
             var order = Integer(item, "Order", index, 0, 100000);
             var repeat = Integer(item, "RepeatCount", original?.RepeatCount ?? 1, 1, 100);
-            if (repeat > 1 && !MaaJson.Boolean(definition, "repeatable")) throw new MaaInputFailure("maa_repeat_invalid");
+            if (repeat > 1 && !MaaJson.Boolean(definition, "repeatable", fallback: false)) throw new MaaInputFailure("maa_repeat_invalid");
             var options = original is null ? new JsonObject() : MaaJson.Clone(original.Options);
             options = Options(project, options, item, "Options", policy, id);
             var pipeline = item.TryGetPropertyValue("Pipeline", out var edits) ? MaaImportRules.Data(edits) :
                 original is null ? new JsonObject() : MaaJson.Clone(original.Pipeline);
-            var entry = original?.Entry ?? (role == "business" ? MaaJson.Text(definition, "entry") : "");
+            var entry = original?.Entry ?? (role == "business" ? MaaJson.Text(definition, "entry", fallback: "") : "");
             rows.Add(new(id, sourceId, name, entry, order, enabled, repeat, options, pipeline, original?.Role ?? role)
                 { Origin = original?.Origin, DefinitionKnown = role != "business" || MaaImportRules.HasDefinition(project, definition) });
         }
@@ -60,7 +60,7 @@ internal static class MaaProfileDraft
         return rows.OrderBy(row => row.Order).ToArray();
     }
 
-    private static JsonObject Options(MaaPiProject project, JsonObject saved, JsonObject draft, string key, MaaCompilationPolicy policy, string? scope = null)
+    private static JsonObject Options(MaaPiProject project, JsonObject saved, JsonObject draft, string key, MaaCompilationPolicy policy, string? scope)
     {
         if (!draft.TryGetPropertyValue(key, out var node)) return MaaJson.Clone(saved);
         if (node is not JsonObject edits || edits.Count > 4096) throw Invalid();
@@ -69,25 +69,26 @@ internal static class MaaProfileDraft
         foreach (var (name, value) in edits)
         {
             if (definitions[name] is not JsonObject definition) throw new MaaInputFailure("maa_option_unknown:" + name);
-            if (MaaJson.Text(definition, "type", "select") is "input" or "hotkey")
+            if (MaaJson.Text(definition, "type", "select") is not ("input" or "hotkey"))
             {
-                if (value is not JsonObject fields) throw Invalid();
-                var merged = result[name] is JsonObject prior ? MaaJson.Clone(prior) : new JsonObject();
-                var inputs = MaaJson.Objects(definition[MaaJson.Text(definition, "type") == "hotkey" ? "hotkeys" : "inputs"]);
-                foreach (var (field, content) in fields)
-                {
-                    var input = inputs.SingleOrDefault(item => MaaJson.Text(item, "name") == field) ?? throw Invalid();
-                    if (MaaJson.Boolean(input, "password") && !JsonNode.DeepEquals(merged[field], content))
-                    {
-                        var binding = MaaProtectedInput.ReadBinding(content);
-                        if (binding != MaaProtectedInput.Key(project.CompilationFingerprint + "/" + (scope ?? key), name, field))
-                            policy.Block("maa_password_binding_changed", "semantic");
-                    }
-                    merged[field] = content?.DeepClone();
-                }
-                result[name] = merged;
+                result[name] = value?.DeepClone();
+                continue;
             }
-            else result[name] = value?.DeepClone();
+            if (value is not JsonObject fields) throw Invalid();
+            var merged = result[name] is JsonObject prior ? MaaJson.Clone(prior) : new JsonObject();
+            var inputs = MaaJson.Objects(definition[MaaJson.Text(definition, "type", fallback: "") == "hotkey" ? "hotkeys" : "inputs"], singleton: false);
+            foreach (var (field, content) in fields)
+            {
+                var input = inputs.SingleOrDefault(item => MaaJson.Text(item, "name", fallback: "") == field) ?? throw Invalid();
+                if (MaaJson.Boolean(input, "password", fallback: false) && !JsonNode.DeepEquals(merged[field], content))
+                {
+                    var binding = MaaProtectedInput.ReadBinding(content);
+                    if (binding != MaaProtectedInput.Key(project.CompilationFingerprint + "/" + (scope ?? key), name, field))
+                        policy.Block("maa_password_binding_changed", "semantic");
+                }
+                merged[field] = content?.DeepClone();
+            }
+            result[name] = merged;
         }
         return result;
     }

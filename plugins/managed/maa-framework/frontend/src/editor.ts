@@ -1,17 +1,17 @@
-import type { ExtensionSurface, UiElement } from '@nexuspipeline/extension-sdk';
+import type { ExtensionSurface, UiElement, EditorDraftScope } from '@nexuspipeline/extension-sdk';
 import { button, createPanel, type Panel } from '../../../frontend-ui/src/elements.js';
 import { bindLocale, type Translate } from '../../../frontend-ui/src/localize.js';
-import type { MaaPorts } from './ports.js';
+import type { MaaPorts, MaaEditorState, MaaProfile, MaaSchema } from './ports.js';
 import { drawSchema, maskSchemaSecrets } from './schema-view.js';
 import { MaaFields } from './maa-fields.js';
 import { defaultTasks } from './task-fields.js';
 import { MaaImport } from './maa-import.js';
 import { MaaSave } from './maa-save.js';
 import { draftPresentation } from '../../../frontend-ui/src/draft-presentation.js';
-import { editorDraft } from './editor-draft.js';
-import { secretEdits } from './secret-drafts.js';
+import { secretEdits, MaaSecretDrafts } from './secret-drafts.js';
 import { drawRuntime } from './runtime-inputs.js';
-import { restoreProfile } from './ordinary-profile.js';
+import { restoreProfile, ordinaryProfile } from './ordinary-profile.js';
+import { MaaSources } from './maa-sources.js';
 
 export class MaaEditor {
   private readonly panel: Panel;
@@ -52,7 +52,7 @@ export class MaaEditor {
         this.draft.preview = undefined;
         this.draft.previewProfile = '';
       });
-    this.fields = new MaaFields(this.panel, () => this.changed());
+    this.fields = new MaaFields(this.panel, () => this.changed(false));
     this.imports = new MaaImport(
       this.panel,
       ports,
@@ -74,11 +74,11 @@ export class MaaEditor {
     this.visibility = surface.onVisibilityChanged((value) => {
       this.visible = value;
       if (!value) { maskSchemaSecrets(this.panel.body); this.presentation.detach(); }
-      else { this.presentation.attach(this.panel.body); this.draw(); }
+      else { this.presentation.attach(this.panel.body, true); this.draw(); }
       this.saver.visibility(value);
     });
     this.draw();
-    const stop = surface.drafts.onParentSaved(() => this.panel.say('实例定义已保存，当前项目草稿已保留。'));
+    const stop = surface.drafts.onParentSaved(() => this.panel.say('实例定义已保存，当前项目草稿已保留。', false));
     const changed = surface.drafts.onChanged(() => { this.syncSave?.(); this.saver.wake(); });
     this.panel.signal.addEventListener('abort', () => { stop(); changed(); }, { once: true });
     void this.panel.run(async () => {
@@ -92,7 +92,7 @@ export class MaaEditor {
     const next = await this.ports.readEditor(this.surface.context, this.panel.signal);
     if (!this.panel.alive()) return;
     if (!next) {
-      if (this.visible) this.panel.say('当前编辑区没有 Maa 配置');
+      if (this.visible) this.panel.say('当前编辑区没有 Maa 配置', false);
       return;
     }
     this.draft.editor = next;
@@ -119,7 +119,7 @@ export class MaaEditor {
     }
     this.draft.restored = undefined;
     this.draw();
-    if (next.mode === 'script' || next.isDraft && !this.draft.sources.confirmed) await this.discover();
+    if (next.mode === 'script' || next.isDraft && !this.draft.sources.confirmed) await this.discover(false);
   }
   private resetRoot(root: string): void {
     maskSchemaSecrets(this.panel.body);
@@ -135,9 +135,9 @@ export class MaaEditor {
     this.draft.sources.id = '';
     this.draft.sources.confirmed = false;
     this.fields.clear();
-    this.changed();
+    this.changed(false);
   }
-  private changed(redraw = false): void {
+  private changed(redraw: boolean): void {
     if (!this.draft.profile) return;
     this.draft.version++;
     this.draft.preview = undefined;
@@ -153,7 +153,7 @@ export class MaaEditor {
     this.fields.check();
     return true;
   }
-  private async discover(restoring = false): Promise<void> {
+  private async discover(restoring: boolean): Promise<void> {
     if (!this.draft.profile?.packageRoot) return;
     const version = this.draft.version,
       profile = this.draft.profile;
@@ -200,7 +200,7 @@ export class MaaEditor {
     fields.className = 'maa-fields';
     panel.body.append(fields);
     if (editor.mode === 'script') {
-      if (!this.draft.sources.draw(panel, fields, profile, () => this.changed(), () => this.discover())) {
+      if (!this.draft.sources.draw(panel, fields, profile, () => this.changed(false), () => this.discover(false))) {
         this.scriptActions();
         this.projectActions();
         return;
@@ -211,16 +211,16 @@ export class MaaEditor {
         return;
       }
     }
-    else if (this.draft.sources.discovery) this.draft.sources.draw(panel, fields, profile, () => this.changed(), () => this.discover());
+    else if (this.draft.sources.discovery) this.draft.sources.draw(panel, fields, profile, () => this.changed(false), () => this.discover(false));
     this.imports.draw(panel, fields, editor);
-    drawRuntime(panel, fields, profile, redraw => this.changed(redraw));
+    drawRuntime(panel, fields, profile, redraw => this.changed(redraw === true));
     if (this.draft.schema)
       drawSchema(
         panel,
         fields,
         this.draft.schema,
         profile,
-        (redraw) => this.changed(redraw),
+        (redraw) => this.changed(redraw === true),
         this.secrets,
         () => this.visible && this.draft.profile === profile,
         this.fields,
@@ -244,8 +244,8 @@ export class MaaEditor {
     button(this.view, actions, '高级设置', () => {
       this.draft.advanced = !this.draft.advanced;
       this.draw();
-    });
-    button(this.view, actions, '重新查找来源', () => this.discover());
+    }, this.view.signal);
+    button(this.view, actions, '重新查找来源', () => this.discover(false), this.view.signal);
     this.output.hidden = false;
   }
   private projectActions(): void {
@@ -253,24 +253,24 @@ export class MaaEditor {
       actions = document.createElement('div');
     actions.className = 'maa-actions';
     panel.body.append(actions);
-    button(panel, actions, '读取项目', () => this.inspect());
-    button(panel, actions, '只读执行预览', () => this.executionPreview());
-    button(panel, actions, '应用所选预设到草稿', () => this.applyPreset());
+    button(panel, actions, '读取项目', () => this.inspect(), panel.signal);
+    button(panel, actions, '只读执行预览', () => this.executionPreview(), panel.signal);
+    button(panel, actions, '应用所选预设到草稿', () => this.applyPreset(), panel.signal);
     button(panel, actions, '载入项目默认勾选任务', () => {
       this.fields.check();
       if (!this.draft.schema) throw Error('请先读取项目');
       defaultTasks(this.draft.schema, this.draft.profile!);
       this.fields.clear();
       this.changed(true);
-    });
-    button(panel, actions, '预览显式导入', () => this.imports.preview());
-    button(panel, actions, '使用已预览映射', () => this.imports.apply());
+    }, panel.signal);
+    button(panel, actions, '预览显式导入', () => this.imports.preview(), panel.signal);
+    button(panel, actions, '使用已预览映射', () => this.imports.apply(), panel.signal);
     const otherActions = Array.from(actions.children) as HTMLElement[];
     const label = this.draft.editor?.isDraft ? '保留到草稿' : this.draft.editor?.mode === 'script' ? '保存脚本项目配置' : '保存用户配置';
-    const save = button(panel, actions, label, () => this.save()) as UiElement<'nexus-button'>;
+    const save = button(panel, actions, label, () => this.save(), panel.signal) as UiElement<'nexus-button'>;
     save.dataset.action = 'save';
-    const retry = button(panel, actions, '重试保存 Maa 配置', () => this.saver.resolve('retry')) as UiElement<'nexus-button'>;
-    const recover = button(panel, actions, '完成 Maa 配置保存', () => this.saver.resolve('recover')) as UiElement<'nexus-button'>;
+    const retry = button(panel, actions, '重试保存 Maa 配置', () => this.saver.resolve('retry'), panel.signal) as UiElement<'nexus-button'>;
+    const recover = button(panel, actions, '完成 Maa 配置保存', () => this.saver.resolve('recover'), panel.signal) as UiElement<'nexus-button'>;
     const feedback = document.createElement('span');
     feedback.className = 'maa-save-status';
     feedback.setAttribute('role', 'status');
@@ -314,7 +314,7 @@ export class MaaEditor {
         this.draft.profile = result.profile;
         this.draft.sources.confirmed = true;
         this.fields.clear();
-        this.changed();
+        this.changed(false);
       }
       if (result.discovery) this.draft.sources.accept(this.draft.profile!, result.discovery);
       this.draw();
@@ -370,4 +370,35 @@ export class MaaEditor {
       this.surface.drafts.settle('disposed');
     void this.ports.close?.();
   }
+}
+
+type OrdinaryEditor = { profile: ReturnType<typeof ordinaryProfile>; source: string; confirmed: boolean; preset: string; advanced: boolean };
+
+interface EditorDraft {
+  editor?: MaaEditorState;
+  profile?: MaaProfile;
+  schema?: MaaSchema;
+  sources: MaaSources;
+  preset: string;
+  preview?: unknown;
+  previewProfile: string;
+  version: number;
+  advanced: boolean;
+  restored?: OrdinaryEditor;
+}
+
+function editorDraft(scope: EditorDraftScope) {
+  const state = scope.retain<EditorDraft>('editor', () => {
+    const tray = scope.retain<{ restored?: OrdinaryEditor; capture?: () => OrdinaryEditor | undefined }>('tray:ordinary', () => ({}));
+    const state: EditorDraft = { sources: new MaaSources(), preset: '', previewProfile: '', version: 0, advanced: false,
+      restored: tray.restored };
+    delete tray.restored;
+    tray.capture = () => state.restored ?? (state.profile && (state.version || state.advanced) ? {
+      profile: ordinaryProfile(state.profile, state.schema), source: state.sources.id, confirmed: state.sources.confirmed,
+      preset: state.preset, advanced: state.advanced
+    } : undefined);
+    return state;
+  });
+  const secrets = scope.protect('secrets', () => new MaaSecretDrafts(), value => value.clear());
+  return { state, secrets };
 }

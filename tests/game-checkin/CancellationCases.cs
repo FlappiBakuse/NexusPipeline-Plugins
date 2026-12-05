@@ -13,7 +13,7 @@ internal static class CancellationCases
             foreach (var client in new[] { first, second })
             {
                 var editor = editors.Add(client, null, 0, new Dictionary<string, SavedCredentialField>());
-                var material = new CredentialMaterial("synthetic-sensitive-canary", "browser", "kuro · 12**56"); materials.Add(material);
+                var material = new CredentialMaterial("synthetic-sensitive-canary", "browser", "kuro · 12**56", web: null); materials.Add(material);
                 editor.Accept(client, editor.Prepare(client, "kuro", 0), material);
             }
             using var throwing = first.Lifetime.Register(() => throw new InvalidOperationException("synthetic_callback_failure"));

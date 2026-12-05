@@ -7,7 +7,7 @@ internal sealed class MaaEditorSchema
     private readonly HashSet<string> translations = new(StringComparer.Ordinal);
     private int omitted;
     internal int Omitted => omitted;
-    internal JsonObject Build(JsonObject declaration, string clientKind = "mxu")
+    internal JsonObject Build(JsonObject declaration, string clientKind)
     {
         var result = Copy(declaration, "interface_version", "name", "label", "title", "icon", "version", "description", "welcome", "contact", "license", "github");
         foreach (var field in new[] { "controller", "resource", "task", "group", "setting", "pretask" })
@@ -16,9 +16,9 @@ internal sealed class MaaEditorSchema
         var options = new JsonObject();
         foreach (var pair in MaaJson.Object(declaration["option"] ?? new JsonObject())) options.Add(pair.Key, Option(MaaJson.Object(pair.Value), clientKind));
         result["option"] = options;
-        result["preset"] = new JsonArray(MaaJson.Objects(declaration["preset"]).Select(item => {
+        result["preset"] = new JsonArray(MaaJson.Objects(declaration["preset"], singleton: false).Select(item => {
             var preset = Copy(item, "name", "label", "description", "icon");
-            preset["task"] = new JsonArray(MaaJson.Objects(item["task"]).Select(row => {
+            preset["task"] = new JsonArray(MaaJson.Objects(item["task"], singleton: false).Select(row => {
                 var task = Copy(row, "name", "enabled"); task["option"] = Selections(MaaImportRules.Data(row["option"]), declaration);
                 return (JsonNode)task;
             }).ToArray()); return (JsonNode)preset;
@@ -49,19 +49,19 @@ internal sealed class MaaEditorSchema
     private JsonObject Option(JsonObject source, string clientKind)
     {
         var value = Copy(source, "type", "label", "description", "icon", "min_count", "max_count");
-        var names = MaaJson.Objects(source["cases"]).Select(item => MaaJson.Required(item, "name")).ToHashSet(StringComparer.Ordinal);
+        var names = MaaJson.Objects(source["cases"], singleton: false).Select(item => MaaJson.Required(item, "name")).ToHashSet(StringComparer.Ordinal);
         var selection = MaaOptionDefaults.Selection(source, clientKind);
         if (selection is JsonValue chosen && chosen.TryGetValue<string>(out var name) && names.Contains(name)) value["default_case"] = name;
         else if (selection is JsonArray selected && selected.All(item => item is JsonValue scalar && scalar.TryGetValue<string>(out var key) && names.Contains(key)))
             value["default_case"] = selected.DeepClone();
         foreach (var key in new[] { "controller", "resource" }) if (source[key] is not null) value[key] = Strings(source[key]);
-        value["cases"] = new JsonArray(MaaJson.Objects(source["cases"]).Select(item => {
+        value["cases"] = new JsonArray(MaaJson.Objects(source["cases"], singleton: false).Select(item => {
             var choice = Copy(item, "name", "label", "description", "icon"); choice["option"] = Strings(item["option"]); return (JsonNode)choice;
         }).ToArray());
         foreach (var key in new[] { "inputs", "hotkeys" })
-            value[key] = new JsonArray(MaaJson.Objects(source[key]).Select(item => {
+            value[key] = new JsonArray(MaaJson.Objects(source[key], singleton: false).Select(item => {
                 var field = Copy(item, "name", "label", "description", "pipeline_type", "verify", "pattern_msg", "password");
-                if (!MaaJson.Boolean(item, "password") && item["default"] is JsonValue initial && initial.TryGetValue<string>(out _)) field["default"] = initial.DeepClone();
+                if (!MaaJson.Boolean(item, "password", fallback: false) && item["default"] is JsonValue initial && initial.TryGetValue<string>(out _)) field["default"] = initial.DeepClone();
                 return (JsonNode)field;
             }).ToArray());
         return value;
@@ -72,24 +72,27 @@ internal sealed class MaaEditorSchema
         foreach (var pair in supplied)
         {
             if (options[pair.Key] is not JsonObject definition) continue;
-            var type = MaaJson.Text(definition, "type", "select"); var cases = MaaJson.Objects(definition["cases"]).Select(item => MaaJson.Required(item, "name")).ToHashSet(StringComparer.Ordinal);
-            if (type is "input" or "hotkey")
+            var type = MaaJson.Text(definition, "type", "select"); var cases = MaaJson.Objects(definition["cases"], singleton: false).Select(item => MaaJson.Required(item, "name")).ToHashSet(StringComparer.Ordinal);
+            if (type is not ("input" or "hotkey"))
             {
-                var fields = new JsonObject();
-                if (pair.Value is JsonObject saved)
-                    foreach (var input in MaaJson.Objects(definition[type == "hotkey" ? "hotkeys" : "inputs"]))
-                    {
-                        var key = MaaJson.Required(input, "name");
-                        if (!MaaJson.Boolean(input, "password") && saved[key] is JsonValue scalar && scalar.TryGetValue<string>(out var text))
-                            fields[key] = text;
-                        else if (MaaJson.Boolean(input, "password") && saved[key] is JsonObject)
-                            fields[key] = MaaProtectedInput.Binding(MaaProtectedInput.ReadBinding(saved[key]));
-                    }
-                result[pair.Key] = fields;
+                if (type == "checkbox" && pair.Value is JsonArray array && array.All(item => item is JsonValue value && value.TryGetValue<string>(out var name) && cases.Contains(name)))
+                    result[pair.Key] = array.DeepClone();
+                else if (pair.Value is JsonValue value && value.TryGetValue<string>(out var name) && cases.Contains(name))
+                    result[pair.Key] = name;
+                continue;
             }
-            else if (type == "checkbox" && pair.Value is JsonArray array && array.All(item => item is JsonValue value && value.TryGetValue<string>(out var name) && cases.Contains(name)))
-                result[pair.Key] = array.DeepClone();
-            else if (pair.Value is JsonValue value && value.TryGetValue<string>(out var name) && cases.Contains(name)) result[pair.Key] = name;
+            var fields = new JsonObject();
+            result[pair.Key] = fields;
+            if (pair.Value is not JsonObject saved) continue;
+            foreach (var input in MaaJson.Objects(definition[type == "hotkey" ? "hotkeys" : "inputs"], singleton: false))
+            {
+                var key = MaaJson.Required(input, "name");
+                var password = MaaJson.Boolean(input, "password", fallback: false);
+                if (!password && saved[key] is JsonValue scalar && scalar.TryGetValue<string>(out var text))
+                    fields[key] = text;
+                else if (password && saved[key] is JsonObject)
+                    fields[key] = MaaProtectedInput.Binding(MaaProtectedInput.ReadBinding(saved[key]));
+            }
         }
         return result;
     }

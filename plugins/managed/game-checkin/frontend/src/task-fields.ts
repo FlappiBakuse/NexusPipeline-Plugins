@@ -1,10 +1,10 @@
 import { bindLocale } from '../../../frontend-ui/src/localize.js';
-import { fieldHelp } from '../../../frontend-ui/src/field-help.js';
+import { fieldHelp } from '../../../frontend-ui/src/elements.js';
 import type { ScheduleChangeDetail, UiElement } from '@nexuspipeline/extension-sdk';
 import { field, type Panel, button } from '../../../frontend-ui/src/elements.js';
 import type { CredentialFields } from './credential-fields.js';
 import type { CheckInState, TaskDraft, CheckInSchedule } from './ports.js';
-import { createIdentity } from '../../../frontend-ui/src/identity';
+import { createIdentity } from '../../../frontend-ui/src/transport-invalidations.js';
 import { draftPresentation } from '../../../frontend-ui/src/draft-presentation.js';
 
 function selection(
@@ -48,7 +48,7 @@ export function taskBasicFields(
   parent.append(main);
   const name = field(panel, main, '任务名称', draft.name, (value) => {
     draft.name = value;
-  }) as UiElement<'nexus-text-input'>;
+  }, 'text') as UiElement<'nexus-text-input'>;
   name.maxLength = 100;
   name.setAttribute('aria-required', 'true');
   name.parentElement!.classList.add('checkin-required');
@@ -126,7 +126,7 @@ export function taskGameFields(
       }
     );
     if (platform.games.length) firstGame ??= control;
-    fieldHelp(panel, control, '本任务触发时，仅对所选平台游戏执行签到。');
+    fieldHelp(panel, control, '本任务触发时，仅对所选平台游戏执行签到。', panel.signal);
   }
   for (const platform of state.platforms) credentials.mount(body, platform);
   const notification = document.createElement('div');
@@ -244,7 +244,7 @@ export function taskSchedules(panel: Panel, parent: HTMLElement, state: CheckInS
       enabled: true
     });
     refresh();
-  });
+  }, panel.signal);
   refresh();
 }
 

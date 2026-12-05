@@ -28,13 +28,13 @@ internal static class PolicyCases
         });
         run("authenticated-hoyolab-with-no-game-roles-can-save", () =>
         {
-            using var capture = new CredentialMaterial("ltoken_v2=synthetic; ltuid_v2=123456", "browser");
-            using var json = CheckInJson.Parse("{\"retcode\":0,\"data\":{\"user_info\":{\"uid\":\"123456\"}}}"u8.ToArray());
+            using var capture = new CredentialMaterial("ltoken_v2=synthetic; ltuid_v2=123456", "browser", maskedAccount: null, web: null);
+            using var json = CheckInJson.Parse("{\"retcode\":0,\"data\":{\"user_info\":{\"uid\":\"123456\"}}}"u8.ToArray(), limit: 262144);
             using var verified = ReadOnlyIdentity.Verify("os", json.RootElement, capture);
             Assert(verified.MaskedAccount == "os · 12**56");
-            using var mismatch = new CredentialMaterial("ltoken_v2=synthetic; ltuid_v2=654321", "browser");
+            using var mismatch = new CredentialMaterial("ltoken_v2=synthetic; ltuid_v2=654321", "browser", maskedAccount: null, web: null);
             Reject(() => ReadOnlyIdentity.Verify("os", json.RootElement, mismatch));
-            using var unauthenticated = CheckInJson.Parse("{\"retcode\":-100,\"data\":null}"u8.ToArray());
+            using var unauthenticated = CheckInJson.Parse("{\"retcode\":-100,\"data\":null}"u8.ToArray(), limit: 262144);
             Reject(() => ReadOnlyIdentity.Verify("os", unauthenticated.RootElement, capture));
         });
         foreach (var (platform, response) in new[] {
@@ -43,7 +43,7 @@ internal static class PolicyCases
             ("kuro", "{\"code\":200,\"data\":{\"mine\":{\"userId\":\"123456\"}}}") })
             run("readonly-current-account-no-roles/" + platform, () =>
             {
-                using var capture = new CredentialMaterial("synthetic", "browser"); using var json = CheckInJson.Parse(System.Text.Encoding.UTF8.GetBytes(response));
+                using var capture = new CredentialMaterial("synthetic", "browser", maskedAccount: null, web: null); using var json = CheckInJson.Parse(System.Text.Encoding.UTF8.GetBytes(response), limit: 262144);
                 using var material = ReadOnlyIdentity.Verify(platform, json.RootElement, capture); Assert(material.MaskedAccount is not null);
             });
     }

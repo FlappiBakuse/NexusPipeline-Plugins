@@ -81,7 +81,7 @@ internal static class CoverConcurrencyCases
     {
         var events = "[" + string.Join(",", Enumerable.Range(0, 6).Select(index => "{\"name\":\"event-" + index + "\",\"cover\":\"" + Url(index) + "\"}")) + "]";
         net.Handler = (_, _) => Task.FromResult(TestNetwork.Feed(activities: events));
-        var service = new ActivityCoordinator(docs, net, new TestClock()); await service.InitializeAsync(default);
+        var service = new ActivityCoordinator(docs, net, new TestClock(), imageStore: null); await service.InitializeAsync(default);
         await service.SaveAsync(Guid.NewGuid(), 0, TestActivity.Select("blue-archive"), default); await TestActivity.Idle(service);
         return service;
     }

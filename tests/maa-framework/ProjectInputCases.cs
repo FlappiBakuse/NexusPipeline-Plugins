@@ -63,11 +63,11 @@ internal static class ProjectInputCases
         private const string Fingerprint = "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd";
         internal Source(bool large = false)
         {
-            Bundle = MaaCompilationBundle.Build(BundleCases.Sources(large), BundleCases.Selection);
+            Bundle = MaaCompilationBundle.Build(BundleCases.Sources(large), BundleCases.Selection, maximumExecutionBytes: 262144, cancellationToken: CancellationToken.None);
             Result = MaaCompilerAssets.Create(Bundle, new MaaSelectedFiles(SelectedSourceFixture.Create(), default));
             contents = Result.Assets.ToDictionary(asset => asset.Name, asset => asset.Content.ToArray(), StringComparer.Ordinal);
         }
-        internal MaaWorkerProject Read() => MaaProjectInputs.ReadAsync(this, ManifestAsync(default).GetAwaiter().GetResult(), default).GetAwaiter().GetResult();
+        internal MaaWorkerProject Read() => MaaProjectInputs.ReadAsync(this, ManifestAsync(default).GetAwaiter().GetResult(), default, initialize: false).GetAwaiter().GetResult();
         internal void Replace(string name, Action<JsonObject> edit)
         {
             var document = MaaJson.Read(contents[name]);

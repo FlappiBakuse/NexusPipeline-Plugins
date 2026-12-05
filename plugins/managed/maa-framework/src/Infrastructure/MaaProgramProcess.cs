@@ -93,7 +93,7 @@ internal sealed class MaaProgramProcess : IAsyncDisposable
         ObjectDisposedException.ThrowIf(disposed || stopped, this); requireCurrent();
         if (HasExited) throw new IOException("maa_agent_process_exited");
     }
-    internal async Task<int> WaitAsync(TimeSpan timeout, CancellationToken cancellation, bool waitForFamily = true)
+    internal async Task<int> WaitAsync(TimeSpan timeout, CancellationToken cancellation, bool waitForFamily)
     {
         cancellation.ThrowIfCancellationRequested(); requireCurrent();
         var exit = waitForFamily ? FamilyExit() : rootExit.Completed;

@@ -1,4 +1,4 @@
-import { createIdentity } from '../../../frontend-ui/src/identity';
+import { createIdentity } from '../../../frontend-ui/src/transport-invalidations.js';
 import type { UiElement } from '@nexuspipeline/extension-sdk';
 import { button, choice, type Panel } from '../../../frontend-ui/src/elements.js';
 import type { MaaProfile, MaaSchema } from './ports.js';
@@ -13,7 +13,7 @@ export function taskFields(
   profile: MaaProfile,
   changed: (redraw?: boolean) => void,
   fields: MaaFields,
-  clearProtected: () => void = () => {}
+  clearProtected: () => void
 ): void {
   const applicable = schema.tasks.filter(
     (task) =>
@@ -99,7 +99,7 @@ export function taskFields(
         item.order = order;
       });
       changed(true);
-    });
+    }, panel.signal);
     list.append(row);
     fields.number(
       parent,

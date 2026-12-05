@@ -28,7 +28,7 @@ internal static class PayloadCases
             return ValueTask.FromResult(payload);
         }
         await using var session = new MaaTaskSession(inputs, new NoInputController(image), TimeSpan.FromSeconds(15),
-            TimeSpan.FromSeconds(10), payloadFactory: Create);
+            TimeSpan.FromSeconds(10), payloadFactory: Create, outputScope: null, clock: null, agents: null);
         await session.InitializeAsync(default);
         var row = new MaaSessionTask("private-row", "source-private", "Success", "{}"u8.ToArray(), 2);
         Exception? failure = null;

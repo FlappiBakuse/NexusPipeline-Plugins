@@ -54,29 +54,29 @@ function zzzIntents(input, config) {
 }
 
 function zzzConfiguration(input, config) {
-  const diagnostics = [], patches = [], add = (code, resourceId = config.main.resourceId, severity = 'blocking') => diagnostics.push({ code, resourceId, severity });
-  if (config.rows.some(row => !row.known && row.enabled)) add('zzzonedragon_unknown_enabled_application_preserved');
-  if (config.rows.some(row => row.id === 'one_dragon' && row.enabled)) add('zzzonedragon_recursive_group_application_unsupported');
+  const diagnostics = [], patches = [], add = (code, resourceId, severity) => diagnostics.push({ code, resourceId, severity });
+  if (config.rows.some(row => !row.known && row.enabled)) add('zzzonedragon_unknown_enabled_application_preserved', config.main.resourceId, 'blocking');
+  if (config.rows.some(row => row.id === 'one_dragon' && row.enabled)) add('zzzonedragon_recursive_group_application_unsupported', config.main.resourceId, 'blocking');
   if (!config.modern) add('zzzonedragon_legacy_group_read_only', config.main.resourceId, 'warning');
   const global = config.documents.global, account = config.documents['account:' + config.id];
-  if (!account || typeof account.game_path !== 'string' || !account.game_path.trim()) add('zzzonedragon_bound_game_path_required', 'account:' + config.id);
-  if (!global) add('zzzonedragon_single_instance_global_required', 'global');
+  if (!account || typeof account.game_path !== 'string' || !account.game_path.trim()) add('zzzonedragon_bound_game_path_required', 'account:' + config.id, 'blocking');
+  if (!global) add('zzzonedragon_single_instance_global_required', 'global', 'blocking');
   else {
     if (zzzOwn(global, 'instance_list')) {
       const instances = global.instance_list;
       const active = Array.isArray(instances) ? instances.filter(item => item?.active === true) : [];
       if (active.length !== 1 || active[0].idx !== Number(config.id))
-        add('zzzonedragon_bound_instance_inactive', 'global');
+        add('zzzonedragon_bound_instance_inactive', 'global', 'blocking');
     }
     const edits = [];
     if ((global.instance_run ?? '全部实例') !== '仅运行当前') {
-      add('zzzonedragon_single_current_instance_required', 'global');
+      add('zzzonedragon_single_current_instance_required', 'global', 'blocking');
       const exists = zzzOwn(global, 'instance_run');
       edits.push({ selector: ['instance_run'], expected: exists ? global.instance_run : null,
         ...(exists ? {} : { expectedExists: false }), value: '仅运行当前' });
     }
     if (!['无', '关闭游戏'].includes(global.after_done ?? '无')) {
-      add('zzzonedragon_finish_action_requires_host_policy', 'global');
+      add('zzzonedragon_finish_action_requires_host_policy', 'global', 'blocking');
       if (typeof global.after_done === 'string') edits.push({ selector: ['after_done'], expected: global.after_done, value: '无' });
     }
     const resource = input.resources.find(item => item.resourceId === 'global');

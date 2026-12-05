@@ -1,11 +1,11 @@
 import type { FrontendTransport } from '@nexuspipeline/extension-sdk';
 import type { WallpaperPorts, WallpaperState } from './ports.js';
-import { createIdentity } from '../../../frontend-ui/src/identity.js';
+import { createIdentity } from '../../../frontend-ui/src/transport-invalidations.js';
 
 export function wallpaperPorts(transport: FrontendTransport): WallpaperPorts {
   const readState = async (signal: AbortSignal): Promise<WallpaperState> =>
     decodeState(await transport.invoke('read-state', {}, signal));
-  const write = async (operation: string, input: unknown, signal: AbortSignal, id = createIdentity()): Promise<WallpaperState> => {
+  const write = async (operation: string, input: unknown, signal: AbortSignal, id: string): Promise<WallpaperState> => {
     const value = await transport.invoke(operation, input, signal, id);
     try { return decodeState(value); }
     catch (error) { throw Object.assign(error instanceof Error ? error : new Error('wallpaper_save_outcome_unknown'), { uncertain: true }); }
@@ -18,13 +18,13 @@ export function wallpaperPorts(transport: FrontendTransport): WallpaperPorts {
       if (result.operationId !== operationId || typeof result.committed !== 'boolean') throw Error('wallpaper_result_unbound');
       return result.committed;
     },
-    saveSettings: (patch, revision, signal, id) => write('save-settings', { patch, revision }, signal, id),
+    saveSettings: (patch, revision, signal, id) => write('save-settings', { patch, revision }, signal, id === undefined ? createIdentity() : id),
     async uploadAsset(file, signal) {
       signal.throwIfAborted();
       return decodeState(await transport.upload('upload-asset', file, signal, createIdentity()));
     },
-    savePalette: (id, palette, signal) => write('save-palette', { id, palette }, signal),
-    deleteAsset: (id, signal) => write('delete-asset', { id }, signal),
+    savePalette: (id, palette, signal) => write('save-palette', { id, palette }, signal, createIdentity()),
+    deleteAsset: (id, signal) => write('delete-asset', { id }, signal, createIdentity()),
     async readAsset(id, signal) {
       const image = await transport.image('read-asset', id, signal);
       if (signal.aborted) {
@@ -53,7 +53,8 @@ export function wallpaperPorts(transport: FrontendTransport): WallpaperPorts {
             } catch {
               if (!request.signal.aborted && !stale) {
                 stale = true;
-                try { readFailed(); } catch { }
+                try { readFailed(); }
+                catch { console.warn('wallpaper_state_failure_listener_failed'); }
               }
             }
           } while (changed && !request.signal.aborted);

@@ -14,7 +14,7 @@ internal static class RotationCases
             using var before = Material(); using var after = Material(true); using var original = Draft(before); using var replacement = Draft(after);
             Assert(handler.CanRotateIdentity("tajiduo", original, replacement) && !handler.CanRotateIdentity("kuro", original, replacement));
             original.Use(value => Assert(value.Length > 0)); replacement.Use(value => Assert(value.Length > 0));
-            using var changed = new CredentialMaterial(Native.Replace("synthetic-device", "other-device", StringComparison.Ordinal), "manual"); using var bad = Draft(changed);
+            using var changed = new CredentialMaterial(Native.Replace("synthetic-device", "other-device", StringComparison.Ordinal), "manual", maskedAccount: null, web: null); using var bad = Draft(changed);
             Assert(!handler.CanRotateIdentity("tajiduo", original, bad)); return Task.CompletedTask;
         });
         await run("actual-sdk-historical-writer-query-forwards-exact-owner-run-attempt", async () => {
@@ -24,7 +24,7 @@ internal static class RotationCases
             Assert(work.Stopped == ("checkin", taskId, runId, attemptId));
         });
     }
-    private static CredentialMaterial Material(bool replacement = false) => new(replacement ? Native.Replace("synthetic-access", "replacement-access", StringComparison.Ordinal).Replace("synthetic-refresh", "replacement-refresh", StringComparison.Ordinal) : Native, "manual");
+    private static CredentialMaterial Material(bool replacement = false) => new(replacement ? Native.Replace("synthetic-access", "replacement-access", StringComparison.Ordinal).Replace("synthetic-refresh", "replacement-refresh", StringComparison.Ordinal) : Native, "manual", maskedAccount: null, web: null);
     private static SecretDraft Draft(CredentialMaterial value)
     {
         var bytes = value.Encode(); var characters = Encoding.UTF8.GetChars(bytes);

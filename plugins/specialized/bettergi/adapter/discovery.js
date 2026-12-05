@@ -16,7 +16,7 @@ globalThis.nexusDiscoverScript = discoverFromSource(input => {
     if (matches.length !== 1 && input.purpose !== 'edit') continue;
     for (const path of matches) {
       const candidate = sourceCandidate(path, name + ' · ' + path, 'BetterGI.exe', ['startOneDragon', name],
-        [sourceResource('one-dragon', path), sourceResource('extra-user-config', 'User/config.json')], ['log/*.log']);
+        [sourceResource('one-dragon', path, 'json'), sourceResource('extra-user-config', 'User/config.json', 'json')], ['log/*.log']);
       if (!candidate && input.purpose === 'edit') diagnostics.push('bettergi_source_user_config_missing');
       if (candidate) {
         candidate.exclusiveProgram = true;

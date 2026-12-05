@@ -53,7 +53,7 @@ internal static class DeviceAndLoginCases
         run("native-login-input-rejects-send-as-login-before-any-request", () =>
         {
             var network = new ClientNetwork(new TestEffects()) { RequireGameGate = false };
-            using var secret = new CredentialMaterial("synthetic-password", "manual");
+            using var secret = new CredentialMaterial("synthetic-password", "manual", maskedAccount: null, web: null);
             Reject(() => new TajiduoAuthentication(network, TimeProvider.System).LoginAsync("send", "13800000000", secret, "synthetic-device", default).GetAwaiter().GetResult());
             Assert(network.Requests.Count == 0);
         });
@@ -64,7 +64,7 @@ internal static class DeviceAndLoginCases
                 replies.Add("{\"code\":0,\"result\":{\"token\":\"synthetic-sdk-token\",\"userId\":\"123456\"}}");
                 replies.Add("{\"code\":0,\"data\":{\"accessToken\":\"synthetic-access\",\"refreshToken\":\"synthetic-refresh\",\"uid\":\"123456\"}}");
                 var network = new ClientNetwork(new TestEffects(), replies.ToArray()) { RequireGameGate = false };
-                using var secret = new CredentialMaterial(mode == "sms" ? "123456" : "synthetic-password", "manual");
+                using var secret = new CredentialMaterial(mode == "sms" ? "123456" : "synthetic-password", "manual", maskedAccount: null, web: null);
                 using var material = new TajiduoAuthentication(network, TimeProvider.System).LoginAsync(mode, "13800000000", secret, "synthetic-device", default).GetAwaiter().GetResult();
                 Assert(material.Source == "browser" && material.MaskedAccount == "tajiduo · 12**56");
                 Assert(network.Requests.All(request => !request.Body.Contains("synthetic-password", StringComparison.Ordinal)));
@@ -73,7 +73,7 @@ internal static class DeviceAndLoginCases
         run("native-sdk-rejection-never-exchanges-community-token", () =>
         {
             var network = new ClientNetwork(new TestEffects(), "{\"code\":1001}") { RequireGameGate = false };
-            using var secret = new CredentialMaterial("synthetic-password", "manual");
+            using var secret = new CredentialMaterial("synthetic-password", "manual", maskedAccount: null, web: null);
             Reject(() => new TajiduoAuthentication(network, TimeProvider.System).LoginAsync("password", "13800000000", secret, "synthetic-device", default).GetAwaiter().GetResult());
             Assert(network.Requests.Count > 0 && network.Requests.All(request => request.Address == "https://user.laohu.com/openApi/secureLogin"));
         });

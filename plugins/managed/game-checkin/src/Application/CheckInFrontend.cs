@@ -59,7 +59,7 @@ internal sealed class CheckInFrontend(CheckInTaskEditing editing, CheckInViews v
                 var sms = CheckInJson.Read<CheckInFrontendInputs.Sms>(payload);
                 await tajiduo.SendCodeAsync(client, sms.LoginOperationId, sms.Phone, cancellationToken); return new { };
             case "login-tajiduo":
-                var native = CheckInFrontendInputs.NativeLogin(payload); using (var secret = new CredentialMaterial(native.Value, "manual"))
+                var native = CheckInFrontendInputs.NativeLogin(payload); using (var secret = new CredentialMaterial(native.Value, "manual", maskedAccount: null, web: null))
                     return new { candidateId = await tajiduo.LoginAsync(client, native.LoginOperationId, native.EditorSessionId, native.Mode,
                         native.Phone, secret, cancellationToken), platformId = "tajiduo" };
             case "cancel-tajiduo":

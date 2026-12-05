@@ -32,12 +32,12 @@ internal static class WorkerPolicyCases
         run("worker-explicit-initialization-selects-only-pretasks-without-device", () => {
             var original = Project("initialization");
             var selected = original.Plan.Programs.Where(program => program.Kind == "pretask").Select(program => program.OccurrenceId).ToArray();
-            var project = new MaaWorkerProject(original.Plan, "maas", original.BindingId.ToString("D"), selected, initialize: true);
+            var project = new MaaWorkerProject(original.Plan, "maas", original.BindingId.ToString("D"), selected, initialize: true, executionTaskIds: null, repetitionOffsets: null);
             MaaWorkerPolicy.Require(project, "");
             BundleCases.Assert(project.Tasks.Length == 0 && project.InitializationOccurrences.SequenceEqual(selected));
             BundleCases.Reject(() => MaaWorkerPolicy.Require(project, "pc"));
             BundleCases.Reject(() => new MaaWorkerProject(original.Plan, "maas", original.BindingId.ToString("D"),
-                original.Tasks.Select(task => task.OccurrenceId).ToArray(), initialize: true));
+                original.Tasks.Select(task => task.OccurrenceId).ToArray(), initialize: true, executionTaskIds: null, repetitionOffsets: null));
         });
         run("worker-selected-preparation-precedes-native-tasks-and-preserves-business-identity", () => {
             var original = Project("initialization");
@@ -45,12 +45,12 @@ internal static class WorkerPolicyCases
             var native = original.Tasks.Select(task => task.OccurrenceId).ToArray();
             var selected = preparation.Concat(native).ToArray();
             var project = new MaaWorkerProject(original.Plan, "maas", original.BindingId.ToString("D"),
-                selected.Select(id => "business:" + id).ToArray(), selected);
+                selected.Select(id => "business:" + id).ToArray(), selected, initialize: false, repetitionOffsets: null);
             MaaWorkerPolicy.Require(project, "pc");
             BundleCases.Assert(project.PreparationOccurrences.SequenceEqual(preparation) && project.Tasks.Select(task => task.OccurrenceId).SequenceEqual(native));
             BundleCases.Assert(project.BusinessId(preparation[0]) == "business:" + preparation[0]);
-            BundleCases.Reject(() => new MaaWorkerProject(original.Plan, "maas", original.BindingId.ToString("D"), native.Concat(preparation).ToArray()));
-            BundleCases.Reject(() => new MaaWorkerProject(original.Plan, "maas", original.BindingId.ToString("D"), selected.Append(selected[0]).ToArray()));
+            BundleCases.Reject(() => new MaaWorkerProject(original.Plan, "maas", original.BindingId.ToString("D"), native.Concat(preparation).ToArray(), executionTaskIds: null, initialize: false, repetitionOffsets: null));
+            BundleCases.Reject(() => new MaaWorkerProject(original.Plan, "maas", original.BindingId.ToString("D"), selected.Append(selected[0]).ToArray(), executionTaskIds: null, initialize: false, repetitionOffsets: null));
             BundleCases.Assert(original.Plan.Programs.Single(program => program.Kind == "pretask").TimeoutMilliseconds == 900000);
         });
     }
@@ -58,18 +58,18 @@ internal static class WorkerPolicyCases
     {
         var source = new MaaSourceSet([CompilerFixture.Input("assets/interface.json", CompilerFixture.Interface().ToJsonString()),
             CompilerFixture.Input("config/instances/one.json", CompilerFixture.Mfa().ToJsonString()),
-            CompilerFixture.Input("appsettings.json", "{}"), CompilerFixture.Input("config/config.json", "{}")]);
-        var bundle = MaaCompilationBundle.Build(source, new("assets/interface.json", "mfa", "zh_cn", new("mfa", "config/instances/one.json", "one")));
-        var plan = MaaRuntimePlan.Read(bundle.Artifact, bundle.Pi.Artifact, JsonSerializer.Deserialize<JsonElement>(bundle.Execution));
+            CompilerFixture.Input("appsettings.json", "{}"), CompilerFixture.Input("config/config.json", "{}")], knownPaths: null, observationFingerprint: "", configurationBindings: null);
+        var bundle = MaaCompilationBundle.Build(source, new("assets/interface.json", "mfa", "zh_cn", new("mfa", "config/instances/one.json", "one")), maximumExecutionBytes: 262144, cancellationToken: CancellationToken.None);
+        var plan = MaaRuntimePlan.Read(bundle.Artifact, bundle.Pi.Artifact, JsonSerializer.Deserialize<JsonElement>(bundle.Execution), cancellation: CancellationToken.None);
         var execution = JsonSerializer.Deserialize<JsonElement>(bundle.Execution).GetProperty("Tasks")[0].GetProperty("Id").GetString()!;
         var project = new MaaWorkerProject(plan, "maas", "edc7f66f-6d2f-4990-833a-61b5c3f1a6eb", ["business"], [execution],
-            repetitionOffsets: new Dictionary<string, int> { ["business"] = 1 });
+            repetitionOffsets: new Dictionary<string, int> { ["business"] = 1 }, initialize: false);
         BundleCases.Assert(project.CompletedRepetitions(execution) == 1 && project.Tasks.Single().RepeatCount == 2);
         foreach (var offset in new[] { -1, 2, 3 })
             BundleCases.Reject(() => new MaaWorkerProject(plan, "maas", project.BindingId.ToString("D"), ["business"], [execution],
-                repetitionOffsets: new Dictionary<string, int> { ["business"] = offset }));
+                repetitionOffsets: new Dictionary<string, int> { ["business"] = offset }, initialize: false));
         BundleCases.Reject(() => new MaaWorkerProject(plan, "maas", project.BindingId.ToString("D"), ["business"], [execution],
-            repetitionOffsets: new Dictionary<string, int> { [execution] = 1 }));
+            repetitionOffsets: new Dictionary<string, int> { [execution] = 1 }, initialize: false));
     }
     private static MaaWorkerProject Project(string? fault = null, string capture = "PrintWindow", string mouse = "SendMessage", string keyboard = "SendMessage")
     {
@@ -91,11 +91,11 @@ internal static class WorkerPolicyCases
             pretask["id"] = "prepare-1"; pretask["taskName"] = "__MXU_PRETASK__prepare"; pretask["optionValues"] = new JsonObject();
             profile["instances"]![0]!["tasks"]!.AsArray().Insert(0, pretask);
         }
-        var source = new MaaSourceSet([CompilerFixture.Input("assets/interface.json", pi.ToJsonString()), CompilerFixture.Input("config/mxu.json", profile.ToJsonString())]);
+        var source = new MaaSourceSet([CompilerFixture.Input("assets/interface.json", pi.ToJsonString()), CompilerFixture.Input("config/mxu.json", profile.ToJsonString())], knownPaths: null, observationFingerprint: "", configurationBindings: null);
         var bundle = MaaCompilationBundle.Build(source, BundleCases.Selection with
-            { Runtime = new("assets/native", new Dictionary<string, string>(), []) });
-        var plan = MaaRuntimePlan.Read(bundle.Artifact, bundle.Pi.Artifact, JsonSerializer.Deserialize<JsonElement>(bundle.Execution));
+            { Runtime = new("assets/native", new Dictionary<string, string>(), []) }, maximumExecutionBytes: 262144, cancellationToken: CancellationToken.None);
+        var plan = MaaRuntimePlan.Read(bundle.Artifact, bundle.Pi.Artifact, JsonSerializer.Deserialize<JsonElement>(bundle.Execution), cancellation: CancellationToken.None);
         var selected = JsonSerializer.Deserialize<JsonElement>(bundle.Execution).GetProperty("Tasks")[0].GetProperty("Id").GetString()!;
-        return new(plan, "maas", "edc7f66f-6d2f-4990-833a-61b5c3f1a6eb", [selected]);
+        return new(plan, "maas", "edc7f66f-6d2f-4990-833a-61b5c3f1a6eb", [selected], executionTaskIds: null, initialize: false, repetitionOffsets: null);
     }
 }

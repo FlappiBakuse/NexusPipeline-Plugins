@@ -98,51 +98,51 @@ internal static class CredentialCases
         });
         run("login-cancel-rejects-late-candidate-without-touching-saved-state", () =>
         {
-            var owner = Client(); var baseline = new Dictionary<string, SavedCredentialField> { ["kuro"] = new(3, true, "browser", "kuro · 12***34") };
+            var owner = Client(); var baseline = new Dictionary<string, SavedCredentialField> { ["kuro"] = new(3, true, "browser", "kuro · 12***34", Error: null) };
             using var editor = new CredentialEditor(owner, Guid.NewGuid(), 7, baseline);
             var binding = editor.Prepare(owner, "kuro", 0); editor.CancelLogin(owner, "kuro");
-            var late = new CredentialMaterial("synthetic", "browser"); Reject(() => editor.Accept(owner, binding, late));
+            var late = new CredentialMaterial("synthetic", "browser", maskedAccount: null, web: null); Reject(() => editor.Accept(owner, binding, late));
             Reject(() => late.Use(_ => { }));
             var field = editor.View(owner).Fields["kuro"]; Assert(field.Configured && field.Source == "browser" && field.Intent == "keep" && field.CandidateId is null);
         });
         run("cancel-after-capture-completes-restores-the-prior-staged-candidate", () =>
         {
             var owner = Client(); using var editor = new CredentialEditor(owner, null, 0, new Dictionary<string, SavedCredentialField>());
-            var first = editor.Prepare(owner, "kuro", 0); var original = editor.Accept(owner, first, new("synthetic-first", "browser", "kuro · 12**56"));
+            var first = editor.Prepare(owner, "kuro", 0); var original = editor.Accept(owner, first, new("synthetic-first", "browser", "kuro · 12**56", web: null));
             var previous = editor.View(owner);
             var second = editor.Prepare(owner, "kuro", previous.Fields["kuro"].FieldGeneration);
-            var cancelled = new CredentialMaterial("synthetic-second", "browser", "kuro · 65**21"); editor.Accept(owner, second, cancelled);
+            var cancelled = new CredentialMaterial("synthetic-second", "browser", "kuro · 65**21", web: null); editor.Accept(owner, second, cancelled);
             editor.CancelLogin(owner, "kuro"); var restored = editor.View(owner);
             Assert(restored.Revision > previous.Revision && restored.Fields["kuro"].CandidateId == original);
             Reject(() => cancelled.Use(_ => { }));
         });
         run("candidate-save-requires-id-generation-owner-and-current-secret-revision", () =>
         {
-            var owner = Client(); var task = Guid.NewGuid(); var saved = new Dictionary<string, SavedCredentialField> { ["kuro"] = new(3, true, "manual", null) };
+            var owner = Client(); var task = Guid.NewGuid(); var saved = new Dictionary<string, SavedCredentialField> { ["kuro"] = new(3, true, "manual", null, Error: null) };
             using var editor = new CredentialEditor(owner, task, 7, saved);
-            var binding = editor.Prepare(owner, "kuro", 0); var candidate = editor.Accept(owner, binding, new("synthetic", "browser", "kuro · 12***34"));
+            var binding = editor.Prepare(owner, "kuro", 0); var candidate = editor.Accept(owner, binding, new("synthetic", "browser", "kuro · 12***34", web: null));
             var field = editor.View(owner).Fields["kuro"];
-            Reject(() => editor.Reserve(owner, task, new Dictionary<string, CredentialAction> { ["kuro"] = new("set", field.FieldGeneration - 1, CandidateId: candidate) }, saved));
-            Reject(() => editor.Reserve(owner, task, new Dictionary<string, CredentialAction> { ["kuro"] = new("set", field.FieldGeneration, CandidateId: "wrong") }, saved));
-            var edits = new Dictionary<string, CredentialAction> { ["kuro"] = new("set", field.FieldGeneration, CandidateId: candidate) };
-            Reject(() => editor.Reserve(owner, task, edits, new Dictionary<string, SavedCredentialField> { ["kuro"] = new(4, true, "manual", null) }));
+            Reject(() => editor.Reserve(owner, task, new Dictionary<string, CredentialAction> { ["kuro"] = new("set", field.FieldGeneration - 1, CandidateId: candidate, Value: null) }, saved));
+            Reject(() => editor.Reserve(owner, task, new Dictionary<string, CredentialAction> { ["kuro"] = new("set", field.FieldGeneration, CandidateId: "wrong", Value: null) }, saved));
+            var edits = new Dictionary<string, CredentialAction> { ["kuro"] = new("set", field.FieldGeneration, CandidateId: candidate, Value: null) };
+            Reject(() => editor.Reserve(owner, task, edits, new Dictionary<string, SavedCredentialField> { ["kuro"] = new(4, true, "manual", null, Error: null) }));
             using var reservation = editor.Reserve(owner, task, edits, saved);
             Assert(reservation.Changes.Length == 6 && reservation.Changes.Single(change => change.Platform == "kuro").Material?.Source == "browser");
         });
         run("clear-is-explicit-and-cancelled-reservation-retains-draft", () =>
         {
-            var owner = Client(); var saved = new Dictionary<string, SavedCredentialField> { ["kuro"] = new(3, true, "manual", null) };
+            var owner = Client(); var saved = new Dictionary<string, SavedCredentialField> { ["kuro"] = new(3, true, "manual", null, Error: null) };
             using var editor = new CredentialEditor(owner, null, 0, saved);
-            using (var reservation = editor.Reserve(owner, null, new Dictionary<string, CredentialAction> { ["kuro"] = new("clear", 0) }, saved))
+            using (var reservation = editor.Reserve(owner, null, new Dictionary<string, CredentialAction> { ["kuro"] = new("clear", 0, Value: null, CandidateId: null) }, saved))
                 Assert(reservation.Changes.Single(change => change.Platform == "kuro").Action == "clear" && reservation.Changes.All(change => change.Material is null));
             Assert(editor.View(owner).Fields["kuro"].Configured);
-            Reject(() => editor.Reserve(owner, null, new Dictionary<string, CredentialAction> { ["kuro"] = new("keep", 0, Value: "") }, saved));
+            Reject(() => editor.Reserve(owner, null, new Dictionary<string, CredentialAction> { ["kuro"] = new("keep", 0, Value: "", CandidateId: null) }, saved));
         });
         run("explicit-new-manual-value-replaces-without-reading-old-browser-secret", () =>
         {
-            var owner = Client(); var saved = new Dictionary<string, SavedCredentialField> { ["kuro"] = new(3, true, "browser", null) };
+            var owner = Client(); var saved = new Dictionary<string, SavedCredentialField> { ["kuro"] = new(3, true, "browser", null, Error: null) };
             using var editor = new CredentialEditor(owner, null, 0, saved);
-            var edits = new Dictionary<string, CredentialAction> { ["kuro"] = new("set", 0, Value: "synthetic-new") };
+            var edits = new Dictionary<string, CredentialAction> { ["kuro"] = new("set", 0, Value: "synthetic-new", CandidateId: null) };
             using var reservation = editor.Reserve(owner, null, edits, saved);
             Assert(reservation.Changes.Single(change => change.Platform == "kuro").Material is { Source: "manual", Web: null });
         });
@@ -150,7 +150,7 @@ internal static class CredentialCases
         {
             var owner = Client(); var clock = new DraftClock(); using var editors = new CheckInEditors();
             var editor = editors.Add(owner, null, 0, new Dictionary<string, SavedCredentialField>());
-            var value = Guid.NewGuid().ToString("N"); var material = new CredentialMaterial(value, "browser", "kuro · 12**56");
+            var value = Guid.NewGuid().ToString("N"); var material = new CredentialMaterial(value, "browser", "kuro · 12**56", web: null);
             var binding = editor.Prepare(owner, "kuro", 0); var candidate = editor.Accept(owner, binding, material);
             var grants = new CredentialRevealGrants(clock); grants.Confirm(owner);
             clock.Advance(TimeSpan.FromHours(25)); Reject(() => grants.RemainingSeconds(owner));
@@ -188,10 +188,10 @@ internal static class CredentialCases
             using var editor = new CredentialEditor(owner, null, 0, saved);
             Assert(editor.View(owner).Fields["kuro"].Error == "credential_format_unsupported");
             Reject(() => editor.Prepare(owner, "kuro", 0));
-            Reject(() => editor.Reserve(owner, null, new Dictionary<string, CredentialAction> { ["kuro"] = new("set", 0, Value: "synthetic") }, saved));
+            Reject(() => editor.Reserve(owner, null, new Dictionary<string, CredentialAction> { ["kuro"] = new("set", 0, Value: "synthetic", CandidateId: null) }, saved));
             using (var keep = editor.Reserve(owner, null, new Dictionary<string, CredentialAction>(), saved))
                 Assert(keep.Changes.All(change => change.Material is null && change.Action == "keep"));
-            using var clear = editor.Reserve(owner, null, new Dictionary<string, CredentialAction> { ["kuro"] = new("clear", 0) }, saved);
+            using var clear = editor.Reserve(owner, null, new Dictionary<string, CredentialAction> { ["kuro"] = new("clear", 0, Value: null, CandidateId: null) }, saved);
             Assert(clear.Changes.Single(change => change.Platform == "kuro").Action == "clear");
         });
     }

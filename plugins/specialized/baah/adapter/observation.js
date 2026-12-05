@@ -19,7 +19,7 @@ const BAAH_NORMAL_TEXTS = {
   InExchange: ['今天轮次中无学院交流会关卡，跳过', "No exchange level in today's round, skip", '设置为没有活动不进行，跳过', 'event is not open, skip']
 };
 
-function baahResult(state, taskId, outcome, reason, generation, recovered = false) {
+function baahResult(state, taskId, outcome, reason, generation, recovered) {
   const prior = state.results.find(item => item.taskId === taskId);
   if (prior?.state === 'partial' || prior?.state === 'failed' && !recovered && outcome !== 'partial') return;
   const result = { taskId, state: outcome, reasonCode: reason, generation };
@@ -30,7 +30,7 @@ function baahResult(state, taskId, outcome, reason, generation, recovered = fals
 function baahFail(state, root, reason) {
   if (!root?.taskId) return;
   root.failed = true;
-  baahResult(state, root.taskId, root.claimed ? 'partial' : 'failed', reason, state.generation);
+  baahResult(state, root.taskId, root.claimed ? 'partial' : 'failed', reason, state.generation, false);
   if (state.incidents.length >= 128) throw new Error('baah_incident_limit');
   state.incidents.push({ taskId: root.taskId, generation: state.generation, reasonCode: reason });
 }
@@ -74,7 +74,7 @@ function baahObserve(input, config, tasks) {
     }
     if (state.pendingAbort && ['10秒后自动关闭', 'Auto close in 10 seconds'].includes(text)) {
       for (const task of pool.slice(state.next)) if (!state.results.some(item => item.taskId === task.taskId))
-        baahResult(state, task.taskId, 'unknown', 'baah_not_executed_after_error_close', state.generation);
+        baahResult(state, task.taskId, 'unknown', 'baah_not_executed_after_error_close', state.generation, false);
       continue;
     }
     if (!state.ordered) continue;
@@ -103,7 +103,7 @@ function baahObserve(input, config, tasks) {
     if (root === top && top.name === 'InBattlePass' && top.stage === 'run' &&
         ['领取战斗通行证奖励成功', 'Successfully collected Battle Pass reward'].includes(text)) {
       root.claimed = true;
-      if (root.failed) baahResult(state, root.taskId, 'partial', 'baah_business_failed', state.generation);
+      if (root.failed) baahResult(state, root.taskId, 'partial', 'baah_business_failed', state.generation, false);
       continue;
     }
     if (level === 'ERROR' || BAAH_FAILURE_TEXTS[top.name]?.includes(text) ||
@@ -115,7 +115,7 @@ function baahObserve(input, config, tasks) {
       const optional = state.stack.length === 2 && root.name === 'EnterGame' && top.name === 'CloseInform';
       if (!optional && !root.normal) baahFail(state, root, 'baah_precondition_failed');
       if (state.stack.length === 1 && root.normal && !root.failed)
-        baahResult(state, root.taskId, 'succeeded', 'baah_condition_inapplicable', state.generation);
+        baahResult(state, root.taskId, 'succeeded', 'baah_condition_inapplicable', state.generation, false);
       state.stack.pop(); continue;
     }
     const running = text.match(/^(?:执行任务([^\s]+)|Run task ([^\s]+))$/);
@@ -134,8 +134,10 @@ function baahObserve(input, config, tasks) {
       if (state.stack.length === 1 && top.stage === 'post' && !root.failed && (root.name !== 'InBattlePass' || root.claimed)) {
         const prior = state.results.find(item => item.taskId === root.taskId);
         const recovered = prior?.state === 'failed' && state.generation > prior.generation;
-        baahResult(state, root.taskId, 'succeeded', recovered ? 'baah_recovered_after_pipeline_restart' :
-          root.normal ? 'baah_condition_inapplicable' : 'baah_outer_scope_completed', state.generation, recovered);
+        let reason = 'baah_outer_scope_completed';
+        if (recovered) reason = 'baah_recovered_after_pipeline_restart';
+        else if (root.normal) reason = 'baah_condition_inapplicable';
+        baahResult(state, root.taskId, 'succeeded', reason, state.generation, recovered);
       }
       state.stack.pop();
     }

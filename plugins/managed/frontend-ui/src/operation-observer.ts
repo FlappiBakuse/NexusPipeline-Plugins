@@ -29,7 +29,7 @@ export function observeOperation(signal: AbortSignal, pending: () => boolean,
     active?.abort();
   }
 
-  function schedule(wake = false) {
+  function schedule(wake: boolean) {
     if (!available()) {
       pause();
       if (visible && pending() && !navigator.onLine) show('offline');
@@ -64,7 +64,7 @@ export function observeOperation(signal: AbortSignal, pending: () => boolean,
         if (permission) show('permission');
         else if (attempt >= delays.length) show(disconnected ? 'offline' : 'waiting');
       }
-      schedule();
+      schedule(false);
     }
   }
 
@@ -77,7 +77,7 @@ export function observeOperation(signal: AbortSignal, pending: () => boolean,
   }
 
   window.addEventListener('online', resume, { signal });
-  window.addEventListener('offline', () => schedule(), { signal });
+  window.addEventListener('offline', () => schedule(false), { signal });
   document.addEventListener('visibilitychange', resume, { signal });
   signal.addEventListener('abort', pause, { once: true });
   return {

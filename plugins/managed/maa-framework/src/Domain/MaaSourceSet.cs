@@ -18,7 +18,7 @@ internal sealed class MaaSourceSet
     private readonly MaaConfigBinding[] bindings;
     private MaaSourceSet(MaaSourceSet source) { files = source.files; paths = source.paths; observationFingerprint = source.observationFingerprint; bindings = source.bindings; }
     internal MaaSourceSet Fork() => new(this);
-    internal MaaSourceSet(IReadOnlyList<MaaSourceInput> inputs, IReadOnlyList<string>? knownPaths = null, string observationFingerprint = "", IReadOnlyList<MaaConfigBinding>? configurationBindings = null)
+    internal MaaSourceSet(IReadOnlyList<MaaSourceInput> inputs, IReadOnlyList<string>? knownPaths, string observationFingerprint, IReadOnlyList<MaaConfigBinding>? configurationBindings)
     {
         if (inputs.Count is < 1 or > 128 || inputs.Sum(input => (long)input.Content.Length) > 32 * 1024 * 1024)
             throw new MaaInputFailure("maa_source_budget");

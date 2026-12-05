@@ -62,7 +62,7 @@ internal static class ProviderCases
             var result = Compile(source, Selection(new("assets/interface.json", "mfa", "zh_cn", new("mfa", "config/instances/one.json", "one"))));
             var facts = Json(result.Assets.Single(asset => asset.Name == "source-observations").Content);
             Assert(MaaJson.Strings(facts["absentFiles"]).Contains("config/mfa_Absent.json", StringComparer.Ordinal) &&
-                MaaJson.Objects(facts["directories"]).Any(item => MaaJson.Text(item, "path") == "assets/resource/pipeline" && !item["Exists"]!.GetValue<bool>()));
+                MaaJson.Objects(facts["directories"], singleton: false).Any(item => MaaJson.Text(item, "path", fallback: "") == "assets/resource/pipeline" && !item["Exists"]!.GetValue<bool>()));
             Assert(result.ExecutionView.GetProperty("Tasks")[0].GetProperty("RepeatCount").GetInt32() == 2);
         });
         run("sdk-provider-recursive-import-and-selected-locale-use-main-interface-basis", () => {

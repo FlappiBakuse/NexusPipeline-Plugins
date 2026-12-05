@@ -6,28 +6,28 @@ namespace NexusPipeline.Extensions.MaaFramework;
 internal sealed record MaaEditorArtifact(byte[] Index, string IndexSha256, IReadOnlyDictionary<string, byte[]> Pages);
 internal static class MaaEditorProjection
 {
-    internal static MaaEditorArtifact Build(MaaCompilationBundle bundle, int maximumIndexBytes = 524288)
+    internal static MaaEditorArtifact Build(MaaCompilationBundle bundle, int maximumIndexBytes)
     {
         if (maximumIndexBytes is < 1 or > 524288 || MaaCompilationBundle.Hash(bundle.Artifact) != bundle.ArtifactSha256 ||
             MaaCompilationBundle.Hash(bundle.Index) != bundle.IndexSha256) throw new MaaInputFailure("maa_editor_binding_invalid");
         var artifact = MaaJson.Read(bundle.Artifact); var full = MaaJson.Read(bundle.Pi.Artifact); var frozen = MaaJson.Read(bundle.Index);
         if (MaaCompilationBundle.Hash(bundle.Pi.Artifact) != bundle.Pi.ArtifactSha256 ||
-            MaaJson.Text(artifact, "snapshotFingerprint") != bundle.SnapshotFingerprint || MaaJson.Text(artifact, "sourceFingerprint") != bundle.SourceFingerprint ||
-            MaaJson.Boolean(artifact, "canExecute") != bundle.CanExecute || artifact["semanticFingerprint"]?.GetValue<string>() != bundle.SemanticFingerprint ||
-            MaaJson.Text(full, "compilationFingerprint") != bundle.Pi.CompilationFingerprint ||
-            MaaJson.Text(full, "compilationFingerprint") != MaaJson.Text(artifact, "compilationFingerprint") ||
-            MaaJson.Text(MaaJson.Object(frozen["artifact"]), "sha256") != bundle.ArtifactSha256 ||
-            MaaJson.Text(frozen, "snapshotFingerprint") != bundle.SnapshotFingerprint) throw new MaaInputFailure("maa_editor_binding_invalid");
+            MaaJson.Text(artifact, "snapshotFingerprint", fallback: "") != bundle.SnapshotFingerprint || MaaJson.Text(artifact, "sourceFingerprint", fallback: "") != bundle.SourceFingerprint ||
+            MaaJson.Boolean(artifact, "canExecute", fallback: false) != bundle.CanExecute || artifact["semanticFingerprint"]?.GetValue<string>() != bundle.SemanticFingerprint ||
+            MaaJson.Text(full, "compilationFingerprint", fallback: "") != bundle.Pi.CompilationFingerprint ||
+            MaaJson.Text(full, "compilationFingerprint", fallback: "") != MaaJson.Text(artifact, "compilationFingerprint", fallback: "") ||
+            MaaJson.Text(MaaJson.Object(frozen["artifact"]), "sha256", fallback: "") != bundle.ArtifactSha256 ||
+            MaaJson.Text(frozen, "snapshotFingerprint", fallback: "") != bundle.SnapshotFingerprint) throw new MaaInputFailure("maa_editor_binding_invalid");
         var declaration = MaaJson.Object(full["declaration"]); var profile = MaaJson.Object(artifact["profile"]);
         var schema = new MaaEditorSchema(); var publicSchema = schema.Build(declaration, MaaJson.Required(full, "ClientKind"));
         var translations = schema.Translate(MaaJson.Object(full["translations"]));
         var pages = new MaaProjectionPages();
-        JsonObject Encode(JsonNode? value) => pages.Encode(value);
+        JsonObject Encode(JsonNode? value) => pages.Encode(value, depth: 0);
         JsonObject Rows(string name)
         {
-            var rows = MaaJson.Objects(profile[name]);
+            var rows = MaaJson.Objects(profile[name], singleton: false);
             return Encode(new JsonArray(rows.Select(row => {
-                var known = MaaJson.Boolean(row, "DefinitionKnown", true) || MaaWaitPolicy.Supports(MaaJson.Text(row, "Entry"));
+                var known = MaaJson.Boolean(row, "DefinitionKnown", true) || MaaWaitPolicy.Supports(MaaJson.Text(row, "Entry", fallback: ""));
                 var origin = row["Origin"] as JsonObject;
                 return (JsonNode)new JsonObject { ["Id"] = row["Id"]!.DeepClone(), ["SourceId"] = row["SourceId"]!.DeepClone(),
                     ["Name"] = known ? row["Name"]?.DeepClone() : null, ["Entry"] = known ? row["Entry"]?.DeepClone() : null,
@@ -51,7 +51,7 @@ internal static class MaaEditorProjection
                 compilationFingerprint = bundle.Pi.CompilationFingerprint, semanticFingerprint = bundle.SemanticFingerprint, canExecute = bundle.CanExecute },
             selection = Select(MaaJson.Object(artifact["selection"]), "InterfacePath", "ClientKind", "Language", "Source", "Runtime"),
             schema = Encode(publicSchema), translations = Encode(translations), profile = publicProfile,
-            configurationBindings = Encode(new JsonArray(MaaJson.Objects(artifact["configurationBindings"]).Select(binding => (JsonNode)Select(binding,
+            configurationBindings = Encode(new JsonArray(MaaJson.Objects(artifact["configurationBindings"], singleton: false).Select(binding => (JsonNode)Select(binding,
                 "Path", "ResourceId", "Revision", "SourceSha256", "RelativePath", "ContractRevision", "ContractSha256", "SnapshotSha256")).ToArray())),
             diagnostics = Encode(new JsonArray(diagnostics.ToArray())),
             privacy = new { schemaOnly = false, savedInputValuesAvailable = "declared-nonsecret-fields", protectedInputValuesAvailable = false, rawConfigurationAvailable = false,

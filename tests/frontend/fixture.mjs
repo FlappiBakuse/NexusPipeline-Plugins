@@ -460,7 +460,7 @@ await test('maa discovery tasks and preview', async () => {
 });
 
 const { draftLifecycleCases } = await import('./draft-lifecycle-cases.mjs'); await draftLifecycleCases({page,test});
-const { themeConsumerCases } = await import('./theme-consumer-cases.mjs'); await themeConsumerCases({ page, test, hostRoot });
+const { themeConsumerCases } = await import('./draft-lifecycle-cases.mjs'); await themeConsumerCases({ page, test, hostRoot });
 const { runAdditionalCases } = await import('./fixture-cases.mjs');
 await runAdditionalCases({ page, test, reportRoot });
 if (['game-checkin', 'maa-framework'].includes(extension)) {
@@ -503,7 +503,7 @@ for (const input of hostUiInputs) {
 const runtimeArtifacts = ['ui.js','ui.css','registry.js','sdk.js','row-owner.js'].map(name => ({path:name,
   sha256:crypto.createHash('sha256').update(fs.readFileSync(path.join(reportRoot,name))).digest('hex')}));
 const fixtureHash = crypto.createHash('sha256');
-for (const file of ['fixture.mjs', 'fixture-bootstrap.mjs', 'draft-lifecycle-cases.mjs', 'checkin-row-owner.ts', 'fixture-cases.mjs', 'checkin-editor-cases.mjs', 'checkin-publication-cases.mjs', 'checkin-layout-cases.mjs', 'maa-editor-cases.mjs', 'maa-project-cases.mjs', 'maa-script-cases.mjs', 'locale-cases.mjs', 'race-cases.mjs', 'activity-rules.mjs', 'activity-surface-cases.mjs', 'activity-lifecycle.mjs', 'activity-cover-cases.mjs', 'screenshot-lifecycle.mjs', 'refresh-cases.mjs', 'controls.mjs'])
+for (const file of ['fixture.mjs', 'fixture-bootstrap.mjs', 'draft-lifecycle-cases.mjs', 'checkin-row-owner.ts', 'fixture-cases.mjs', 'checkin-editor-cases.mjs', 'checkin-publication-cases.mjs', 'checkin-layout-cases.mjs', 'maa-editor-cases.mjs', 'maa-project-cases.mjs', 'locale-cases.mjs', 'race-cases.mjs', 'activity-rules.mjs', 'activity-surface-cases.mjs', 'activity-lifecycle.mjs', 'activity-cover-cases.mjs', 'screenshot-lifecycle.mjs', 'refresh-cases.mjs', 'controls.mjs'])
   fixtureHash.update(fs.readFileSync(path.join(repository, 'tests/frontend', file)));
 if (!checks.length) failures.push({name:'selection',error:'Unknown scenario or zero selected cases'});
 const result = { extension, scenario, status: failures.length ? 'FAIL' : 'PASS', scope: 'contract-only browser fixture',

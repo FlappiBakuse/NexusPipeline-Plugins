@@ -68,7 +68,7 @@ export class TaskRows {
                 action: document.activeElement.dataset.action }
             : undefined;
         old?.owner.abort();
-        const row = this.create(task, state, old?.element);
+        const row = this.create(task, state, old?.element ?? document.createElement('li'));
         row.fingerprint = fingerprint;
         this.rows.set(task.id, row);
         row.element.querySelectorAll('details').forEach((details) => {
@@ -89,7 +89,7 @@ export class TaskRows {
     panel: Panel,
     parent: HTMLElement,
     label: string | (() => string),
-    tone: 'neutral' | 'success' | 'info' | 'danger' | 'warning' = 'neutral'
+    tone: 'neutral' | 'success' | 'info' | 'danger' | 'warning'
   ): void {
     const badge = document.createElement('nexus-badge') as UiElement<'nexus-badge'>;
     bindLocale(panel.t, panel.signal, badge, 'label', () => {
@@ -122,7 +122,7 @@ export class TaskRows {
     return `${part('month')}-${part('day')} ${part('dayPeriod')}${part('hour')}:${part('minute')}`;
   }
 
-  private create(task: CheckInTask, state: CheckInState, element = document.createElement('li')): TaskRow {
+  private create(task: CheckInTask, state: CheckInState, element: HTMLLIElement): TaskRow {
     const owner = new AbortController(),
       signal = AbortSignal.any([this.panel.signal, owner.signal]);
     const panel = { ...this.panel, signal };
@@ -169,7 +169,7 @@ export class TaskRows {
     this.badge(
       panel,
       meta,
-      () => `${Object.values(task.games).reduce((count, games) => count + games.length, 0)} ${panel.t('个游戏')}`
+      () => `${Object.values(task.games).reduce((count, games) => count + games.length, 0)} ${panel.t('个游戏')}`, 'neutral'
     );
     this.badge(
       panel,

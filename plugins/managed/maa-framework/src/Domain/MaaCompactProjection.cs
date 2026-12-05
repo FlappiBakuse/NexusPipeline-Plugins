@@ -11,7 +11,7 @@ internal sealed record MaaProjectionArtifact(byte[] Artifact, string ArtifactSha
 internal static class MaaCompactProjection
 {
     internal const int MaximumViewBytes = 524288;
-    internal static MaaProjectionArtifact Build(MaaPiProject project, int maximumViewBytes = MaximumViewBytes)
+    internal static MaaProjectionArtifact Build(MaaPiProject project, int maximumViewBytes)
     {
         if (maximumViewBytes is < 1 or > MaximumViewBytes || project.SourceFingerprint != MaaSourceSet.Hash(project.Sources))
             throw new MaaInputFailure("maa_projection_binding_invalid");
@@ -27,8 +27,8 @@ internal static class MaaCompactProjection
         var view = JsonSerializer.SerializeToUtf8Bytes(new {
             kind = "maa-internal-compact-project", project.InterfacePath, project.ClientKind, project.SourceFingerprint,
             compilationFingerprint = fingerprint, project.Sources, artifact = new { sha256 = artifactHash, bytes = artifact.Length },
-            metadata = pages.Encode(declaration), translations = pages.Encode(project.Translations),
-            externalized = pages.Encode(JsonSerializer.SerializeToNode(bindings)) });
+            metadata = pages.Encode(declaration, depth: 0), translations = pages.Encode(project.Translations, depth: 0),
+            externalized = pages.Encode(JsonSerializer.SerializeToNode(bindings), depth: 0) });
         if (view.Length > maximumViewBytes) throw new MaaInputFailure("maa_projection_view_budget:" + view.Length);
         return new(artifact, artifactHash, view, Hash(view), fingerprint, bindings.ToArray(), pages.Contents);
     }

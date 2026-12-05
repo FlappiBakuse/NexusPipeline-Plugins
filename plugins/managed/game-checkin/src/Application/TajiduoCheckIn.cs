@@ -15,11 +15,11 @@ internal sealed class TajiduoCheckIn(ICheckInNetwork network, ICheckInEffects ef
             var gate = await CheckInEffectGate.BeginAsync(effects, "tajiduo", "nte", cancellationToken);
             if (gate.Result is not null) return gate.Result;
             using var roles = await RequestAsync(credential, "/usercenter/api/v2/getGameRoles?gameId=1289", false, true, null, cancellationToken);
-            if (Code(roles.RootElement) != 0) return Result("api_error");
+            if (Code(roles.RootElement) != 0) return Result("api_error", success: false, effect: "notSubmitted");
             var roleId = CheckInRoles.Tajiduo(roles.RootElement, credential.RoleId);
             var lease = await effects.AcquireAsync(new("tajiduo", "nte", roleId, "1289"), cancellationToken);
             if (lease.State == "confirmed") return await CheckInEffectGate.FinishAsync(effects, gate, Result("already", true, "confirmed"), cancellationToken);
-            if (lease.State is not ("new" or "unknown")) return Result("effect_unavailable");
+            if (lease.State is not ("new" or "unknown")) return Result("effect_unavailable", success: false, effect: "notSubmitted");
             using var before = await RequestAsync(credential, "/apihub/awapi/signin/state?gameId=1289", false, false, null, cancellationToken);
             var signed = Signed(before.RootElement);
             if (signed == true)
@@ -27,8 +27,8 @@ internal sealed class TajiduoCheckIn(ICheckInNetwork network, ICheckInEffects ef
                 await effects.ConfirmedAsync(lease, "tajiduo_status_signed", cancellationToken);
                 return await CheckInEffectGate.FinishAsync(effects, gate, Result("already", true, "confirmed"), cancellationToken);
             }
-            if (lease.State == "unknown" || !gate.MaySubmit) return Result("effect_unknown", effect: "unknown");
-            if (signed != false) return Result("verification_state_unknown");
+            if (lease.State == "unknown" || !gate.MaySubmit) return Result("effect_unknown", effect: "unknown", success: false);
+            if (signed != false) return Result("verification_state_unknown", success: false, effect: "notSubmitted");
             submitted = true; await effects.SubmittedAsync(lease, cancellationToken);
             using var sign = await RequestAsync(credential, "/apihub/awapi/sign", true, false,
                 new() { ["gameId"] = "1289", ["roleId"] = roleId }, cancellationToken);
@@ -38,17 +38,17 @@ internal sealed class TajiduoCheckIn(ICheckInNetwork network, ICheckInEffects ef
                 await effects.ConfirmedAsync(lease, "tajiduo_post_status_signed", cancellationToken);
                 return await CheckInEffectGate.FinishAsync(effects, gate, Result("success", true, "confirmed"), cancellationToken);
             }
-            return Result("success_unconfirmed", effect: "unknown");
+            return Result("success_unconfirmed", effect: "unknown", success: false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         { if (submitted) throw new CheckInInterrupted(true); throw; }
         catch (CheckInFailure error)
         {
-            if (submitted) return Result("success_unconfirmed", effect: "unknown");
-            return Result(error.Code == "credential_not_authenticated" ? "credential_expired" : error.Code);
+            if (submitted) return Result("success_unconfirmed", effect: "unknown", success: false);
+            return Result(error.Code == "credential_not_authenticated" ? "credential_expired" : error.Code, success: false, effect: "notSubmitted");
         }
         catch (Exception error) when (error is not OutOfMemoryException)
-        { return Result(submitted ? "success_unconfirmed" : CheckInDiagnostics.Failure(error, "TajiduoCheckIn.submit"), effect: submitted ? "unknown" : "notSubmitted"); }
+        { return Result(submitted ? "success_unconfirmed" : CheckInDiagnostics.Failure(error, "TajiduoCheckIn.submit", operationId: null, secondary: null), effect: submitted ? "unknown" : "notSubmitted", success: false); }
     }
     private Task<JsonDocument> RequestAsync(TajiduoCredential credential, string route, bool post, bool native,
         Dictionary<string, string>? fields, CancellationToken cancellationToken)
@@ -81,5 +81,5 @@ internal sealed class TajiduoCheckIn(ICheckInNetwork network, ICheckInEffects ef
     }
     private static bool? Signed(JsonElement root) => Code(root) == 0 && root.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Object &&
         data.TryGetProperty("todaySign", out var value) && value.ValueKind is JsonValueKind.True or JsonValueKind.False ? value.GetBoolean() : null;
-    private static CheckInGameResult Result(string code, bool success = false, string effect = "notSubmitted") => CheckInResults.Result("tajiduo", "nte", code, success, effect);
+    private static CheckInGameResult Result(string code, bool success, string effect) => CheckInResults.Result("tajiduo", "nte", code, success, effect);
 }

@@ -60,7 +60,7 @@ export class MaaSave {
       await this.state.read?.catch(() => {});
       if (this.next !== action) return;
       if (!await confirm(this.panel, this.panel.t(action === 'retry' ?
-        '授权重新提交原预览中的 Maa 配置。' : '完成上次已授权的 Maa 保存，并保留原输入范围。'))) return;
+        '授权重新提交原预览中的 Maa 配置。' : '完成上次已授权的 Maa 保存，并保留原输入范围。'), 'neutral', '确认')) return;
       this.state.writing = true;
       this.changed();
       const signal = this.surface.drafts.signal;
@@ -88,9 +88,9 @@ export class MaaSave {
     try {
       if (!(await confirm(this.panel, this.panel.t(
         'Agent / pretask 是项目代码，进程隔离不是文件沙箱。请核对预览后确认授权并保存此 Maa 配置。'
-      )))) return;
+      ), 'neutral', '确认'))) return;
       if (!current()) throw Error('请先预览当前配置');
-      this.panel.say('');
+      this.panel.say('', false);
       this.state.writing = true;
       this.changed();
       this.secrets.markSubmitted();
@@ -107,14 +107,14 @@ export class MaaSave {
     if (outcome === 'notAccepted') {
       this.reject();
       this.updateSavedFields();
-      this.panel.say('原操作确定未被接受，草稿已保留。请重新预览后保存。');
+      this.panel.say('原操作确定未被接受，草稿已保留。请重新预览后保存。', false);
     } else if (outcome === true) {
       this.state.uncertain = false;
       this.state.next = undefined;
       this.secrets.confirmSaved();
       this.updateSavedFields(this.ports.savedFields?.() ?? profile);
       draftPresentation(this.surface.drafts, true, this.panel.t).saved();
-      this.panel.say(this.isDraft() ? '已保留到草稿，保存账号后生效。' : '已保存');
+      this.panel.say(this.isDraft() ? '已保留到草稿，保存账号后生效。' : '已保存', false);
     } else {
       this.state.next = outcome === 'retryable' && this.ports.retrySave ? 'retry'
         : outcome === 'recoveryPending' && this.ports.finishSave ? 'recover' : undefined;

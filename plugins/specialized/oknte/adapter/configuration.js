@@ -85,7 +85,7 @@ function oknteIntents(input, config) {
 }
 
 function oknteConfiguration(input, config) {
-  const diagnostics = [], add = (code, severity = 'blocking') => diagnostics.push({ code, resourceId: 'main', severity });
+  const diagnostics = [], add = (code, severity) => diagnostics.push({ code, resourceId: 'main', severity });
   if (!config.complete) add('oknte_complete_explicit_selection_required_for_retry', 'warning');
   if (config.rows.some(row => !row.known && row.enabled)) add('oknte_unknown_enabled_routine_item_preserved', 'warning');
   if (!config.documents['routine-configs']) add('oknte_dedicated_routine_config_defaults_used', 'warning');

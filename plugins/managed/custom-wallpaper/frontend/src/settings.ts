@@ -5,7 +5,7 @@ import type { WallpaperPatch, WallpaperPorts, WallpaperState, WallpaperEffects }
 import type { WallpaperRuntime } from './index.js';
 import type { SettingsWrites } from '../../../frontend-ui/src/settings-writes.js';
 import { WallpaperAssets } from './wallpaper-assets.js';
-import { fieldHelp } from '../../../frontend-ui/src/field-help.js';
+import { fieldHelp } from '../../../frontend-ui/src/elements.js';
 
 export function mountSettings(surface: ExtensionSurface, ports: WallpaperPorts | undefined,
   runtime: WallpaperRuntime | undefined, t: Translate) {
@@ -61,7 +61,7 @@ export function mountSettings(surface: ExtensionSurface, ports: WallpaperPorts |
     state = runtime.state; writer = runtime.settingCommands(); stopWrites = writer.listen(update);
   }
   runtime?.setSettingsVisible(visible);
-  if (!ports || !runtime) panel.say('壁纸服务尚未接入');
+  if (!ports || !runtime) panel.say('壁纸服务尚未接入', false);
   update();
   return () => {
     stopWrites?.(); visibility(); runtime?.setSettingsVisible(false); unsubscribe?.(); assets?.dispose();
@@ -162,7 +162,7 @@ function wallpaperControls(
     }
   );
   const intervalRow = document.createElement('label');
-  fieldHelp(panel, mode, '按时间随机轮换会按设定间隔切换壁纸；每次启动 Web 随机轮换会在新界面会话准备时选择壁纸。');
+  fieldHelp(panel, mode, '按时间随机轮换会按设定间隔切换壁纸；每次启动 Web 随机轮换会在新界面会话准备时选择壁纸。', panel.signal);
   intervalRow.className = 'plugin-field';
   const caption = document.createElement('span');
   bindLocale(panel.t, panel.signal, caption, 'textContent', () => {
@@ -188,7 +188,7 @@ function wallpaperControls(
   );
   intervalRow.append(caption, interval);
   rotations.append(intervalRow);
-  fieldHelp(panel, interval, '按时间随机轮换时生效，范围为 1–1440 分钟。');
+  fieldHelp(panel, interval, '按时间随机轮换时生效，范围为 1–1440 分钟。', panel.signal);
   const effects = document.createElement('div');
   effects.className = 'wallpaper-effects';
   body.append(effects);
@@ -253,7 +253,7 @@ function effectControls(
     ranges.set(key, element);
     fieldHelp(panel, element, key === 'blurPx' ? '模糊范围为 0–40 像素。' : key === 'dimPercent'
       ? '变暗范围为 0–80%，用于调整壁纸与内容的对比度。'
-      : '控制页面卡片、侧边栏和其他表面的透明度，范围为 0–50%。');
+      : '控制页面卡片、侧边栏和其他表面的透明度，范围为 0–50%。', panel.signal);
   }
   return ranges;
 }

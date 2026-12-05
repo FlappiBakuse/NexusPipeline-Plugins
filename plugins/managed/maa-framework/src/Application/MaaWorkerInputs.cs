@@ -23,7 +23,7 @@ internal sealed class MaaWorkerInputs : IMaaSessionInputs
     private static readonly string[] Required = ["MaaFramework.dll", "MaaCustomControlUnit.dll", "MaaUtils.dll", "opencv_world4_maa.dll",
         "fastdeploy_ppocr_maa.dll", "onnxruntime_maa.dll", "webgpu_dawn_maa.dll", "DirectML.dll", "dxcompiler.dll", "dxil.dll", "MaaAgentClient.dll"];
 
-    internal MaaWorkerInputs(string package, ExecutionWorkDirectory workspace, MaaFrozenResources resources, MaaRuntimePlan? plan = null)
+    internal MaaWorkerInputs(string package, ExecutionWorkDirectory workspace, MaaFrozenResources resources, MaaRuntimePlan? plan)
     {
         this.workspace = workspace; this.resources = resources;
         try

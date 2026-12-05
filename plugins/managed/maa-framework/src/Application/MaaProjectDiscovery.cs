@@ -6,7 +6,7 @@ internal sealed record MaaSourceCandidate(string Id, string Kind, string Path, s
 internal sealed record MaaProjectCandidates(string[] Interfaces, string? SelectedInterface, MaaSourceCandidate[] Sources);
 internal static class MaaProjectDiscovery
 {
-    internal static MaaProjectCandidates Discover(MaaSourceSet sources, string? selectedInterface = null)
+    internal static MaaProjectCandidates Discover(MaaSourceSet sources, string? selectedInterface)
     {
         var interfaces = sources.Paths.Where(path => path.Equals("interface.json", StringComparison.OrdinalIgnoreCase) ||
             path.Equals("interface.jsonc", StringComparison.OrdinalIgnoreCase) || path.EndsWith("/interface.json", StringComparison.OrdinalIgnoreCase) ||
@@ -25,7 +25,7 @@ internal static class MaaProjectDiscovery
         foreach (var file in sources.Paths.Where(MaaImportRules.IsMxuConfigurationPath))
         {
             var document = sources.Read(file); if (MaaJson.Required(document, "version") != "1.0") throw new MaaInputFailure("maa_mxu_schema_unsupported");
-            foreach (var instance in MaaJson.Objects(document["instances"])) Add("mxu", file, MaaJson.Required(instance, "id"), MaaJson.Text(instance, "name", "MXU"));
+            foreach (var instance in MaaJson.Objects(document["instances"], singleton: false)) Add("mxu", file, MaaJson.Required(instance, "id"), MaaJson.Text(instance, "name", "MXU"));
         }
         if (sources.Contains("appsettings.json"))
         {
@@ -35,8 +35,8 @@ internal static class MaaProjectDiscovery
                 var id = file["config/instances/".Length..^5]; var local = sources.Read(file);
                 Add("mfa", file, id, MaaJson.Text(local, "InstanceName", id));
             }
-            var ids = MaaJson.Text(settings, "Instances.List").Split(',', StringSplitOptions.RemoveEmptyEntries).ToList();
-            var last = MaaJson.Text(settings, "Instances.LastActive"); if (last.Length > 0 && !ids.Contains(last, StringComparer.Ordinal)) ids.Add(last);
+            var ids = MaaJson.Text(settings, "Instances.List", fallback: "").Split(',', StringSplitOptions.RemoveEmptyEntries).ToList();
+            var last = MaaJson.Text(settings, "Instances.LastActive", fallback: ""); if (last.Length > 0 && !ids.Contains(last, StringComparer.Ordinal)) ids.Add(last);
             if (ids.Count == 0 && sources.Contains("config/config.json") && sources.Read("config/config.json")["TaskItems"] is JsonArray) ids.Add("default");
             foreach (var id in ids.Distinct(StringComparer.Ordinal))
             {

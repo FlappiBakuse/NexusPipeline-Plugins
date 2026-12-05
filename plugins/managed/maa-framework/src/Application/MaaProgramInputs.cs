@@ -19,7 +19,7 @@ internal sealed class MaaProgramInputs : IAsyncDisposable
     private bool disposed;
 
     internal MaaProgramInputs(MaaRuntimePlan plan, MaaFrozenResources resources, MaaWorkerInputs inputs, MaaWorkerSecrets secrets,
-        bool initialize = false)
+        bool initialize)
     {
         this.plan = plan; this.resources = resources; this.inputs = inputs; this.secrets = secrets;
         programs = plan.Programs.Where(program => !initialize || program.Kind == "pretask").ToArray();
@@ -52,7 +52,7 @@ internal sealed class MaaProgramInputs : IAsyncDisposable
                 (identifier, token) => StartAsync(program, identifier, token))).ToArray(), RequireCurrent);
     }
     internal async Task RunPretasksAsync(IReadOnlyList<string> occurrenceIds, CancellationToken cancellation,
-        Func<string, bool, Task>? publish = null, bool retainChildren = false)
+        Func<string, bool, Task>? publish, bool retainChildren)
     {
         var selected = occurrenceIds.ToHashSet(StringComparer.Ordinal);
         var selectedPrograms = occurrenceIds.Select(id => programs.SingleOrDefault(item => item.Kind == "pretask" && item.OccurrenceId == id)

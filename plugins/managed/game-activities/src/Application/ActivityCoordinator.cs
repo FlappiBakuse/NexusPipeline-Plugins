@@ -5,7 +5,7 @@ using System.Text.Json;
 namespace NexusPipeline.Extensions.GameActivities;
 
 internal sealed class ActivityCoordinator(IActivityDocuments documents, IActivityNetwork network,
-    TimeProvider clock, IActivityImages? imageStore = null) : IAsyncDisposable
+    TimeProvider clock, IActivityImages? imageStore) : IAsyncDisposable
 {
     private const int MaximumConcurrentFeedWorkers = 4;
     private const int MaximumConcurrentCoverRequests = 4;
@@ -25,7 +25,7 @@ internal sealed class ActivityCoordinator(IActivityDocuments documents, IActivit
     private CancellationTokenRegistration activationCancellation;
     internal void StartWhenReady(Func<CancellationToken, ValueTask> waitReady, CancellationToken scopeCancellation)
     {
-        if (initialization is not null) throw new ActivityFailure("activity_already_started");
+        if (initialization is not null) throw new ActivityFailure("activity_already_started", retryAfter: null);
         activationCancellation = scopeCancellation.Register(lifetime.Cancel);
         initialization = Detached(async () => {
             await waitReady(lifetime.Token);
@@ -34,7 +34,7 @@ internal sealed class ActivityCoordinator(IActivityDocuments documents, IActivit
         });
     }
     internal Task WaitInitializedAsync(CancellationToken cancellationToken) =>
-        (initialization ?? throw new ActivityFailure("activity_not_started")).WaitAsync(cancellationToken);
+        (initialization ?? throw new ActivityFailure("activity_not_started", retryAfter: null)).WaitAsync(cancellationToken);
     private static Task Detached(Func<Task> action)
     {
         if (ExecutionContext.IsFlowSuppressed()) return Task.Run(action);
@@ -64,7 +64,7 @@ internal sealed class ActivityCoordinator(IActivityDocuments documents, IActivit
             catch (Exception error) when (error is not OutOfMemoryException)
             {
                 entry.Unsupported = true;
-                ReportFailure("feed-cache", error, sourceId: source.Id);
+                ReportFailure("feed-cache", error, sourceId: source.Id, operationId: null, secondary: null);
             }
         }
     }
@@ -84,22 +84,20 @@ internal sealed class ActivityCoordinator(IActivityDocuments documents, IActivit
                     Tick(now);
                     changed = scheduleChanged.Task;
                     deadline = covers.Values.Select(entry => (DateTimeOffset?)entry.Expires).Min();
-                    if (!Refreshing())
-                    {
-                        var next = ActivitySources.Selected(settings).Where(source => !feeds[source.Id].Unsupported)
-                            .Select(source => (DateTimeOffset?)NextCheck(source, now)).Min();
-                        if (deadline is null || next < deadline) deadline = next;
-                    }
+                    var next = Refreshing() ? null : ActivitySources.Selected(settings).Where(source => !feeds[source.Id].Unsupported)
+                        .Select(source => (DateTimeOffset?)NextCheck(source, now)).Min();
+                    if (deadline is null || next < deadline) deadline = next;
                 }
                 finally { gate.Release(); }
-                if (deadline is null) await changed.WaitAsync(lifetime.Token);
-                else
+                if (deadline is null)
                 {
-                    var remaining = deadline.Value - clock.GetUtcNow();
-                    if (remaining <= TimeSpan.Zero) continue;
-                    try { await changed.WaitAsync(remaining, clock, lifetime.Token); }
-                    catch (TimeoutException) { }
+                    await changed.WaitAsync(lifetime.Token);
+                    continue;
                 }
+                var remaining = deadline.Value - clock.GetUtcNow();
+                if (remaining <= TimeSpan.Zero) continue;
+                try { await changed.WaitAsync(remaining, clock, lifetime.Token); }
+                catch (TimeoutException) { }
             }
         }
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
@@ -144,7 +142,7 @@ internal sealed class ActivityCoordinator(IActivityDocuments documents, IActivit
             var commit = await documents.WriteAsync(operationId, "settings", expectedRevision, json, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             if (commit.OperationId != operationId || commit.Revision <= 0 || commit.Revision - 1 != expectedRevision || commit.Sha256 != sha256)
-                throw new ActivityFailure("activity_settings_commit_unverified");
+                throw new ActivityFailure("activity_settings_commit_unverified", retryAfter: null);
 
             if (commit.IsNew)
             {
@@ -153,7 +151,7 @@ internal sealed class ActivityCoordinator(IActivityDocuments documents, IActivit
             }
             else
             {
-                var current = await documents.ReadAsync("settings", cancellationToken) ?? throw new ActivityFailure("activity_settings_missing_after_commit");
+                var current = await documents.ReadAsync("settings", cancellationToken) ?? throw new ActivityFailure("activity_settings_missing_after_commit", retryAfter: null);
                 settings = ActivityJson.Read<ActivitySettings>(current.Json).Validate();
                 settingsRevision = current.Revision;
             }
@@ -188,11 +186,11 @@ internal sealed class ActivityCoordinator(IActivityDocuments documents, IActivit
             lifetime.Token.ThrowIfCancellationRequested();
             var current = await documents.ReadAsync("refresh-control", cancellationToken);
             var control = current is null ? new ActivityRefreshControl() : ActivityJson.Read<ActivityRefreshControl>(current.Json);
-            if (control.FormatVersion != 1 || control.Requests.Length > 32) throw new ActivityFailure("activity_refresh_control_unsupported");
+            if (control.FormatVersion != 1 || control.Requests.Length > 32) throw new ActivityFailure("activity_refresh_control_unsupported", retryAfter: null);
             if (control.Requests.Any(item => item.OperationId == operationId)) return;
             var now = clock.GetUtcNow();
             if (control.Requests.Any(item => now - item.AcceptedAt < TimeSpan.FromSeconds(60)))
-                throw new ActivityFailure("activity_manual_refresh_rate_limited");
+                throw new ActivityFailure("activity_manual_refresh_rate_limited", retryAfter: null);
             var selected = ActivitySources.Selected(settings).ToArray();
             var requests = control.Requests.Where(item => now - item.AcceptedAt < TimeSpan.FromHours(1)).TakeLast(31)
                 .Append(new ActivityManualRequest(operationId, now, selected.Select(s => s.Id).ToArray())).ToArray();
@@ -222,52 +220,51 @@ internal sealed class ActivityCoordinator(IActivityDocuments documents, IActivit
     }
     private async Task RefreshSourcesAsync(ActivityRefreshOperation op, CancellationTokenSource cancellation)
     {
-        using (cancellation)
+        using var ownedCancellation = cancellation;
+        var active = new List<Task>(MaximumConcurrentFeedWorkers);
+        try
         {
-            var active = new List<Task>(MaximumConcurrentFeedWorkers);
-            try
+            while (true)
             {
-                while (true)
-                {
-                    ActivitySource[] sources; Task queued;
-                    await gate.WaitAsync(cancellation.Token);
-                    try
-                    {
-                        if (feedQueued.Task.IsCompleted) feedQueued = new(TaskCreationOptions.RunContinuationsAsynchronously);
-                        queued = feedQueued.Task;
-                        sources = Enumerable.Range(0, Math.Min(MaximumConcurrentFeedWorkers - active.Count, op.Pending.Count)).Select(_ => op.Pending.Dequeue()).ToArray();
-                        if (sources.Length == 0 && active.Count == 0) op.Accepting = false;
-                    }
-                    finally { gate.Release(); }
-                    active.AddRange(sources.Select(Refresh));
-                    if (active.Count == 0) break;
-                    var completed = await Task.WhenAny(active.Append(queued));
-                    if (active.Remove(completed)) await completed;
-                }
-            }
-            catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
-            catch (Exception error) when (error is not OutOfMemoryException)
-            {
-                ReportFailure("refresh-queue", error, op.Id);
-                await gate.WaitAsync();
-                try { op.Failed++; }
-                finally { gate.Release(); }
-            }
-            finally
-            {
-                await Task.WhenAll(active);
-                await gate.WaitAsync();
+                ActivitySource[] sources; Task queued;
+                await gate.WaitAsync(cancellation.Token);
                 try
                 {
-                    if (op.Generation == generation && !lifetime.IsCancellationRequested)
-                    {
-                        op.Status = op.Failed == 0 ? "succeeded" : op.Checked == op.Failed ? "failed" : "partial";
-                        revision++;
-                        WakeScheduler();
-                    }
+                    if (feedQueued.Task.IsCompleted) feedQueued = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                    queued = feedQueued.Task;
+                    sources = Enumerable.Range(0, Math.Min(MaximumConcurrentFeedWorkers - active.Count, op.Pending.Count)).Select(_ => op.Pending.Dequeue()).ToArray();
+                    if (sources.Length == 0 && active.Count == 0) op.Accepting = false;
                 }
                 finally { gate.Release(); }
+                active.AddRange(sources.Select(Refresh));
+                if (active.Count == 0) break;
+                var completed = await Task.WhenAny(active.Append(queued));
+                if (active.Remove(completed)) await completed;
             }
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            ReportFailure("refresh-queue", error, op.Id, sourceId: null, secondary: null);
+            await gate.WaitAsync();
+            try { op.Failed++; }
+            finally { gate.Release(); }
+        }
+        finally
+        {
+            await Task.WhenAll(active);
+            await gate.WaitAsync();
+            try
+            {
+                if (op.Generation == generation && !lifetime.IsCancellationRequested)
+                {
+                    op.Status = op.Failed == 0 ? "succeeded" : "partial";
+                    if (op.Failed != 0 && op.Checked == op.Failed) op.Status = "failed";
+                    revision++;
+                    WakeScheduler();
+                }
+            }
+            finally { gate.Release(); }
         }
 
         async Task Refresh(ActivitySource source)
@@ -276,7 +273,7 @@ internal sealed class ActivityCoordinator(IActivityDocuments documents, IActivit
             catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
             catch (Exception error) when (error is not OutOfMemoryException)
             {
-                ReportFailure("refresh-worker", error, op.Id, source.Id);
+                ReportFailure("refresh-worker", error, op.Id, source.Id, secondary: null);
                 await gate.WaitAsync();
                 try { op.Failed++; }
                 finally { gate.Release(); }
@@ -316,14 +313,14 @@ internal sealed class ActivityCoordinator(IActivityDocuments documents, IActivit
         catch (Exception error) when (error is not OutOfMemoryException)
         {
             feedFailure = error;
-            failure = error as ActivityFailure ?? new ActivityFailure("activity_feed_read_failed");
+            failure = error as ActivityFailure ?? new ActivityFailure("activity_feed_read_failed", retryAfter: null);
         }
         await gate.WaitAsync(cancellationToken);
         try
         {
             cancellationToken.ThrowIfCancellationRequested(); lifetime.Token.ThrowIfCancellationRequested();
             if (op.Generation != generation || !ActivitySources.Selected(settings).Any(s => s.Id == source.Id)) return;
-            if (feedFailure is not null) ReportFailure(phase, feedFailure, op.Id, source.Id);
+            if (feedFailure is not null) ReportFailure(phase, feedFailure, op.Id, source.Id, secondary: null);
             var entry = feeds[source.Id]; var old = entry.Cache; var now = clock.GetUtcNow();
             var markers = old.BoundaryChecks.Where(pair => now - pair.Value < TimeSpan.FromDays(2)).TakeLast(1024).ToDictionary();
             foreach (var key in ActivityTimes.DueBoundaries(source, old with { Content = content ?? old.Content }, now))
@@ -349,17 +346,7 @@ internal sealed class ActivityCoordinator(IActivityDocuments documents, IActivit
                 Exception? winnerFailure = null;
                 try
                 {
-                    var winner = await documents.ReadAsync(source.DocumentName, cancellationToken);
-                    if (winner is not null)
-                    {
-                        try
-                        {
-                            var cache = ActivityJson.Read<ActivityCache>(winner.Json);
-                            entry.Cache = cache.Validate(source); entry.Revision = winner.Revision;
-                        }
-                        catch (Exception parse) when (parse is not OutOfMemoryException)
-                        { winnerFailure = parse; entry.Unsupported = true; }
-                    }
+                    winnerFailure = await ReadWinningFeedAsync(source, entry, cancellationToken);
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
                 catch (Exception lookup) when (lookup is not OutOfMemoryException) { winnerFailure = lookup; }
@@ -370,8 +357,26 @@ internal sealed class ActivityCoordinator(IActivityDocuments documents, IActivit
         finally { gate.Release(); }
     }
 
-    private static void ReportFailure(string phase, Exception error, Guid? operationId = null, string? sourceId = null,
-        Exception? secondary = null)
+    private async Task<Exception?> ReadWinningFeedAsync(ActivitySource source, ActivityCachedSource entry, CancellationToken cancellationToken)
+    {
+        var winner = await documents.ReadAsync(source.DocumentName, cancellationToken);
+        if (winner is null) return null;
+        try
+        {
+            var cache = ActivityJson.Read<ActivityCache>(winner.Json);
+            entry.Cache = cache.Validate(source);
+            entry.Revision = winner.Revision;
+            return null;
+        }
+        catch (Exception parse) when (parse is not OutOfMemoryException)
+        {
+            entry.Unsupported = true;
+            return parse;
+        }
+    }
+
+    private static void ReportFailure(string phase, Exception error, Guid? operationId, string? sourceId,
+        Exception? secondary)
     {
         try
         {
@@ -449,7 +454,7 @@ internal sealed class ActivityCoordinator(IActivityDocuments documents, IActivit
         try
         {
             if (id.Length != 64 || !id.All(Uri.IsHexDigit) || ResolveCover(id) is null)
-                throw new ActivityFailure("activity_cover_unknown");
+                throw new ActivityFailure("activity_cover_unknown", retryAfter: null);
             if (covers.TryGetValue(id, out var entry) && entry.Expires > clock.GetUtcNow() && entry.Image is { } image) return image;
             if (imageStore is not null && await imageStore.ReadAsync(id, combined.Token) is { } saved)
             {
@@ -458,21 +463,21 @@ internal sealed class ActivityCoordinator(IActivityDocuments documents, IActivit
                 Remember(id, saved);
                 return saved;
             }
-            throw new ActivityFailure("activity_cover_not_cached");
+            throw new ActivityFailure("activity_cover_not_cached", retryAfter: null);
         }
         finally { gate.Release(); }
     }
     internal async Task<ActivityImage> CoverAsync(string id, CancellationToken cancellationToken)
     {
-        if (id.Length != 64 || !id.All(Uri.IsHexDigit)) throw new ActivityFailure("activity_cover_unknown");
+        if (id.Length != 64 || !id.All(Uri.IsHexDigit)) throw new ActivityFailure("activity_cover_unknown", retryAfter: null);
         using var combined = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, lifetime.Token);
         string url; long captured;
         await gate.WaitAsync(combined.Token);
         try
         {
-            url = ResolveCover(id) ?? throw new ActivityFailure("activity_cover_unknown"); captured = generation;
+            url = ResolveCover(id) ?? throw new ActivityFailure("activity_cover_unknown", retryAfter: null); captured = generation;
             ExpireCovers(clock.GetUtcNow());
-            if (covers.TryGetValue(id, out var cached)) return cached.Image ?? throw new ActivityFailure("activity_cover_temporarily_unavailable");
+            if (covers.TryGetValue(id, out var cached)) return cached.Image ?? throw new ActivityFailure("activity_cover_temporarily_unavailable", retryAfter: null);
         }
         finally { gate.Release(); }
         await coverRequests.WaitAsync(combined.Token);
@@ -483,7 +488,7 @@ internal sealed class ActivityCoordinator(IActivityDocuments documents, IActivit
             {
                 RequireCover();
                 if (covers.TryGetValue(id, out var cached) && cached.Expires > clock.GetUtcNow())
-                    return cached.Image ?? throw new ActivityFailure("activity_cover_temporarily_unavailable");
+                    return cached.Image ?? throw new ActivityFailure("activity_cover_temporarily_unavailable", retryAfter: null);
                 if (imageStore is not null && await imageStore.ReadAsync(id, combined.Token) is { } persisted)
                 {
                     RequireCover();
@@ -499,7 +504,7 @@ internal sealed class ActivityCoordinator(IActivityDocuments documents, IActivit
                 phase = "cover-validation";
                 var mime = response.Headers.FirstOrDefault(pair => pair.Key.Equals("Content-Type", StringComparison.OrdinalIgnoreCase)).Value?.FirstOrDefault()?.Split(';')[0].Trim().ToLowerInvariant() ?? "";
                 if (response.StatusCode != 200 || response.Content.Length is < 1 or > 8388608 || ActivityCovers.MediaType(response.Content.Span, mime) is null)
-                    throw new ActivityFailure("activity_cover_content_invalid");
+                    throw new ActivityFailure("activity_cover_content_invalid", retryAfter: null);
                 await gate.WaitAsync(combined.Token);
                 try
                 {
@@ -525,13 +530,13 @@ internal sealed class ActivityCoordinator(IActivityDocuments documents, IActivit
                 try
                 {
                     RequireCover();
-                    ReportFailure(phase, error);
+                    ReportFailure(phase, error, operationId: null, sourceId: null, secondary: null);
                     covers[id] = new(null, clock.GetUtcNow() + TimeSpan.FromMinutes(1)); Interlocked.Increment(ref imageFailures);
                     WakeScheduler();
                     while (covers.Count > 128) covers.Remove(covers.MinBy(pair => pair.Value.Expires).Key);
                 }
                 finally { gate.Release(); }
-                throw new ActivityFailure("activity_cover_unavailable");
+                throw new ActivityFailure("activity_cover_unavailable", retryAfter: null);
             }
         }
         finally { coverRequests.Release(); }

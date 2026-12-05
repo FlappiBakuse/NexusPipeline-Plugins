@@ -6,7 +6,7 @@ namespace NexusPipeline.Extensions.GameCheckIn;
 
 [JsonConverter(typeof(SensitiveCaptureConverter<TajiduoCredential>))]
 internal sealed record TajiduoCredential(string AccessToken, string RefreshToken, string Uid, string DeviceId,
-    string SdkToken, string SdkUid, string? RoleId = null)
+    string SdkToken, string SdkUid, string? RoleId)
 {
     internal static TajiduoCredential Parse(ReadOnlyMemory<byte> json)
     {
@@ -67,6 +67,6 @@ internal static class ManualCredentials
         if (platform is "skland" or "skport" or "kuro") LoginCapture.RawToken(value);
         else if (platform is "cn" or "os") _ = CredentialIdentity.RequireHoyoCookie(platform, value);
         else _ = TajiduoCredential.Parse(value.AsSpan());
-        return new(value, "manual");
+        return new(value, "manual", maskedAccount: null, web: null);
     }
 }

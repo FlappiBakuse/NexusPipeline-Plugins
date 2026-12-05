@@ -97,7 +97,8 @@ export class MaaHostPorts implements MaaPorts {
   }
 
   async saveBinding(_context: SurfaceContext, profile: MaaProfile, _sourceId: string, signal: AbortSignal,
-    protectedInputs: readonly MaaProtectedEdit[] = []): Promise<void> {
+    protectedInputs?: readonly MaaProtectedEdit[]): Promise<void> {
+    if (protectedInputs === undefined) protectedInputs = [];
     await this.client.select(selectionView(profile), signal, protectedInputs);
     await this.client.read(signal).catch(() => undefined);
     profile.protectedInputs = this.client.protectedStates;
@@ -106,7 +107,7 @@ export class MaaHostPorts implements MaaPorts {
   }
 
   close(): Promise<void> { return this.client.close(); }
-  readSave(signal: AbortSignal): ReturnType<NonNullable<MaaPorts['readSave']>> { return this.client.result(signal); }
+  readSave(signal: AbortSignal): ReturnType<NonNullable<MaaPorts['readSave']>> { return this.client.result(signal, false); }
   retrySave(signal: AbortSignal): Promise<void> { return this.client.retry(signal); }
   finishSave(signal: AbortSignal): ReturnType<NonNullable<MaaPorts['finishSave']>> { return this.client.result(signal, true); }
   subscribe(listener: () => void): () => void { return this.transport.subscribe(listener); }

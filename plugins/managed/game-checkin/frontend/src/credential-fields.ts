@@ -1,6 +1,6 @@
 import { bindLocale } from '../../../frontend-ui/src/localize.js';
-import { createIdentity } from '../../../frontend-ui/src/identity.js';
-import { fieldHelp } from '../../../frontend-ui/src/field-help.js';
+import { createIdentity } from '../../../frontend-ui/src/transport-invalidations.js';
+import { fieldHelp } from '../../../frontend-ui/src/elements.js';
 import type { UiElement } from '@nexuspipeline/extension-sdk';
 import { button, confirm, type Panel } from '../../../frontend-ui/src/elements.js';
 import type { CheckInPlatform, CheckInPorts, CredentialEditor, SecretAction } from './ports.js';
@@ -48,8 +48,8 @@ export class CredentialFields {
     private readonly panel: Panel,
     private readonly ports: CheckInPorts,
     public editor: CredentialEditor,
-    private visible = true,
-    private readonly updated: (editor: CredentialEditor) => void = () => {}
+    private visible: boolean,
+    private readonly updated: (editor: CredentialEditor) => void
   ) {
     const draft = credentialDraft(panel.drafts);
     this.inputs = draft.inputs;
@@ -227,14 +227,14 @@ export class CredentialFields {
         this.timers.delete(id);
         this.actions.set(id, { action: 'clear', fieldGeneration: current.fieldGeneration });
         this.draw(id);
-      }) as UiElement<'nexus-button'>;
+      }, panel.signal) as UiElement<'nexus-button'>;
       control.disabled = clear;
       bindLocale(panel.t, panel.signal, control, 'aria-label', () => {
         control.setAttribute('aria-label', panel.t(row.platform.name) + ' · ' + panel.t('清除已保存凭据'));
       });
     }
     row.loginButton = row.platform.browserLogin?.ready ?
-      button(panel, controls, id === 'tajiduo' ? '塔吉多登录' : '浏览器登录', () => this.login(id)) : undefined;
+      button(panel, controls, id === 'tajiduo' ? '塔吉多登录' : '浏览器登录', () => this.login(id), panel.signal) : undefined;
   }
   private async read(id: string): Promise<void> {
     if (!this.ports.canReveal) return;
@@ -250,7 +250,7 @@ export class CredentialFields {
       if (!this.current(id, epoch, revision)) return;
       if (!confirmed) {
         if (!(await confirm({ ...this.panel, signal },
-          this.panel.t('凭据可用于访问账号。确认后仅当前客户端可在24小时内显示，关闭编辑器会清除已显示内容。')))) return;
+          this.panel.t('凭据可用于访问账号。确认后仅当前客户端可在24小时内显示，关闭编辑器会清除已显示内容。'), 'neutral', '确认'))) return;
         if (!this.current(id, epoch, revision)) return;
         await this.ports.confirmReveal(session, signal);
       }
@@ -307,7 +307,7 @@ export class CredentialFields {
     this.panel.say(error, true);
   }
   private clearLoginError(): void {
-    if (this.loginError && this.panel.status.message === this.panel.t(this.loginError)) this.panel.say('');
+    if (this.loginError && this.panel.status.message === this.panel.t(this.loginError)) this.panel.say('', false);
     this.loginError = undefined;
   }
   private async login(id: string): Promise<void> {
@@ -377,7 +377,7 @@ export class CredentialFields {
     this.forgetValues();
     for (const id of this.rows.keys()) this.draw(id);
   }
-  visibility(visible: boolean, leaving = false): void {
+  visibility(visible: boolean, leaving: boolean): void {
     this.visible = visible;
     if (!visible) {
       this.forgetValues();

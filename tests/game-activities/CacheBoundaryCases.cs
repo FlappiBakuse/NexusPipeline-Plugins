@@ -8,7 +8,7 @@ internal static class CacheBoundaryCases
         {
             var docs = new TestDocuments(); var net = new TestNetwork(); var clock = new TestClock();
             net.Handler = (_, _) => Task.FromResult(TestNetwork.Feed("1", "[{\"name\":\"edge\",\"startTime\":\"2026-10-25T12:25:00Z\",\"endTime\":\"2026-10-26T12:25:00Z\"}]"));
-            await using (var service = new ActivityCoordinator(docs, net, clock))
+            await using (var service = new ActivityCoordinator(docs, net, clock, imageStore: null))
             {
                 await service.InitializeAsync(default); await service.SaveAsync(Guid.NewGuid(), 0, TestActivity.Select("blue-archive"), default); await TestActivity.Idle(service);
                 var cache = TestActivity.Cache(docs);
@@ -21,14 +21,14 @@ internal static class CacheBoundaryCases
                 await service.TickAsync(default); Check.That(net.Calls.Count == 2);
                 clock.Advance(TimeSpan.FromMinutes(15)); await service.TickAsync(default); await TestActivity.Idle(service); Check.That(net.Calls.Count == 3);
             }
-            await using var restarted = new ActivityCoordinator(docs, net, clock); await restarted.InitializeAsync(default);
+            await using var restarted = new ActivityCoordinator(docs, net, clock, imageStore: null); await restarted.InitializeAsync(default);
             await restarted.TickAsync(default); Check.That(net.Calls.Count == 3 && TestActivity.Cache(docs).BoundaryChecks.Count == 2);
         });
         await run("unknown-times-do-not-schedule-guessed-boundaries", async () =>
         {
             var docs = new TestDocuments(); var net = new TestNetwork(); var clock = new TestClock();
             net.Handler = (_, _) => Task.FromResult(TestNetwork.Feed("1", "[{\"name\":\"unknown\",\"startTime\":\"2026-10-25T12:10:00\"}]"));
-            await using var service = new ActivityCoordinator(docs, net, clock); await service.InitializeAsync(default);
+            await using var service = new ActivityCoordinator(docs, net, clock, imageStore: null); await service.InitializeAsync(default);
             await service.SaveAsync(Guid.NewGuid(), 0, TestActivity.Select("blue-archive"), default); await TestActivity.Idle(service);
             clock.Advance(TimeSpan.FromMinutes(15)); await service.TickAsync(default); Check.That(net.Calls.Count == 1);
         });
@@ -36,14 +36,14 @@ internal static class CacheBoundaryCases
         {
             var docs = new TestDocuments(); docs.Values["feed-ba-cn"] = new(9, "{\"formatVersion\":2,\"feedId\":\"blue-archive/cn\"}"u8.ToArray());
             var original = docs.Values["feed-ba-cn"].Json.ToArray(); var net = new TestNetwork();
-            await using var service = new ActivityCoordinator(docs, net, new TestClock()); await service.InitializeAsync(default);
+            await using var service = new ActivityCoordinator(docs, net, new TestClock(), imageStore: null); await service.InitializeAsync(default);
             await service.SaveAsync(Guid.NewGuid(), 0, TestActivity.Select("blue-archive", "genshin-impact"), default); await TestActivity.Idle(service);
             Check.That(docs.Values["feed-ba-cn"].Json.Span.SequenceEqual(original) && net.Calls.Count == 1 && TestActivity.Cache(docs, "ys").Content is not null);
         });
         await run("unknown-settings-format-rejects-without-overwrite", async () =>
         {
             var docs = new TestDocuments(); docs.Values["settings"] = new(1, "{}"u8.ToArray());
-            await using var service = new ActivityCoordinator(docs, new TestNetwork(), new TestClock());
+            await using var service = new ActivityCoordinator(docs, new TestNetwork(), new TestClock(), imageStore: null);
             await Check.Reject(() => service.InitializeAsync(default));
             Check.That(docs.Values["settings"].Revision == 1 && docs.Values["settings"].Json.Span.SequenceEqual("{}"u8));
         });
@@ -53,7 +53,7 @@ internal static class CacheBoundaryCases
             var body = System.Text.Encoding.UTF8.GetBytes(System.Text.Encoding.UTF8.GetString(ActivityJson.Bytes(new ActivitySettings()))
                 .Replace("\"formatVersion\":1", "\"formatVersion\":1,\"FormatVersion\":1", StringComparison.Ordinal));
             docs.Values["settings"] = new(7, body);
-            await using var service = new ActivityCoordinator(docs, network, new TestClock());
+            await using var service = new ActivityCoordinator(docs, network, new TestClock(), imageStore: null);
             await Check.Reject(() => service.InitializeAsync(default));
             Check.That(docs.Writes == 0 && docs.Values["settings"].Json.Span.SequenceEqual(body) && network.Calls.Count == 0);
         });
@@ -61,7 +61,7 @@ internal static class CacheBoundaryCases
         {
             var docs = new TestDocuments(); var net = new TestNetwork();
             net.Handler = (_, _) => Task.FromResult(TestNetwork.Feed(cover: "https://i0.hdslb.com/fixture.png"));
-            await using var service = new ActivityCoordinator(docs, net, new TestClock()); await service.InitializeAsync(default);
+            await using var service = new ActivityCoordinator(docs, net, new TestClock(), imageStore: null); await service.InitializeAsync(default);
             await service.SaveAsync(Guid.NewGuid(), 0, TestActivity.Select("blue-archive"), default); await TestActivity.Idle(service);
             Check.That(net.Calls.Count == 1 && net.Calls[0].Host == "starrailassistant.top" && TestActivity.Cache(docs).Content?.Overview.CoverUrl is not null);
         });
@@ -69,7 +69,7 @@ internal static class CacheBoundaryCases
         {
             var docs = new TestDocuments(); var net = new TestNetwork(); var clock = new TestClock(); const string url = "https://i0.hdslb.com/fixture.png";
             net.Handler = (_, _) => Task.FromResult(TestNetwork.Feed(cover: url));
-            await using var service = new ActivityCoordinator(docs, net, clock); await service.InitializeAsync(default);
+            await using var service = new ActivityCoordinator(docs, net, clock, imageStore: null); await service.InitializeAsync(default);
             await service.SaveAsync(Guid.NewGuid(), 0, TestActivity.Select("blue-archive"), default); await TestActivity.Idle(service);
             var id = ActivityCovers.Identity(url)!; net.Handler = (_, _) => Task.FromResult(TestNetwork.Image([137, 80, 78, 71, 13, 10, 26, 10]));
             var image = await service.CoverAsync(id, default); Check.That(image.ContentType == "image/png" && net.MaximumBytes == 8388608);
@@ -87,7 +87,7 @@ internal static class CacheBoundaryCases
             var docs = new TestDocuments(); var net = new TestNetwork(); var clock = new TestClock();
             const string url = "https://yh.wanmei.com/cover.jpg";
             net.Handler = (_, _) => Task.FromResult(TestNetwork.Feed(cover: url));
-            await using var service = new ActivityCoordinator(docs, net, clock); await service.InitializeAsync(default);
+            await using var service = new ActivityCoordinator(docs, net, clock, imageStore: null); await service.InitializeAsync(default);
             await service.SaveAsync(Guid.NewGuid(), 0, TestActivity.Select("blue-archive"), default); await TestActivity.Idle(service);
             var id = ActivityCovers.Identity(url)!;
             net.Handler = (_, _) => throw new IOException("transient-cover-failure");
@@ -108,7 +108,7 @@ internal static class CacheBoundaryCases
         {
             var docs = new TestDocuments(); var net = new TestNetwork(); const string url = "https://i0.hdslb.com/large.png";
             net.Handler = (_, _) => Task.FromResult(TestNetwork.Feed(cover: url));
-            await using var service = new ActivityCoordinator(docs, net, new TestClock()); await service.InitializeAsync(default);
+            await using var service = new ActivityCoordinator(docs, net, new TestClock(), imageStore: null); await service.InitializeAsync(default);
             await service.SaveAsync(Guid.NewGuid(), 0, TestActivity.Select("blue-archive"), default); await TestActivity.Idle(service);
             net.Handler = (_, _) => Task.FromResult(TestNetwork.Image(new byte[8388609]));
             await Check.Reject(() => service.CoverAsync(ActivityCovers.Identity(url)!, default));

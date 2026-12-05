@@ -69,7 +69,7 @@ internal sealed class NativeCases(string runtimeReceipt, string root)
     {
         var inputs = new FixtureInputs(runtimeReceipt, root, overlay ? [Path.Combine(root, "base"), Path.Combine(root, "overlay")] : [Path.Combine(root, "base")]);
         var controller = new NoInputController(image);
-        return (new(inputs, controller, Budget, TimeSpan.FromSeconds(10), clock: clock), inputs, controller);
+        return (new(inputs, controller, Budget, TimeSpan.FromSeconds(10), clock: clock, outputScope: null, payloadFactory: null, agents: null), inputs, controller);
     }
     private static MaaSessionTask TaskRow(string id, string entry = "Success", int repeat = 1, string pipeline = "{}") =>
         new(id, "source:" + id, entry, Encoding.UTF8.GetBytes(pipeline), repeat);
@@ -225,7 +225,7 @@ internal sealed class NativeCases(string runtimeReceipt, string root)
     {
         var inputs = new FixtureInputs(runtimeReceipt, root, [Path.Combine(root, "base")]);
         var port = new NoInputController(image) { IgnoreCancellation = true };
-        var session = new MaaTaskSession(inputs, port, Budget, TimeSpan.FromMilliseconds(200));
+        var session = new MaaTaskSession(inputs, port, Budget, TimeSpan.FromMilliseconds(200), outputScope: null, clock: null, payloadFactory: null, agents: null);
         await session.InitializeAsync(default);
         using var entered = new ManualResetEventSlim(); using var release = new ManualResetEventSlim();
         port.CaptureEntered = entered; port.CaptureRelease = release;
@@ -241,7 +241,7 @@ internal sealed class NativeCases(string runtimeReceipt, string root)
     {
         var inputs = new FixtureInputs(runtimeReceipt, root, [Path.Combine(root, "unsafe")]);
         var port = new NoInputController(image);
-        await using var session = new MaaTaskSession(inputs, port, Budget, TimeSpan.FromSeconds(5));
+        await using var session = new MaaTaskSession(inputs, port, Budget, TimeSpan.FromSeconds(5), outputScope: null, clock: null, payloadFactory: null, agents: null);
         await Reject(() => session.InitializeAsync(default), "maa_native_action_requires_host_owner:Command");
         Check(session.IsDrained && inputs.Disposed && port.Disposed && port.Captures == 0 && port.Actions == 0);
     }

@@ -11,10 +11,10 @@ internal static class ActivityTimes
         RegexOptions.CultureInvariant | RegexOptions.IgnoreCase, TimeSpan.FromMilliseconds(100));
     private static readonly Regex Offset = new(@"(?:Z|[+-]\d{2}:?\d{2})$",
         RegexOptions.CultureInvariant | RegexOptions.IgnoreCase, TimeSpan.FromMilliseconds(100));
-    internal static ActivityTimePoint? Parse(string? raw, ActivitySource? source = null)
+    internal static ActivityTimePoint? Parse(string? raw, ActivitySource? source)
     {
         if (string.IsNullOrWhiteSpace(raw)) return null;
-        if (raw.Length > 256) throw new ActivityFailure("activity_time_too_long");
+        if (raw.Length > 256) throw new ActivityFailure("activity_time_too_long", retryAfter: null);
         var text = raw.Trim();
         var explicitOffset = Offset.IsMatch(text);
         var fallback = source?.DefaultOffsetMinutes;

@@ -3,22 +3,22 @@ using System.Text.Json.Nodes;
 namespace NexusPipeline.Extensions.MaaFramework;
 
 internal sealed record MaaPiProject(string InterfacePath, JsonObject Declaration, JsonObject Translations,
-    MaaSourceProof[] Sources, string SourceFingerprint, string ClientKind = "project")
+    MaaSourceProof[] Sources, string SourceFingerprint, string ClientKind)
 {
     internal string CompilationFingerprint => Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(
         System.Text.Encoding.UTF8.GetBytes("nexus.maa.pi/1\n" + ClientKind + "\n" + SourceFingerprint + "\n" + Declaration.ToJsonString())));
-    internal JsonObject[] Tasks => MaaJson.Objects(Declaration["task"]);
+    internal JsonObject[] Tasks => MaaJson.Objects(Declaration["task"], singleton: false);
     internal JsonObject Options => Declaration["option"] as JsonObject ?? new();
-    internal JsonObject Select(string field, string name) => MaaJson.Objects(Declaration[field]).SingleOrDefault(item => MaaJson.Required(item, "name") == name)
+    internal JsonObject Select(string field, string name) => MaaJson.Objects(Declaration[field], singleton: false).SingleOrDefault(item => MaaJson.Required(item, "name") == name)
         ?? throw new MaaInputFailure("maa_selection_missing:" + field);
 }
-internal sealed class MaaPiCompiler(MaaSourceSet sources, string clientKind = "project")
+internal sealed class MaaPiCompiler(MaaSourceSet sources, string clientKind)
 {
     private readonly HashSet<string> stack = new(StringComparer.OrdinalIgnoreCase);
     private MaaSourceSet reader = sources.Fork();
     private CancellationToken cancellation;
     private string root = "";
-    internal MaaPiProject Compile(string interfacePath, string language = "zh_cn", CancellationToken cancellationToken = default)
+    internal MaaPiProject Compile(string interfacePath, string language, CancellationToken cancellationToken)
     {
         cancellation = cancellationToken; cancellation.ThrowIfCancellationRequested();
         if (clientKind is not ("project" or "mxu" or "mfa" or "cfa" or "maapicli")) throw new MaaInputFailure("maa_client_kind_unknown");
@@ -54,7 +54,7 @@ internal sealed class MaaPiCompiler(MaaSourceSet sources, string clientKind = "p
     }
     private static void ValidateNames(JsonObject declaration, string field)
     {
-        var names = MaaJson.Objects(declaration[field]).Select(item => MaaJson.Required(item, "name")).ToArray();
+        var names = MaaJson.Objects(declaration[field], singleton: false).Select(item => MaaJson.Required(item, "name")).ToArray();
         if (names.Length != names.Distinct(StringComparer.Ordinal).Count()) throw new MaaInputFailure("maa_ambiguous_name:" + field);
     }
 }

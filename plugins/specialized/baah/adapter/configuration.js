@@ -67,25 +67,25 @@ function baahIntents(input, config) {
 
 function baahConfiguration(input, config) {
   const diagnostics = [], automatic = [];
-  const add = (code, resourceId = 'main', severity = 'blocking') => diagnostics.push({ code, resourceId, severity });
+  const add = (code, resourceId, severity) => diagnostics.push({ code, resourceId, severity });
   const propose = (resource, selector, expected, value) => {
     if (input.configurationIntents?.length || !Number.isSafeInteger(resource?.revision) || resource.revision < 1) return;
     automatic.push({ format: 'nexus.config.patch', version: 1, operationId: input.operationId, resourceId: resource.resourceId,
       sourceSha256: resource.sha256, expectedRevision: resource.revision, edits: [{ selector, expected, value }] });
   };
   if (config.pipeline.TASK_PIPELINE.some(name => !baahOwn(BAAH_CLASSES, name))) add('baah_unknown_pipeline_task', 'main', 'warning');
-  if (!config.software) add('baah_software_configuration_required');
+  if (!config.software) add('baah_software_configuration_required', 'main', 'blocking');
   else if (config.softwareDocument.SAVE_LOG_TO_FILE !== true) {
-    add('baah_file_logging_required', 'software-config');
+    add('baah_file_logging_required', 'software-config', 'blocking');
     if (config.softwareDocument.SAVE_LOG_TO_FILE === false) propose(config.software, ['SAVE_LOG_TO_FILE'], false, true);
   }
   const document = config.document;
-  if (document.POST_COMMAND !== undefined && typeof document.POST_COMMAND !== 'string') add('baah_post_command_invalid');
+  if (document.POST_COMMAND !== undefined && typeof document.POST_COMMAND !== 'string') add('baah_post_command_invalid', 'main', 'blocking');
   else if (document.POST_COMMAND) { add('baah_post_command_requires_host_policy', 'main', 'warning'); propose(config.resource, ['POST_COMMAND'], document.POST_COMMAND, ''); }
-  if (document.TARGET_IP_PATH !== undefined && (typeof document.TARGET_IP_PATH !== 'string' || !document.TARGET_IP_PATH)) add('baah_target_ip_invalid');
-  if (document.TARGET_PORT !== undefined && (!Number.isInteger(document.TARGET_PORT) || document.TARGET_PORT < 1 || document.TARGET_PORT > 65535)) add('baah_target_port_invalid');
+  if (document.TARGET_IP_PATH !== undefined && (typeof document.TARGET_IP_PATH !== 'string' || !document.TARGET_IP_PATH)) add('baah_target_ip_invalid', 'main', 'blocking');
+  if (document.TARGET_PORT !== undefined && (!Number.isInteger(document.TARGET_PORT) || document.TARGET_PORT < 1 || document.TARGET_PORT > 65535)) add('baah_target_port_invalid', 'main', 'blocking');
   if (document.ADB_DIRECT_USE_SERIAL_NUMBER === true) add('baah_direct_adb_serial_not_endpoint_proof', 'main', 'warning');
-  else if (document.ADB_DIRECT_USE_SERIAL_NUMBER !== undefined && typeof document.ADB_DIRECT_USE_SERIAL_NUMBER !== 'boolean') add('baah_adb_mode_invalid');
+  else if (document.ADB_DIRECT_USE_SERIAL_NUMBER !== undefined && typeof document.ADB_DIRECT_USE_SERIAL_NUMBER !== 'boolean') add('baah_adb_mode_invalid', 'main', 'blocking');
   const intents = baahIntents(input, config);
   return { diagnostics, configPatches: intents.length ? intents : automatic };
 }

@@ -67,7 +67,8 @@ function maasObserve(input, config, tasks) {
       state.rows[cursor.index].started++; state.active = cursor.index;
     } else if (/^(?:任务已全部完成！|任務已全部完成！|All tasks have been completed!|すべてのタスクが完了しました！)(?:\s*$|\s*\(.*$)/.test(text)) {
       close(); state.monitorInvalid ||= state.terminal; state.terminal = true; state.failedTerminal = false;
-      if (!state.broken) for (const { count, index } of expected)
+      if (state.broken) continue;
+      for (const { count, index } of expected)
         if (state.rows[index].started === count && state.rows[index].closed === count) state.rows[index].proven = true;
     } else if (['任务运行失败！', '任務運行失敗！', 'Task execution failed!', 'タスクの実行に失敗しました！'].includes(text)) {
       // The queue summary can follow successful tasks that ran after a named failure.

@@ -5,7 +5,7 @@ using System.Text.Json.Serialization;
 namespace NexusPipeline.Extensions.GameCheckIn;
 
 [JsonConverter(typeof(SensitiveCaptureConverter<CredentialWebSession>))]
-internal sealed record CredentialWebSession(string Platform, string? DeviceId = null, string? DistinctId = null)
+internal sealed record CredentialWebSession(string Platform, string? DeviceId, string? DistinctId)
 {
     internal void Validate()
     {
@@ -25,7 +25,7 @@ internal sealed class CredentialMaterial : IDisposable
     internal string Source { get; }
     internal string? MaskedAccount { get; }
     internal CredentialWebSession? Web { get; }
-    internal CredentialMaterial(ReadOnlySpan<char> value, string source, string? maskedAccount = null, CredentialWebSession? web = null)
+    internal CredentialMaterial(ReadOnlySpan<char> value, string source, string? maskedAccount, CredentialWebSession? web)
     {
         if (source is not ("manual" or "browser") || value.IsWhiteSpace() || Encoding.UTF8.GetByteCount(value) > 16384 ||
             value.Contains('\r') || value.Contains('\n') || maskedAccount?.Length > 128 || source == "manual" && web is not null)
@@ -91,4 +91,15 @@ internal sealed class SensitiveCaptureConverter<T> : JsonConverter<T>
         throw new NotSupportedException("credential_capture_requires_memory_owner");
     public override void Write(Utf8JsonWriter writer, T value, JsonSerializerOptions options) =>
         throw new NotSupportedException("credential_capture_requires_memory_owner");
+}
+
+internal static class CredentialCharacters
+{
+    internal static bool Cookie(ReadOnlySpan<char> value)
+    {
+        if (value.IsEmpty) return false;
+        foreach (var character in value)
+            if (character is < '!' or > '~' or '"' or '\\' or ',' or ';') return false;
+        return true;
+    }
 }

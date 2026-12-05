@@ -46,3 +46,14 @@ internal sealed class SdkCheckInWork(IWorkTasks tasks, ICheckInPersistence persi
         { throw new CheckInFailure("checkin_host_clock_invalid"); }
     }
 }
+
+internal sealed class SdkCheckInExecution(IWorkTasks tasks, IWorkEffects effects) : ICheckInExecutionPorts
+{
+    public ICheckInEffects Effects(Guid taskId, string platform, long expectedSecretRevision)
+    {
+        if (taskId == Guid.Empty) throw new CheckInFailure("checkin_task_not_found");
+        return new SdkCheckInEffects(effects, tasks, taskId, platform, expectedSecretRevision);
+    }
+    public ValueTask<bool> IsStoppedAsync(Guid taskId, Guid runId, Guid attemptId, CancellationToken cancellationToken) =>
+        tasks.HasStoppedAsync(SdkCheckInWork.ProviderId, taskId, runId, attemptId, cancellationToken);
+}

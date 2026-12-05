@@ -1,13 +1,13 @@
 'use strict';
 
-function okwwRecordOutcome(state, id, outcome, reasonCode, completionKind = 'completed') {
+function okwwRecordOutcome(state, id, outcome, reasonCode, completionKind) {
   if (state.results[id]?.state === 'failed' || outcome === 'succeeded' && state.results[id]?.completionKind === 'satisfied') return;
   state.results[id] = { state: outcome, reasonCode, completionKind };
 }
 
 function okwwChildLine(state, config, log) {
   const enabled = id => config.rows.some(row => row.id === id && row.enabled);
-  const fail = (id, reason) => { if (enabled(id)) okwwRecordOutcome(state, id, 'failed', reason); };
+  const fail = (id, reason) => { if (enabled(id)) okwwRecordOutcome(state, id, 'failed', reason, 'completed'); };
   if (!state.started) return;
   if (log.owner === 'DailyTask') {
     if (log.level === 'ERROR') {
@@ -38,7 +38,7 @@ function okwwChildLine(state, config, log) {
   if (log.owner === 'MergeEchoTask' && enabled('merge')) {
     if (log.level === 'ERROR' && log.message.startsWith('can not open bag with hotkey ')) fail('merge', 'okww_merge_bag_unavailable');
     if (log.level === 'INFO' && log.message === 'All full batches of discarded Echoes have been merged.')
-      okwwRecordOutcome(state, 'merge', 'succeeded', 'okww_merge_full_batches_completed');
+      okwwRecordOutcome(state, 'merge', 'succeeded', 'okww_merge_full_batches_completed', 'completed');
   }
   if (log.owner === 'GardenTask' && enabled('garden') && log.level === 'INFO' && log.message === '乐园任务完成, 已达到上限')
     okwwRecordOutcome(state, 'garden', 'succeeded', 'okww_garden_target_satisfied', 'satisfied');
@@ -83,7 +83,7 @@ function okwwObserve(input, config, tasks) {
       state.active = true; state.started = true; state.completed = false;
     }
     if (log.owner === 'TaskExecutor' && log.level === 'ERROR' && /^📅 Daily Task exception stopped(?: |$)/.test(log.message)) {
-      state.aborted = true; state.active = false; okwwRecordOutcome(state, 'daily', 'failed', 'okww_daily_executor_exception');
+      state.aborted = true; state.active = false; okwwRecordOutcome(state, 'daily', 'failed', 'okww_daily_executor_exception', 'completed');
     }
     if (!state.active && !state.completed) continue;
     okwwChildLine(state, config, log);

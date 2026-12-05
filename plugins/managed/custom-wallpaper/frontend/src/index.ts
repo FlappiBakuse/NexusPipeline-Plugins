@@ -107,7 +107,7 @@ function createRuntime(ports: WallpaperPorts, signal: AbortSignal) {
         const readDueState = () => {
           if (signal.aborted || timer !== scheduled) return;
           timer = undefined;
-          void refresh().catch(() => {});
+          void refresh(() => ports.readState(signal)).catch(() => {});
         };
         if (inFlight) void inFlight.then(readDueState, readDueState);
         else readDueState();
@@ -142,7 +142,7 @@ function createRuntime(ports: WallpaperPorts, signal: AbortSignal) {
           .readAsset(asset.id, owner)
           .then((blob) => {
             owner.throwIfAborted();
-            return boundedImage(blob);
+            return boundedImage(blob, 8 * 1024 * 1024);
           })
           .then((blob) => {
             owner.throwIfAborted();
@@ -163,7 +163,7 @@ function createRuntime(ports: WallpaperPorts, signal: AbortSignal) {
       }
     }
   };
-  const refresh = (readState = () => ports.readState(signal)) => {
+  const refresh = (readState: () => Promise<WallpaperState>) => {
     if (inFlight) return inFlight;
     const pending = (async () => {
       try {
@@ -195,7 +195,7 @@ function createRuntime(ports: WallpaperPorts, signal: AbortSignal) {
         error = 'wallpaper_state_unavailable';
         if (state) listeners.forEach(listener => listener(state!));
       });
-      void refresh().catch(() => {});
+      void refresh(() => ports.readState(signal)).catch(() => {});
     } else {
       if (timer) clearTimeout(timer);
       timer = undefined;
@@ -249,7 +249,7 @@ function createRuntime(ports: WallpaperPorts, signal: AbortSignal) {
       if (appearanceVisible === visible) return;
       appearanceVisible = visible;
       observeVisibility();
-      if (visible) void refresh().catch(() => {});
+      if (visible) void refresh(() => ports.readState(signal)).catch(() => {});
     },
     setSettingsVisible(visible: boolean) {
       settingsVisible = visible;

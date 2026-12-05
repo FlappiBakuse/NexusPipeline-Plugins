@@ -2,7 +2,7 @@ import { bindLocale } from '../../../frontend-ui/src/localize.js';
 import type { UiElement } from '@nexuspipeline/extension-sdk';
 import { button, type Panel } from '../../../frontend-ui/src/elements.js';
 import { boundedImage, decodeBoundedImage } from '../../../frontend-ui/src/image-bound.js';
-import { fieldHelp } from '../../../frontend-ui/src/field-help.js';
+import { fieldHelp } from '../../../frontend-ui/src/elements.js';
 import { derivePalette } from './palette.js';
 import type { WallpaperPorts, WallpaperState } from './ports.js';
 
@@ -54,7 +54,7 @@ export class WallpaperAssets {
     const uploadText = () => { this.uploadStatus.textContent = this.uploading ? panel.t('正在上传…') : ''; };
     bindLocale(panel.t, panel.signal, this.uploadStatus, 'textContent', uploadText);
     uploadRow.append(picker, this.uploadStatus);
-    this.help = fieldHelp(panel, picker, () => this.uploadHelp());
+    this.help = fieldHelp(panel, picker, () => this.uploadHelp(this.state()?.limits), panel.signal);
     this.list.className = 'wallpaper-list';
     bindLocale(panel.t, panel.signal, this.list, 'aria-label', () => {
       this.list.setAttribute('aria-label', panel.t('壁纸顺序'));
@@ -118,10 +118,10 @@ export class WallpaperAssets {
     this.list.ids = ids;
     if (ids.length) this.empty.remove();
     else this.list.append(this.empty);
-    this.help.content = this.uploadHelp(state.limits);
+    this.help.content = this.uploadHelp(state.limits === undefined ? this.state()?.limits : state.limits);
   }
 
-  private uploadHelp(limits = this.state()?.limits): string {
+  private uploadHelp(limits: WallpaperState['limits']): string {
     const { maxAssetBytes, maxAssets, maxTotalBytes } = limits ??
       { maxAssetBytes: 8388608, maxAssets: 32, maxTotalBytes: 268435456 };
     return this.panel.t('JPEG、PNG、WebP，单张最大 {size} KB').replace('{size}', String(Math.floor(maxAssetBytes / 1024))) +
@@ -172,7 +172,7 @@ export class WallpaperAssets {
         control.busy = false;
         bindLocale(panel.t, panel.signal, control, 'textContent', () => { control.textContent = panel.t('删除'); });
       }
-    }) as UiElement<'nexus-button'>;
+    }, panel.signal) as UiElement<'nexus-button'>;
     remove.tone = 'danger';
     return { element, picture, owner, fingerprint };
   }
@@ -192,23 +192,25 @@ export class WallpaperAssets {
     }
   }
   private async load(id: string, generation: number): Promise<void> {
+    const row = this.rows.get(id);
+    const asset = this.state()?.assets.find((item) => item.id === id);
+    if (!row || !asset) return;
+    const signal = AbortSignal.any([this.panel.signal, this.request.signal, row.owner.signal]);
     try {
-      const row = this.rows.get(id),
-        asset = this.state()?.assets.find((item) => item.id === id);
-      if (!row || !asset) return;
       const cached = this.images.get(id);
       if (cached?.size === asset.sizeBytes) {
         row.picture.src = cached.url;
         return;
       }
-      const signal = AbortSignal.any([this.panel.signal, this.request.signal, row.owner.signal]);
-      const blob = await boundedImage(await this.ports.readAsset(id, signal));
+      const blob = await boundedImage(await this.ports.readAsset(id, signal), 8 * 1024 * 1024);
       if (!this.panel.alive() || !this.visible || generation !== this.generation || signal.aborted) return;
       const url = URL.createObjectURL(blob);
       this.images.set(id, { size: asset.sizeBytes, url });
       row.picture.src = url;
     } catch {
-      /* The filename remains usable when a thumbnail cannot be read. */
+      if (signal.aborted || generation !== this.generation) return;
+      row.picture.removeAttribute('src');
+      this.release(id);
     }
   }
   private release(id: string): void {
@@ -252,12 +254,12 @@ export class WallpaperAssets {
   }
   private async uploadFile(file: File): Promise<void> {
     this.validate(file);
-    const bitmap = await decodeBoundedImage(file);
+    const bitmap = await decodeBoundedImage(file, 8 * 1024 * 1024);
     let palette: ReturnType<typeof derivePalette> | undefined;
     try {
       if (!this.panel.alive()) return;
-      if (bitmap.height > bitmap.width) this.panel.say('该图片可能在电脑上显示效果不佳');
-      try { palette = derivePalette(bitmap); } catch { /* Upload can still complete without a palette. */ }
+      if (bitmap.height > bitmap.width) this.panel.say('该图片可能在电脑上显示效果不佳', false);
+      try { palette = derivePalette(bitmap); } catch { palette = undefined; }
     } finally { bitmap.close(); }
     const prior = new Set(this.state()?.assets.map(asset => asset.id));
     const next = await this.ports.uploadAsset(file, this.panel.signal);
@@ -270,7 +272,9 @@ export class WallpaperAssets {
         await this.publish(await this.ports.savePalette(added.id, palette, this.panel.signal));
         return;
       }
-    } catch { /* The asset is already published. */ }
+    } catch {
+      if (this.panel.signal.aborted) return;
+    }
     if (this.panel.alive()) this.panel.say('壁纸已上传，配色稍后生成', true);
   }
   private validate(file: File): void {

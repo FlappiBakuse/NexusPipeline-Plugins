@@ -14,7 +14,7 @@ internal static class BundleCases
         var duplicate = instance["tasks"]![0]!.DeepClone(); duplicate["id"] = "task-2";
         duplicate["enabled"] = false; duplicate["enabledByController"]!["PC"] = false;
         instance["tasks"]!.AsArray().Add(duplicate);
-        return new([CompilerFixture.Input("assets/interface.json", pi.ToJsonString()), CompilerFixture.Input("config/mxu.json", source.ToJsonString())]);
+        return new([CompilerFixture.Input("assets/interface.json", pi.ToJsonString()), CompilerFixture.Input("config/mxu.json", source.ToJsonString())], knownPaths: null, observationFingerprint: "", configurationBindings: null);
     }
     internal static void Assert(bool value) { if (!value) throw new InvalidOperationException("bundle_assertion_failed"); }
     internal static void Reject(Action action)
@@ -22,14 +22,14 @@ internal static class BundleCases
     internal static void Run(Action<string, Action> run)
     {
         run("bundle-binds-full-pi-profile-progress-semantic-and-ordered-duplicate-occurrences", () => {
-            var sources = Sources(); var bundle = MaaCompilationBundle.Build(sources, Selection);
+            var sources = Sources(); var bundle = MaaCompilationBundle.Build(sources, Selection, maximumExecutionBytes: 262144, cancellationToken: CancellationToken.None);
             var view = MaaJson.Read(bundle.Execution); var full = MaaJson.Read(bundle.Artifact);
-            var plan = MaaRuntimePlan.Read(bundle.Artifact, bundle.Pi.Artifact, JsonSerializer.Deserialize<JsonElement>(bundle.Execution));
+            var plan = MaaRuntimePlan.Read(bundle.Artifact, bundle.Pi.Artifact, JsonSerializer.Deserialize<JsonElement>(bundle.Execution), cancellation: CancellationToken.None);
             Assert(plan.Fingerprint == bundle.SemanticFingerprint);
             var index = MaaJson.Read(bundle.Index);
             Assert(index["artifact"]!["sha256"]!.GetValue<string>() == bundle.ArtifactSha256 &&
                 index["execution"]!["sha256"]!.GetValue<string>() == bundle.ExecutionSha256 && bundle.Index.Length <= 65536);
-            var rows = MaaJson.Objects(view["Tasks"]); var semantic = MaaJson.Objects(full["semantic"]!["Tasks"]);
+            var rows = MaaJson.Objects(view["Tasks"], singleton: false); var semantic = MaaJson.Objects(full["semantic"]!["Tasks"], singleton: false);
             Assert(rows.Length == 2 && rows[0]["Id"]!.GetValue<string>() != rows[1]["Id"]!.GetValue<string>() &&
                 rows[0]["Name"]!.GetValue<string>() == rows[1]["Name"]!.GetValue<string>() &&
                 rows[0]["Order"]!.GetValue<int>() == 0 && rows[1]["Order"]!.GetValue<int>() == 1 &&
@@ -53,8 +53,8 @@ internal static class BundleCases
             {
                 var sources = CompilerFixture.Sources(fixture.Inputs);
                 var selection = new MaaCompilationSelection("assets/interface.json", fixture.Kind, "zh_cn", new(fixture.Kind, fixture.Path, fixture.Id));
-                var bundle = MaaCompilationBundle.Build(sources, selection); var view = MaaJson.Read(bundle.Execution);
-                var plan = MaaRuntimePlan.Read(bundle.Artifact, bundle.Pi.Artifact, JsonSerializer.Deserialize<JsonElement>(bundle.Execution));
+                var bundle = MaaCompilationBundle.Build(sources, selection, maximumExecutionBytes: 262144, cancellationToken: CancellationToken.None); var view = MaaJson.Read(bundle.Execution);
+                var plan = MaaRuntimePlan.Read(bundle.Artifact, bundle.Pi.Artifact, JsonSerializer.Deserialize<JsonElement>(bundle.Execution), cancellation: CancellationToken.None);
                 var selected = plan.Select([MaaJson.Required(view["Tasks"]![0]!.AsObject(), "Id")]);
                 Assert(selected.Single().RepeatCount == (fixture.Kind == "mfa" ? 2 : 1));
             }
@@ -62,22 +62,22 @@ internal static class BundleCases
         run("bundle-source-identity-and-available-source-set-are-part-of-frozen-input", () => {
             var same = new[] { CompilerFixture.Input("assets/interface.json", CompilerFixture.Interface().ToJsonString()),
                 CompilerFixture.Input("config/mxu.json", CompilerFixture.Mxu().ToJsonString()) };
-            var original = MaaCompilationBundle.Build(new MaaSourceSet(same), Selection);
-            var changedIdentity = MaaCompilationBundle.Build(new MaaSourceSet([same[0] with { Identity = "other-physical-file" }, same[1]]), Selection);
-            var additionalPath = MaaCompilationBundle.Build(new MaaSourceSet([.. same, CompilerFixture.Input("config/previously-missing.json", "{}")]), Selection);
+            var original = MaaCompilationBundle.Build(new MaaSourceSet(same, knownPaths: null, observationFingerprint: "", configurationBindings: null), Selection, maximumExecutionBytes: 262144, cancellationToken: CancellationToken.None);
+            var changedIdentity = MaaCompilationBundle.Build(new MaaSourceSet([same[0] with { Identity = "other-physical-file" }, same[1]], knownPaths: null, observationFingerprint: "", configurationBindings: null), Selection, maximumExecutionBytes: 262144, cancellationToken: CancellationToken.None);
+            var additionalPath = MaaCompilationBundle.Build(new MaaSourceSet([.. same, CompilerFixture.Input("config/previously-missing.json", "{}")], knownPaths: null, observationFingerprint: "", configurationBindings: null), Selection, maximumExecutionBytes: 262144, cancellationToken: CancellationToken.None);
             Assert(changedIdentity.SourceFingerprint != original.SourceFingerprint && changedIdentity.SnapshotFingerprint != original.SnapshotFingerprint);
             Assert(additionalPath.SourceFingerprint == original.SourceFingerprint && additionalPath.SnapshotFingerprint != original.SnapshotFingerprint);
             Assert(changedIdentity.ArtifactSha256 != original.ArtifactSha256 && additionalPath.ArtifactSha256 != original.ArtifactSha256);
         });
         run("bundle-execution-and-complete-closure-budgets-reject-without-truncation", () => {
-            var sources = Sources(); Reject(() => MaaCompilationBundle.Build(sources, Selection, 1));
+            var sources = Sources(); Reject(() => MaaCompilationBundle.Build(sources, Selection, 1, cancellationToken: CancellationToken.None));
             Reject(() => MaaCompilationBundle.Serialize(new { value = new string('x', 16384) }, 16384));
-            var bundle = MaaCompilationBundle.Build(sources, Selection);
+            var bundle = MaaCompilationBundle.Build(sources, Selection, maximumExecutionBytes: 262144, cancellationToken: CancellationToken.None);
             var view = JsonSerializer.Deserialize<JsonElement>(bundle.Execution);
-            Reject(() => MaaRuntimePlan.Read(new byte[MaaCompilationBundle.MaximumBundleBytes + 1], bundle.Pi.Artifact, view));
+            Reject(() => MaaRuntimePlan.Read(new byte[MaaCompilationBundle.MaximumBundleBytes + 1], bundle.Pi.Artifact, view, cancellation: CancellationToken.None));
             var largerView = MaaJson.Read(bundle.Execution);
             largerView["unexpected"] = new string('x', MaaCompilationBundle.MaximumExecutionBytes);
-            Reject(() => MaaRuntimePlan.Read(bundle.Artifact, bundle.Pi.Artifact, JsonSerializer.SerializeToElement(largerView)));
+            Reject(() => MaaRuntimePlan.Read(bundle.Artifact, bundle.Pi.Artifact, JsonSerializer.SerializeToElement(largerView), cancellation: CancellationToken.None));
         });
     }
 }

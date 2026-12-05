@@ -30,7 +30,7 @@ internal static class EditorCases
         var inputs = new[] { CompilerFixture.Input("assets/interface.json", pi.ToJsonString()), CompilerFixture.Input("config/mxu.json", config.ToJsonString()),
             CompilerFixture.Input("assets/locale.json", new JsonObject { ["project.description"] = "public-description", ["task.label"] = "public-task", ["plain.label"] = "public-input",
                 ["unreferenced"] = "TRANSLATION_PRIVATE_SENTINEL", ["private-object"] = new JsonObject { ["secret"] = "LOCALE_PRIVATE_SENTINEL" } }.ToJsonString()) };
-        return MaaCompilationBundle.Build(new(inputs, configurationBindings: [new("config/mxu.json", "main", 7, inputs[1].Sha256, "", 1, new('a', 64), new('b', 64))]), BundleCases.Selection);
+        return MaaCompilationBundle.Build(new(inputs, configurationBindings: [new("config/mxu.json", "main", 7, inputs[1].Sha256, "", 1, new('a', 64), new('b', 64))], knownPaths: null, observationFingerprint: ""), BundleCases.Selection, maximumExecutionBytes: 262144, cancellationToken: CancellationToken.None);
     }
     internal static void Run(Action<string, Action> run)
     {
@@ -38,8 +38,8 @@ internal static class EditorCases
             var pi = CompilerFixture.Interface(); pi["option"]!["Mode"]!.AsObject().Remove("default_case");
             var config = CompilerFixture.Mxu(); config["instances"]![0]!["tasks"]![0]!["optionValues"] = new JsonObject();
             var bundle = MaaCompilationBundle.Build(new MaaSourceSet([
-                CompilerFixture.Input("assets/interface.json", pi.ToJsonString()), CompilerFixture.Input("config/mxu.json", config.ToJsonString())]), BundleCases.Selection);
-            var view = MaaJson.Read(MaaEditorProjection.Build(bundle).Index);
+                CompilerFixture.Input("assets/interface.json", pi.ToJsonString()), CompilerFixture.Input("config/mxu.json", config.ToJsonString())], knownPaths: null, observationFingerprint: "", configurationBindings: null), BundleCases.Selection, maximumExecutionBytes: 262144, cancellationToken: CancellationToken.None);
+            var view = MaaJson.Read(MaaEditorProjection.Build(bundle, maximumIndexBytes: 524288).Index);
             Assert(view["schema"]!["value"]!["option"]!["Mode"]!["default_case"]!.GetValue<string>() == "A");
             Assert(view["profile"]!["Tasks"]!["value"]![0]!["Options"]!["Mode"] is null);
             var option = pi["option"]!["Mode"]!.AsObject(); option["default_case"] = "unknown";
@@ -49,13 +49,13 @@ internal static class EditorCases
         });
         run("editor-retains-explicit-runtime-selection-for-reopening", () => {
             var runtime = new MaaRuntimeSelection("runtime/native", new Dictionary<string, string> { ["python"] = "python/python.exe" }, ["python/Lib"]);
-            var bundle = MaaCompilationBundle.Build(BundleCases.Sources(), BundleCases.Selection with { Runtime = runtime });
-            var index = MaaJson.Read(MaaEditorProjection.Build(bundle).Index);
+            var bundle = MaaCompilationBundle.Build(BundleCases.Sources(), BundleCases.Selection with { Runtime = runtime }, maximumExecutionBytes: 262144, cancellationToken: CancellationToken.None);
+            var index = MaaJson.Read(MaaEditorProjection.Build(bundle, maximumIndexBytes: 524288).Index);
             var expected = JsonSerializer.SerializeToNode(runtime);
             Assert(JsonNode.DeepEquals(index["selection"]!["Runtime"], expected));
         });
         run("editor-declared-ordinary-inputs-remain-editable-without-serializing-protected-or-unknown-values", () => {
-            var bundle = Fixture(); var editor = MaaEditorProjection.Build(bundle); var index = MaaJson.Read(editor.Index);
+            var bundle = Fixture(); var editor = MaaEditorProjection.Build(bundle, maximumIndexBytes: 524288); var index = MaaJson.Read(editor.Index);
             var text = Encoding.UTF8.GetString(editor.Index) + string.Concat(editor.Pages.Values.Select(Encoding.UTF8.GetString));
             Assert(!text.Contains("PRIVATE_SENTINEL", StringComparison.Ordinal) && !text.Contains("SourceSnapshot", StringComparison.Ordinal));
             var options = index["schema"]!["value"]!["option"]!;
@@ -71,7 +71,7 @@ internal static class EditorCases
             Assert(Encoding.UTF8.GetString(bundle.Artifact).Contains("PROGRESS_PRIVATE_SENTINEL", StringComparison.Ordinal));
         });
         run("editor-occurrences-retain-identities-order-and-origin-without-unknown-human-content", () => {
-            var bundle = Fixture(); var view = MaaJson.Read(MaaEditorProjection.Build(bundle).Index);
+            var bundle = Fixture(); var view = MaaJson.Read(MaaEditorProjection.Build(bundle, maximumIndexBytes: 524288).Index);
             var rows = view["profile"]!["Tasks"]!["value"]!.AsArray(); var privateRows = MaaJson.Read(bundle.Artifact)["profile"]!["Tasks"]!.AsArray();
             Assert(rows.Count == 2 && rows[1]!["Name"] is null && rows[1]!["Entry"] is null && !rows[1]!["DefinitionKnown"]!.GetValue<bool>());
             for (var index = 0; index < rows.Count; index++) foreach (var key in new[] { "Id", "SourceId", "Order", "Enabled", "RepeatCount", "Role" })
@@ -79,13 +79,13 @@ internal static class EditorCases
             Assert(rows[0]!["Origin"]!["Pointer"]!.GetValue<string>() == "/instances/0/tasks/0" && rows[0]!["Origin"]!["SnapshotPointer"] is null);
         });
         run("editor-readonly-blocker-preserves-code-and-authoritative-false-without-detail", () => {
-            var bundle = Fixture(blocked: true); var view = MaaJson.Read(MaaEditorProjection.Build(bundle).Index);
+            var bundle = Fixture(blocked: true); var view = MaaJson.Read(MaaEditorProjection.Build(bundle, maximumIndexBytes: 524288).Index);
             Assert(!view["compilation"]!["canExecute"]!.GetValue<bool>() && view["compilation"]!["semanticFingerprint"] is null &&
                 view["diagnostics"]!["value"]!.AsArray().Any(item => item!["code"]!.GetValue<string>() == "maa_enabled_task_unmapped") &&
                 !view.ToJsonString().Contains("UNKNOWN_NAME_PRIVATE_SENTINEL", StringComparison.Ordinal));
         });
         run("editor-large-display-text-is-complete-and-every-page-is-bounded", () => {
-            var bundle = Fixture(true); var editor = MaaEditorProjection.Build(bundle); var view = MaaJson.Read(editor.Index);
+            var bundle = Fixture(true); var editor = MaaEditorProjection.Build(bundle, maximumIndexBytes: 524288); var view = MaaJson.Read(editor.Index);
             var description = ProjectionCases.Member(editor.Pages, view["schema"]!, "description");
             Assert(CorpusCases.PackedCount(editor.Pages, description) > 1 &&
                 editor.Pages.Count > 0 && editor.Index.Length <= 524288 && editor.Pages.Values.All(page => page.Length <= 65536) &&
@@ -94,15 +94,15 @@ internal static class EditorCases
             Reject(() => MaaEditorProjection.Build(bundle, 1));
         });
         run("editor-binding-is-the-exact-frozen-bundle-and-original-file-sha", () => {
-            var bundle = Fixture(); var view = MaaJson.Read(MaaEditorProjection.Build(bundle).Index);
+            var bundle = Fixture(); var view = MaaJson.Read(MaaEditorProjection.Build(bundle, maximumIndexBytes: 524288).Index);
             var binding = view["configurationBindings"]!["value"]![0]!;
             Assert(view["compilation"]!["bundleArtifactSha256"]!.GetValue<string>() == bundle.ArtifactSha256 &&
                 view["compilation"]!["snapshotFingerprint"]!.GetValue<string>() == bundle.SnapshotFingerprint &&
                 binding["SourceSha256"]!.GetValue<string>() != binding["SnapshotSha256"]!.GetValue<string>());
-            var bytes = bundle.Artifact.ToArray(); bytes[^2] ^= 1; Reject(() => MaaEditorProjection.Build(bundle with { Artifact = bytes }));
-            var index = bundle.Index.ToArray(); index[^2] ^= 1; Reject(() => MaaEditorProjection.Build(bundle with { Index = index }));
-            Reject(() => MaaEditorProjection.Build(bundle with { CanExecute = !bundle.CanExecute }));
-            Reject(() => MaaEditorProjection.Build(bundle with { SourceFingerprint = new('0', 64) }));
+            var bytes = bundle.Artifact.ToArray(); bytes[^2] ^= 1; Reject(() => MaaEditorProjection.Build(bundle with { Artifact = bytes }, maximumIndexBytes: 524288));
+            var index = bundle.Index.ToArray(); index[^2] ^= 1; Reject(() => MaaEditorProjection.Build(bundle with { Index = index }, maximumIndexBytes: 524288));
+            Reject(() => MaaEditorProjection.Build(bundle with { CanExecute = !bundle.CanExecute }, maximumIndexBytes: 524288));
+            Reject(() => MaaEditorProjection.Build(bundle with { SourceFingerprint = new('0', 64) }, maximumIndexBytes: 524288));
         });
         run("editor-provider-public-subgraph-has-no-private-artifact-references", () => {
             var source = SelectedSourceFixture.Create(true); var result = new MaaProjectCompiler().CompileAsync(source,
@@ -118,8 +118,8 @@ internal static class EditorCases
                 var inputs = new[] { CompilerFixture.Input("assets/interface.json", pi.ToJsonString()), CompilerFixture.Input("appsettings.json", "{}"),
                     CompilerFixture.Input("config/config.json", global.ToJsonString()), CompilerFixture.Input("config/instances/one.json",
                         "{\"CurrentControllerName\":\"PC\",\"Resource\":\"Official\",\"privateValue\":\"MFA_PRIVATE_SENTINEL\"}") };
-                var bundle = MaaCompilationBundle.Build(new(inputs), new("assets/interface.json", "mfa", "zh_cn", new("mfa", "config/instances/one.json", "one")));
-                var editor = MaaJson.Read(MaaEditorProjection.Build(bundle).Index); var origin = editor["profile"]!["Tasks"]!["value"]![0]!["Origin"]!;
+                var bundle = MaaCompilationBundle.Build(new(inputs, knownPaths: null, observationFingerprint: "", configurationBindings: null), new("assets/interface.json", "mfa", "zh_cn", new("mfa", "config/instances/one.json", "one")), maximumExecutionBytes: 262144, cancellationToken: CancellationToken.None);
+                var editor = MaaJson.Read(MaaEditorProjection.Build(bundle, maximumIndexBytes: 524288).Index); var origin = editor["profile"]!["Tasks"]!["value"]![0]!["Origin"]!;
                 Assert(origin["Kind"]!.GetValue<string>() == (inherited ? "inherited" : "default") &&
                     !editor.ToJsonString().Contains("MFA_PRIVATE_SENTINEL", StringComparison.Ordinal));
                 Assert(inherited ? origin["Path"]!.GetValue<string>() == "config/config.json" : origin["Path"] is null && origin["Pointer"] is null && origin["Index"] is null);

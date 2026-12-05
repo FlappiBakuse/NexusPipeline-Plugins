@@ -76,7 +76,7 @@ internal static class HandlerRunCases
         public ValueTask<CheckInTaskSnapshot> ReadTasksAsync(CancellationToken cancellationToken)
         { TaskReads++; return ValueTask.FromResult(new CheckInTaskSnapshot(11, new() { Tasks = [Current] })); }
         public ValueTask<CheckInCredentialRead> ReadCredentialAsync(Guid taskId, string platform, CancellationToken cancellationToken)
-        { CredentialReads.Add((taskId, platform)); return ValueTask.FromResult(new CheckInCredentialRead(0, false, null)); }
+        { CredentialReads.Add((taskId, platform)); return ValueTask.FromResult(new CheckInCredentialRead(0, false, null, Error: null)); }
         public ValueTask<CheckInRecentRunSnapshot> ReadRunAsync(Guid taskId, CancellationToken cancellationToken) => ValueTask.FromResult(new CheckInRecentRunSnapshot(0, Run));
         public ValueTask<long> WriteRunAsync(Guid operationId, Guid taskId, long expectedRevision, CheckInRun run, CancellationToken cancellationToken)
         { Run = run; return ValueTask.FromResult(expectedRevision + 1); }

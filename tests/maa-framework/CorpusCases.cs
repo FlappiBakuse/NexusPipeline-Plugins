@@ -35,7 +35,7 @@ internal static class CorpusCases
                 var head = MaaJson.Read(used[main].Content);
                 if (head["languages"] is JsonObject languages && languages["zh_cn"] is JsonValue locale)
                     Capture(MaaSourceSet.Relative(main, locale.GetValue<string>()));
-                var inputs = new MaaSourceSet(used.Values.ToArray()); var project = new MaaPiCompiler(inputs, name == "MaaStellaSora" ? "mfa" : "mxu").Compile(main);
+                var inputs = new MaaSourceSet(used.Values.ToArray(), knownPaths: null, observationFingerprint: "", configurationBindings: null); var project = new MaaPiCompiler(inputs, name == "MaaStellaSora" ? "mfa" : "mxu").Compile(main, language: "zh_cn", cancellationToken: CancellationToken.None);
                 var taskCount = source["taskCount"]!.GetValue<int>();
                 if (project.Tasks.Length != taskCount) throw new InvalidDataException($"corpus_task_count_mismatch:{taskCount}:{project.Tasks.Length}");
                 var json = JsonSerializer.SerializeToUtf8Bytes(project.Declaration);
@@ -55,7 +55,7 @@ internal static class CorpusCases
                 Save(projection.ArtifactSha256, projection.Artifact); Save(projection.ViewSha256, projection.View);
                 foreach (var page in projection.Pages) Save(page.Key, page.Value);
                 Save(bundle.ArtifactSha256, bundle.Artifact); Save(bundle.ExecutionSha256, bundle.Execution); Save(bundle.IndexSha256, bundle.Index);
-                var editor = MaaEditorProjection.Build(bundle); var publicEditor = MaaJson.Read(editor.Index);
+                var editor = MaaEditorProjection.Build(bundle, maximumIndexBytes: 524288); var publicEditor = MaaJson.Read(editor.Index);
                 var schema = publicEditor["schema"]!;
                 int SchemaCount(string member) => schema["value"] is JsonObject inline ? CountMembers(inline[member]!) :
                     PackedCount(editor.Pages, ProjectionCases.Member(editor.Pages, schema, member));

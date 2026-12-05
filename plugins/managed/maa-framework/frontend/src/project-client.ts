@@ -1,5 +1,5 @@
 import type { FrontendTransport, SurfaceContext } from '@nexuspipeline/extension-sdk';
-import { createIdentity } from '../../../frontend-ui/src/identity.js';
+import { createIdentity } from '../../../frontend-ui/src/transport-invalidations.js';
 import type { MaaProtectedEdit, MaaSecretState } from './secret-drafts.js';
 import type { MaaSaveOutcome } from './ports.js';
 
@@ -11,7 +11,7 @@ export function text(value: unknown): string {
   if (typeof value !== 'string') throw new Error('maa_editor_response_invalid');
   return value;
 }
-function sequence(value: unknown, zero = false): number {
+function sequence(value: unknown, zero: boolean): number {
   if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < (zero ? 0 : 1)) throw new Error('maa_editor_response_invalid');
   return value;
 }
@@ -39,7 +39,7 @@ export class MaaProjectClient {
     const value = record(await this.transport.project(this.context, 'context', {}, signal));
     if (value.providerId !== 'maa-framework' || value.compilerId !== 'project') throw new Error('maa_editor_provider_unbound');
     this.isDraft = value.isDraft === true;
-    this.revision = sequence(this.context.surfaceId === 'automation.script.editor' ? value.scriptRevision : value.bindingRevision); this.choiceRevision = sequence(value.selectionRevision, true);
+    this.revision = sequence(this.context.surfaceId === 'automation.script.editor' ? value.scriptRevision : value.bindingRevision, false); this.choiceRevision = sequence(value.selectionRevision, true);
     this.states = (Array.isArray(value.protectedInputs) ? value.protectedInputs : []).map(item => {
       const state = record(item);
       if (typeof state.isConfigured !== 'boolean' || typeof state.isReadable !== 'boolean') throw new Error('maa_editor_secret_state_invalid');
@@ -52,7 +52,7 @@ export class MaaProjectClient {
     return record(await this.transport.project(this.context, 'discover', { ...this.revisionInput, selection }, signal));
   }
 
-  async select(selection: Record<string, unknown>, signal: AbortSignal, protectedInputs: readonly MaaProtectedEdit[] = []): Promise<void> {
+  async select(selection: Record<string, unknown>, signal: AbortSignal, protectedInputs: readonly MaaProtectedEdit[]): Promise<void> {
     if (this.context.surfaceId === 'automation.script.editor' && protectedInputs.length) throw new Error('脚本项目的受保护字段请在账号绑定中配置。');
     if (this.pending) throw new Error('保存结果待确认，草稿已保留。');
     const input = { ...this.revisionInput, expectedSelectionRevision: this.choiceRevision, providerId: 'maa-framework',
@@ -86,7 +86,7 @@ export class MaaProjectClient {
     }
   }
 
-  async result(signal: AbortSignal, finish = false): Promise<MaaSaveOutcome> {
+  async result(signal: AbortSignal, finish: boolean): Promise<MaaSaveOutcome> {
     const pending = this.pending;
     if (!pending) throw new Error('maa_editor_operation_missing');
     if (finish && (!pending.protected || !pending.observed)) throw new Error('maa_editor_operation_unbound');
@@ -109,7 +109,7 @@ export class MaaProjectClient {
   }
 
   private accept(value: Record<string, unknown>, pending: NonNullable<MaaProjectClient['pending']>): void {
-    const revision = sequence(value.revision);
+    const revision = sequence(value.revision, false);
     if (revision !== (this.isDraft ? 1 : Number(pending.input.expectedSelectionRevision) + 1) || this.pending !== pending ||
         (this.isDraft && value.candidateId !== pending.id))
       throw new Error('maa_editor_operation_unbound');
@@ -139,7 +139,7 @@ export class MaaProjectClient {
       throw new Error('maa_editor_preview_invalid');
     this.assets.clear(); this.reads = 0; this.bytes = 0;
     for (const item of value.assets) {
-      const asset = record(item), name = text(asset.name), sha = text(asset.sha256), bytes = sequence(asset.sizeBytes);
+      const asset = record(item), name = text(asset.name), sha = text(asset.sha256), bytes = sequence(asset.sizeBytes, false);
       if (!/^[a-z][a-z0-9._-]{0,127}$/.test(name) || !/^[a-f0-9]{64}$/.test(sha) ||
           !['index', 'page'].includes(text(asset.kind)) || bytes > 524288 || this.assets.has(name)) throw new Error('maa_editor_preview_invalid');
       this.assets.set(name, { bytes, sha });
@@ -149,7 +149,7 @@ export class MaaProjectClient {
     return record(root);
   }
 
-  async expand(node: unknown, signal: AbortSignal, depth = 0): Promise<unknown> {
+  async expand(node: unknown, signal: AbortSignal, depth: number): Promise<unknown> {
     if (depth > 64) throw new Error('maa_editor_depth');
     const value = record(node), kind = text(value.kind);
     if (kind === 'inline') return structuredClone(value.value);
@@ -179,8 +179,8 @@ export class MaaProjectClient {
   async editor(signal: AbortSignal, selection?: Record<string, unknown>): Promise<Record<string, unknown>> {
     const root = await this.open(signal, selection);
     const output = { ...root }, profile = { ...record(root.profile) };
-    for (const key of ['schema', 'translations', 'configurationBindings', 'diagnostics']) output[key] = await this.expand(root[key], signal);
-    for (const key of ['Tasks', 'Pretasks', 'GlobalOptions', 'ResourceOptions', 'ControllerOptions']) profile[key] = await this.expand(profile[key], signal);
+    for (const key of ['schema', 'translations', 'configurationBindings', 'diagnostics']) output[key] = await this.expand(root[key], signal, 0);
+    for (const key of ['Tasks', 'Pretasks', 'GlobalOptions', 'ResourceOptions', 'ControllerOptions']) profile[key] = await this.expand(profile[key], signal, 0);
     output.profile = profile;
     return output;
   }

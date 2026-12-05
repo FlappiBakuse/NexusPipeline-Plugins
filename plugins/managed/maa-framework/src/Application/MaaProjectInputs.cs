@@ -21,7 +21,7 @@ internal sealed class MaaProjectSource(ExecutionProjectReader reader) : IMaaProj
 internal static class MaaProjectInputs
 {
     internal static async Task<MaaWorkerProject> ReadAsync(IMaaProjectSource source, ExecutionProjectResponse manifest,
-        CancellationToken cancellation, bool initialize = false)
+        CancellationToken cancellation, bool initialize)
     {
         if (manifest.Kind != "manifest" || manifest.RootIndex != "project" || manifest.AssetCount is null or < 8 or > 4112 ||
             manifest.View is null || manifest.Selection is null)

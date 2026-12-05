@@ -38,7 +38,7 @@ internal sealed class MaaSelectedFiles(ISelectedSource source, CancellationToken
         value = new(value.Exists, value.Entries.OrderBy(entry => entry.Name, StringComparer.Ordinal).ToArray());
         entries += value.Entries.Count; directories.Add(path, value); return value;
     }
-    internal async ValueTask<JsonObject?> ReadAsync(string path, bool required = false)
+    internal async ValueTask<JsonObject?> ReadAsync(string path, bool required)
     {
         MaaSourceSet.Normalize(path); cancellation.ThrowIfCancellationRequested(); configurations?.RequireCurrent();
         if (files.TryGetValue(path, out var previous)) return MaaJson.Read(previous.Content);
@@ -58,7 +58,7 @@ internal sealed class MaaSelectedFiles(ISelectedSource source, CancellationToken
             file.Content.Length is < 1 or > 8 * 1024 * 1024 || bytes + file.Content.Length > 32 * 1024 * 1024)
             throw new MaaInputFailure("maa_source_observation_changed");
         var input = new MaaSourceInput(path, file.Content.ToArray(), file.Sha256, file.Identity);
-        _ = new MaaSourceSet([input]); files.Add(path, input); bytes += input.Content.Length;
+        _ = new MaaSourceSet([input], knownPaths: null, observationFingerprint: "", configurationBindings: null); files.Add(path, input); bytes += input.Content.Length;
         return MaaJson.Read(input.Content);
     }
     internal string[] Paths => directories.SelectMany(pair => pair.Value.Entries.Where(entry => entry.Kind == SourceEntryKind.File)

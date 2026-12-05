@@ -12,9 +12,9 @@ internal static class MaaSourceCapture
             await files.ListAsync("assets");
         await files.ListAsync("config");
         await files.ListAsync("config/instances");
-        var settings = await files.ReadAsync("appsettings.json");
-        await files.ReadAsync("config/maa_pi_config.json");
-        var main = await files.ReadAsync("config/multi_config.json");
+        var settings = await files.ReadAsync("appsettings.json", required: false);
+        await files.ReadAsync("config/maa_pi_config.json", required: false);
+        var main = await files.ReadAsync("config/multi_config.json", required: false);
         if (main is not null)
         {
             foreach (var id in MaaJson.Strings(main["config_list"]))
@@ -28,14 +28,14 @@ internal static class MaaSourceCapture
         }
         if (settings is not null)
         {
-            await files.ReadAsync("config/config.json");
-            var ids = MaaJson.Text(settings, "Instances.List").Split(',', StringSplitOptions.RemoveEmptyEntries).ToList();
-            var last = MaaJson.Text(settings, "Instances.LastActive"); if (last.Length > 0) ids.Add(last);
+            await files.ReadAsync("config/config.json", required: false);
+            var ids = MaaJson.Text(settings, "Instances.List", fallback: "").Split(',', StringSplitOptions.RemoveEmptyEntries).ToList();
+            var last = MaaJson.Text(settings, "Instances.LastActive", fallback: ""); if (last.Length > 0) ids.Add(last);
             foreach (var id in ids.Distinct(StringComparer.Ordinal))
             {
                 MaaImportRules.Instance(id);
                 var name = MaaJson.Text(settings, "Instance." + id + ".Config", MaaJson.Text(settings, "DefaultConfig", "Default"));
-                await files.ReadAsync(GlobalPath(name));
+                await files.ReadAsync(GlobalPath(name), required: false);
             }
             foreach (var path in files.Paths.Where(path => path.StartsWith("config/instances/", StringComparison.Ordinal) && path.EndsWith(".json", StringComparison.Ordinal)))
                 await files.ReadAsync(path, true);
@@ -87,7 +87,7 @@ internal static class MaaSourceCapture
                 MaaJson.Text(settings, "DefaultConfig", "Default"));
             var global = GlobalPath(config);
             files.RequireConfiguration(global);
-            if (await files.ReadAsync(global) is null)
+            if (await files.ReadAsync(global, required: false) is null)
             { files.RequireConfiguration("config/config.json"); await files.ReadAsync("config/config.json", true); }
         }
         if (selection.Source.Kind == "cfa")
@@ -105,7 +105,7 @@ internal static class MaaSourceCapture
         await CaptureProgramSourcesAsync(files, state, selection.Runtime);
         if (files.ResourceTrees.Count + (files.ProgramPaths.Count == 0 ? 0 : 1) > 8)
             throw new MaaInputFailure("maa_resource_tree_budget");
-        var bundle = MaaCompilationBundle.Build(state, files.Snapshot(), selection, cancellationToken: cancellation);
+        var bundle = MaaCompilationBundle.Build(state, files.Snapshot(), selection, cancellationToken: cancellation, maximumExecutionBytes: 262144);
         return bundle;
     }
 

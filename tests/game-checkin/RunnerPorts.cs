@@ -11,7 +11,7 @@ internal sealed class RunnerPersistence(CheckInTask task) : ICheckInPersistence,
     internal Action<CheckInRun>? OnPublished;
     public ValueTask<CheckInTaskSnapshot> ReadTasksAsync(CancellationToken cancellationToken) => ValueTask.FromResult(new CheckInTaskSnapshot(1, new() { Tasks = [task] }));
     public ValueTask<CheckInCredentialRead> ReadCredentialAsync(Guid taskId, string platform, CancellationToken cancellationToken)
-        => ValueTask.FromResult(new CheckInCredentialRead(7, Materials.ContainsKey(platform), Materials.GetValueOrDefault(platform)?.Copy()));
+        => ValueTask.FromResult(new CheckInCredentialRead(7, Materials.ContainsKey(platform), Materials.GetValueOrDefault(platform)?.Copy(), Error: null));
     public ValueTask<CheckInRecentRunSnapshot> ReadRunAsync(Guid taskId, CancellationToken cancellationToken) => ValueTask.FromResult(new CheckInRecentRunSnapshot(RunRevision, Saved));
     public ValueTask<long> WriteRunAsync(Guid operationId, Guid taskId, long expectedRevision, CheckInRun run, CancellationToken cancellationToken)
     {

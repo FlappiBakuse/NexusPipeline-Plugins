@@ -77,7 +77,7 @@ internal static class RuntimeCases
         await run("unterminated-runtime-history-retains-pending-game-instead-of-claiming-not-executed", async () =>
         {
             var task = Task(); var store = new RuntimeStore(new() { Tasks = [task] }); var host = new RuntimeHost([task]); var fact = Fact("running", null);
-            store.Cache[task.Id] = Cached(fact, "running") with { Results = [CheckInResults.Result("kuro", "ww", "pending")] };
+            store.Cache[task.Id] = Cached(fact, "running") with { Results = [CheckInResults.Result("kuro", "ww", "pending", success: false, effectState: "notSubmitted")] };
             host.Infos[task.Id] = new(task.Id, 3, true, null, [fact]);
             Assert((await Adapter(host, store).ReadAsync(store.Tasks, default)).Tasks[0].RecentRun!.Results[0].Code == "pending");
         });

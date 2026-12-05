@@ -4,13 +4,13 @@ namespace NexusPipeline.Extensions.GameCheckIn;
 
 internal sealed record CheckInGameResult([property: JsonRequired] string Platform, [property: JsonRequired] string GameCode,
     [property: JsonRequired] string Code, [property: JsonRequired] string Message, [property: JsonRequired] bool Success,
-    [property: JsonRequired] string EffectState = "notSubmitted");
+    [property: JsonRequired] string EffectState);
 internal sealed record CheckInRun([property: JsonRequired] string Id, [property: JsonRequired] string Trigger,
     [property: JsonRequired] string Status, [property: JsonRequired] DateTimeOffset StartedAt, [property: JsonRequired] DateTimeOffset? CompletedAt,
     [property: JsonRequired] CheckInGameResult[] Results, [property: JsonRequired] string AttemptId, [property: JsonRequired] long TaskRevision);
 internal static class CheckInResults
 {
-    internal static CheckInGameResult Result(string platform, string game, string code, bool success = false, string effectState = "notSubmitted") =>
+    internal static CheckInGameResult Result(string platform, string game, string code, bool success, string effectState) =>
         new(platform, game, code, code switch {
             "success" => "签到状态已确认", "already" => "今日已签到", "no_role" => "当前账号没有可签到角色",
             "role_selection_required" => "多个角色需要明确选择", "success_unconfirmed" or "effect_unknown" => "提交结果未知，不能自动重复",
@@ -21,7 +21,7 @@ internal static class CheckInResults
             "tajiduo_sdk_credential_required" => "原生凭据缺少 SDK 登录字段，请重新官方登录或填写完整原生 JSON", _ => "接口状态未通过核验" }, success, effectState);
     internal static CheckInGameResult Aggregate(string platform, string game, IReadOnlyList<CheckInGameResult> results)
     {
-        if (results.Count == 0) return Result(platform, game, "no_role");
+        if (results.Count == 0) return Result(platform, game, "no_role", success: false, effectState: "notSubmitted");
         var unknown = results.FirstOrDefault(result => result.EffectState == "unknown");
         if (unknown is not null) return unknown;
         var failed = results.FirstOrDefault(result => !result.Success);
@@ -64,8 +64,8 @@ internal static class CheckInRunFacts
             throw new CheckInFailure("checkin_run_identity_mismatch");
         if (actual.Status == "running") return cached;
         var results = cached.Results.Select(result => result.Code switch {
-            "running" => CheckInResults.Result(result.Platform, result.GameCode, "result_unverified", effectState: "unknown"),
-            "pending" when actual.CompletedAt is not null => CheckInResults.Result(result.Platform, result.GameCode, "not_executed"), _ => result }).ToArray();
+            "running" => CheckInResults.Result(result.Platform, result.GameCode, "result_unverified", effectState: "unknown", success: false),
+            "pending" when actual.CompletedAt is not null => CheckInResults.Result(result.Platform, result.GameCode, "not_executed", success: false, effectState: "notSubmitted"), _ => result }).ToArray();
         var status = actual.Status is "cancelled" or "interrupted" or "unknown" or "failed" or "partial" ? actual.Status : results.Any(result => result.EffectState == "unknown") ? "unknown" :
             results.All(result => result.Success) ? "success" : results.Any(result => result.Success) ? "partial" : "failed";
         return cached with { Status = status, CompletedAt = actual.CompletedAt, Results = results };
@@ -86,7 +86,7 @@ internal sealed record CheckInSummary(string Title, string Body)
         var lines = run.Results.Select(result => {
             var platform = CheckInCatalog.Platform(result.Platform); var game = CheckInCatalog.Game(result.Platform, result.GameCode);
             var state = result.EffectState == "unknown" ? "结果未知" : result.Success ? "已确认" : "未确认";
-            var message = CheckInResults.Result(result.Platform, result.GameCode, result.Code).Message;
+            var message = CheckInResults.Result(result.Platform, result.GameCode, result.Code, success: false, effectState: "notSubmitted").Message;
             return platform.Name + " / " + game.Name + "：" + message + "（" + state + "）";
         });
         var body = task.Name + "\n" + string.Join("\n", lines);

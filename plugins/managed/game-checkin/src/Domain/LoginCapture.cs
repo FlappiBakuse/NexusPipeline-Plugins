@@ -32,7 +32,7 @@ internal static class LoginCapture
         return platform switch {
             "cn" or "os" => Cookie(platform, capture.Cookies),
             "kuro" => new(RawToken(capture.Storage.SingleOrDefault(storage => storage.Key == "auth_token")?.Value), "browser", web:
-                new("kuro", DistinctId: capture.Storage.SingleOrDefault(storage => storage.Key == "distinct_id")?.Value)),
+                new("kuro", DistinctId: capture.Storage.SingleOrDefault(storage => storage.Key == "distinct_id")?.Value, DeviceId: null), maskedAccount: null),
             "skland" or "skport" => Passport(platform, capture),
             _ => throw new CheckInFailure("credential_capture_invalid") };
     }
@@ -50,7 +50,7 @@ internal static class LoginCapture
             throw new CheckInFailure("credential_fields_missing");
         var identity = values[account];
         if (identity.Length > 32 || !identity.All(char.IsAsciiDigit)) throw new CheckInFailure("credential_capture_ambiguous");
-        return new(string.Join("; ", new[] { token, account, mid }.Where(values.ContainsKey).Select(name => name + "=" + values[name])), "browser");
+        return new(string.Join("; ", new[] { token, account, mid }.Where(values.ContainsKey).Select(name => name + "=" + values[name])), "browser", maskedAccount: null, web: null);
     }
     private static CredentialMaterial Passport(string platform, BrowserCredentialCapture capture)
     {
@@ -59,10 +59,10 @@ internal static class LoginCapture
         {
             var device = capture.Storage.SingleOrDefault()?.Value ?? throw new CheckInFailure("credential_device_missing");
             using var document = CheckInJson.Parse(Encoding.UTF8.GetBytes(device), 32768);
-            web = new("skland", CheckInJson.Property(document.RootElement, "id", System.Text.Json.JsonValueKind.String).GetString());
+            web = new("skland", CheckInJson.Property(document.RootElement, "id", System.Text.Json.JsonValueKind.String).GetString(), DistinctId: null);
             web.Validate();
         }
-        return new(value, "browser", web: web);
+        return new(value, "browser", web: web, maskedAccount: null);
     }
     internal static string RawToken(string? value)
     {
@@ -72,4 +72,37 @@ internal static class LoginCapture
         if (unpadded.Length == 0 || value.Length - unpadded.Length > 2 || unpadded.Contains('=')) throw new CheckInFailure("credential_value_invalid");
         return value;
     }
+}
+
+internal sealed record LoginCookieRule(string Domain, string Path, string Name);
+internal sealed record LoginStorageRule(string Origin, string Storage, string Key);
+internal sealed record LoginJsonRule(string Id, string Origin, string Endpoint, string Method, string[] Selector);
+internal sealed record CheckInLoginPolicy(string Platform, string StartUrl, string[] Origins, string[] PopupOrigins,
+    LoginCookieRule[] Cookies, LoginStorageRule[] Storage, LoginJsonRule[] JsonRequests);
+internal static class LoginPolicies
+{
+    internal static readonly CheckInLoginPolicy[] Browser = [
+        new("cn", "https://www.miyoushe.com/ys/", ["https://www.miyoushe.com", "https://user.mihoyo.com", "https://user.miyoushe.com"], ["https://user.mihoyo.com"],
+            HoyoCookieRules("cn", ".mihoyo.com", ".miyoushe.com"), [], []),
+        new("os", "https://www.hoyolab.com/", ["https://www.hoyolab.com", "https://account.hoyoverse.com", "https://account.hoyolab.com"], [],
+            HoyoCookieRules("os", ".hoyolab.com"), [], []),
+        new("skland", "https://www.skland.com/", ["https://www.skland.com", "https://user.hypergryph.com"], ["https://user.hypergryph.com"], [],
+            [new("https://www.skland.com", "localStorage", "SK_SHUMEI_DEVICE_ID_KEY")],
+            [new("passport-token", "https://www.skland.com", "https://web-api.skland.com/account/info/hg/check", "POST", ["data", "content"])]),
+        new("skport", "https://www.skport.com/", ["https://www.skport.com", "https://user.gryphline.com"], ["https://user.gryphline.com"], [], [],
+            [new("passport-token", "https://www.skport.com", "https://web-api.skport.com/cookie_store/account_token", "GET", ["data", "content"])]),
+        new("kuro", "https://www.kurobbs.com/mc/home/9", ["https://www.kurobbs.com"], [], [],
+            [new("https://www.kurobbs.com", "localStorage", "auth_token"), new("https://www.kurobbs.com", "localStorage", "distinct_id")], [])
+    ];
+    internal static (string Token, string Account, string Mid) HoyoCookieNames(string platform) => platform switch {
+        "cn" => ("cookie_token_v2", "account_id_v2", "account_mid_v2"),
+        "os" => ("ltoken_v2", "ltuid_v2", "ltmid_v2"),
+        _ => throw new CheckInFailure("checkin_platform_unknown") };
+    private static LoginCookieRule[] HoyoCookieRules(string platform, params string[] domains)
+    {
+        var (token, account, mid) = HoyoCookieNames(platform);
+        return domains.SelectMany(domain => new[] { token, account, mid }.Select(name => new LoginCookieRule(domain, "/", name))).ToArray();
+    }
+    internal static CheckInLoginPolicy For(string platform) => Browser.SingleOrDefault(policy => policy.Platform == platform)
+        ?? throw new CheckInFailure("checkin_browser_platform_unavailable");
 }

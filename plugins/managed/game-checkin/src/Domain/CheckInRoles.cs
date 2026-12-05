@@ -10,7 +10,7 @@ internal static class CheckInRoles
         var list = CheckInJson.Property(CheckInJson.Property(root, "data", JsonValueKind.Object), "list", JsonValueKind.Array);
         if (list.GetArrayLength() > 256) throw new CheckInFailure("checkin_roles_too_many");
         var roles = Distinct(list.EnumerateArray().Select(item => new CheckInRole(CheckInJson.Id(item, "game_uid", 32),
-            CheckInJson.Id(item, "region"), CheckInJson.Id(item, "game_uid", 32))));
+            CheckInJson.Id(item, "region", limit: 128), CheckInJson.Id(item, "game_uid", 32))));
         if (roles.Any(role => !role.RoleId.All(char.IsAsciiDigit))) throw new CheckInFailure("checkin_role_identity_invalid");
         return roles;
     }
@@ -18,8 +18,8 @@ internal static class CheckInRoles
     {
         var list = CheckInJson.Property(root, "data", JsonValueKind.Array);
         if (list.GetArrayLength() > 256) throw new CheckInFailure("checkin_roles_too_many");
-        return Distinct(list.EnumerateArray().Where(item => !item.TryGetProperty("gameId", out _) || CheckInJson.Id(item, "gameId") == gameId)
-            .Select(item => new CheckInRole(CheckInJson.Id(item, "roleId"), CheckInJson.Id(item, "serverId"), CheckInJson.Id(item, "userId"))));
+        return Distinct(list.EnumerateArray().Where(item => !item.TryGetProperty("gameId", out _) || CheckInJson.Id(item, "gameId", limit: 128) == gameId)
+            .Select(item => new CheckInRole(CheckInJson.Id(item, "roleId", limit: 128), CheckInJson.Id(item, "serverId", limit: 128), CheckInJson.Id(item, "userId", limit: 128))));
     }
     internal static string Tajiduo(JsonElement root, string? selected)
     {
@@ -44,15 +44,15 @@ internal static class CheckInRoles
             if (bindings.GetArrayLength() > 256) throw new CheckInFailure("checkin_roles_too_many");
             foreach (var binding in bindings.EnumerateArray())
             {
-                var uid = CheckInJson.Id(binding, "uid");
-                if (!endfield) { result.Add(new(uid, CheckInJson.Id(binding, "channelMasterId"), uid)); continue; }
+                var uid = CheckInJson.Id(binding, "uid", limit: 128);
+                if (!endfield) { result.Add(new(uid, CheckInJson.Id(binding, "channelMasterId", limit: 128), uid)); continue; }
                 if (binding.TryGetProperty("roles", out var roles))
                 {
                     if (roles.ValueKind != JsonValueKind.Array || roles.GetArrayLength() > 256) throw new CheckInFailure("checkin_response_shape_unknown");
-                    foreach (var role in roles.EnumerateArray()) result.Add(new(CheckInJson.Id(role, "roleId"), CheckInJson.Id(role, "serverId"), uid));
+                    foreach (var role in roles.EnumerateArray()) result.Add(new(CheckInJson.Id(role, "roleId", limit: 128), CheckInJson.Id(role, "serverId", limit: 128), uid));
                 }
                 else if (binding.TryGetProperty("defaultRole", out var role) && role.ValueKind == JsonValueKind.Object)
-                    result.Add(new(CheckInJson.Id(role, "roleId"), CheckInJson.Id(role, "serverId"), uid));
+                    result.Add(new(CheckInJson.Id(role, "roleId", limit: 128), CheckInJson.Id(role, "serverId", limit: 128), uid));
                 else throw new CheckInFailure("checkin_response_shape_unknown");
             }
         }

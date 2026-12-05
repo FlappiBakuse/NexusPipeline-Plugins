@@ -17,12 +17,12 @@ internal static class OutputCases
         if (mode == "output-cwd-mismatch")
         {
             await Reject(() => {
-                _ = new MaaTaskSession(input, port, TimeSpan.FromSeconds(15), TimeSpan.FromSeconds(5), new WrongCwd(output, fixture));
+                _ = new MaaTaskSession(input, port, TimeSpan.FromSeconds(15), TimeSpan.FromSeconds(5), new WrongCwd(output, fixture), clock: null, payloadFactory: null, agents: null);
                 return Task.CompletedTask;
             }, "maa_output_worker_cwd_mismatch");
             await input.DisposeAsync(); await port.DisposeAsync(); return;
         }
-        await using var session = new MaaTaskSession(input, port, TimeSpan.FromSeconds(15), TimeSpan.FromSeconds(5), mode == "output-no-scope" ? null : output);
+        await using var session = new MaaTaskSession(input, port, TimeSpan.FromSeconds(15), TimeSpan.FromSeconds(5), mode == "output-no-scope" ? null : output, clock: null, payloadFactory: null, agents: null);
         if (mode is "output-resource-parameters" or "output-no-scope")
         {
             await Reject(() => session.InitializeAsync(default), mode == "output-no-scope" ? "maa_native_action_requires_host_owner:Screencap" : "maa_screencap_filename_rejected");

@@ -42,7 +42,7 @@ internal static class RoleEpochCases
     {
         var task = Guid.NewGuid(); var network = new Network(host, responses);
         var effects = new SdkCheckInEffects(host, new Work(task), task, "tajiduo", 1);
-        using var material = new CredentialMaterial("{\"accessToken\":\"synthetic-access\",\"refreshToken\":\"synthetic-refresh\",\"uid\":\"123456\",\"deviceId\":\"synthetic-device\",\"sdkToken\":\"shared-synthetic-sdk\",\"sdkUid\":\"456789\",\"roleId\":\"" + role + "\"}", "manual");
+        using var material = new CredentialMaterial("{\"accessToken\":\"synthetic-access\",\"refreshToken\":\"synthetic-refresh\",\"uid\":\"123456\",\"deviceId\":\"synthetic-device\",\"sdkToken\":\"shared-synthetic-sdk\",\"sdkUid\":\"456789\",\"roleId\":\"" + role + "\"}", "manual", maskedAccount: null, web: null);
         var result = await new TajiduoCheckIn(new SdkCheckInNetwork(network), effects, TimeProvider.System).SignAsync(material, default);
         return (result, network);
     }

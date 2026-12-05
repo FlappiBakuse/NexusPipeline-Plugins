@@ -5,7 +5,7 @@ namespace NexusPipeline.Extensions.MaaFramework;
 
 internal static class MaaPipeline
 {
-    internal static void Apply(JsonObject destination, JsonNode? source, bool deep, bool protectedExpansion = false)
+    internal static void Apply(JsonObject destination, JsonNode? source, bool deep, bool protectedExpansion)
     {
         if (source is null) return;
         if (!protectedExpansion) MaaProtectedInput.RequireOrdinary(source);

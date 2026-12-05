@@ -1,4 +1,4 @@
-import { createIdentity } from './identity.js';
+import { createIdentity } from './transport-invalidations.js';
 
 type Submission<T> = { operationId: string; before: T; value: T };
 type SettingsPort<T> = {
@@ -112,7 +112,10 @@ export class SettingsWrites<T extends object> {
       if (this.port.signal.aborted || !this.pending) return;
       try {
         if (await this.port.inspect(this.pending.operationId)) { this.accept(await this.port.read()); return; }
-      } catch { /* Only a committed original operation unlocks the next write. */ }
+      } catch {
+        if (this.port.signal.aborted) return;
+        continue;
+      }
     }
     this.error = '设置结果待确认，请稍后查看。';
   }

@@ -13,7 +13,7 @@ internal sealed class KuroCheckIn(ICheckInNetwork network, ICheckInEffects effec
         var verified = ReadOnlyIdentity.Verify("kuro", user.RootElement, captured);
         try
         {
-            var accountId = CheckInJson.Id(CheckInJson.Property(CheckInJson.Property(user.RootElement, "data", JsonValueKind.Object), "mine", JsonValueKind.Object), "userId");
+            var accountId = CheckInJson.Id(CheckInJson.Property(CheckInJson.Property(user.RootElement, "data", JsonValueKind.Object), "mine", JsonValueKind.Object), "userId", limit: 128);
             foreach (var game in CheckInCatalog.Platform("kuro").Games)
             {
                 using var roles = await RequestAsync("/user/role/findRoleList", captured, Guid.NewGuid().ToString("N"), Guid.NewGuid().ToString("D"),
@@ -34,7 +34,7 @@ internal sealed class KuroCheckIn(ICheckInNetwork network, ICheckInEffects effec
         {
             var gate = await CheckInEffectGate.BeginAsync(effects, "kuro", gameCode, cancellationToken);
             if (gate.Result is not null) return gate.Result;
-            if (!gate.MaySubmit) return CheckInResults.Result("kuro", gameCode, "effect_unknown", effectState: "unknown");
+            if (!gate.MaySubmit) return CheckInResults.Result("kuro", gameCode, "effect_unknown", effectState: "unknown", success: false);
             using var response = await RequestAsync("/user/role/findRoleList", material, deviceId, distinctId,
                 new() { ["gameId"] = game.ExternalGameId! }, cancellationToken);
             if (Code(response.RootElement) != 200) return Failure(gameCode, Code(response.RootElement));
@@ -44,15 +44,15 @@ internal sealed class KuroCheckIn(ICheckInNetwork network, ICheckInEffects effec
             return await CheckInEffectGate.FinishAsync(effects, gate, result, cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
-        catch (CheckInFailure error) { return CheckInResults.Result("kuro", gameCode, error.Code); }
-        catch (Exception error) when (error is not OutOfMemoryException) { return CheckInResults.Result("kuro", gameCode, CheckInDiagnostics.Failure(error, "KuroCheckIn.prepare")); }
+        catch (CheckInFailure error) { return CheckInResults.Result("kuro", gameCode, error.Code, success: false, effectState: "notSubmitted"); }
+        catch (Exception error) when (error is not OutOfMemoryException) { return CheckInResults.Result("kuro", gameCode, CheckInDiagnostics.Failure(error, "KuroCheckIn.prepare", operationId: null, secondary: null), success: false, effectState: "notSubmitted"); }
     }
     private async Task<CheckInGameResult> SignRoleAsync(CheckInGame game, CredentialMaterial material, CheckInRole role, string device,
         string distinct, DateOnly date, CancellationToken cancellationToken)
     {
         var lease = await effects.AcquireAsync(new("kuro", game.Code, role.RoleId, role.ServerId), cancellationToken);
         if (lease.State == "confirmed") return CheckInResults.Result("kuro", game.Code, "already", true, "confirmed");
-        if (lease.State != "new") return CheckInResults.Result("kuro", game.Code, "effect_unknown", effectState: "unknown");
+        if (lease.State != "new") return CheckInResults.Result("kuro", game.Code, "effect_unknown", effectState: "unknown", success: false);
         var submitted = false;
         try
         {
@@ -67,7 +67,7 @@ internal sealed class KuroCheckIn(ICheckInNetwork network, ICheckInEffects effec
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (Exception error) when (error is not OutOfMemoryException)
-        { return CheckInResults.Result("kuro", game.Code, submitted ? "success_unconfirmed" : "effect_unavailable", effectState: submitted ? "unknown" : "notSubmitted"); }
+        { return CheckInResults.Result("kuro", game.Code, submitted ? "success_unconfirmed" : "effect_unavailable", effectState: submitted ? "unknown" : "notSubmitted", success: false); }
     }
     private Task<JsonDocument> RequestAsync(string path, CredentialMaterial material, string deviceId, string distinctId,
         Dictionary<string, string> fields, CancellationToken cancellationToken)
@@ -90,5 +90,5 @@ internal sealed class KuroCheckIn(ICheckInNetwork network, ICheckInEffects effec
     private static int Code(JsonElement root) => CheckInJson.Property(root, "code", JsonValueKind.Number).TryGetInt32(out var code)
         ? code : throw new CheckInFailure("verification_state_unknown");
     private static CheckInGameResult Failure(string game, int code) => CheckInResults.Result("kuro", game,
-        code is 220 or 230 ? "credential_expired" : code == 1513 ? "manual_action_required" : "api_error");
+        code is 220 or 230 ? "credential_expired" : code == 1513 ? "manual_action_required" : "api_error", success: false, effectState: "notSubmitted");
 }

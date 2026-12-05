@@ -17,7 +17,7 @@ import { transportPorts } from './transport-ports.js';
 import '../../../frontend-ui/src/style.css';
 import './style.css';
 
-function mountPage(surface: ExtensionSurface, t: Translate, provided?: CheckInPorts, locale = 'zh-CN', prepared?: CheckInState) {
+function mountPage(surface: ExtensionSurface, t: Translate, locale: string, provided?: CheckInPorts, prepared?: CheckInState) {
   const panel = createPanel(surface, '签到', t);
   panel.card.classList.add('checkin-page');
   panel.card.querySelector('h3')?.remove();
@@ -34,7 +34,7 @@ function mountPage(surface: ExtensionSurface, t: Translate, provided?: CheckInPo
     description.textContent = t('管理多平台游戏签到任务和运行计划。');
   });
   titles.append(title, description);
-  const add = button(panel, heading, '添加签到任务', () => edit()) as UiElement<'nexus-button'>;
+  const add = button(panel, heading, '添加签到任务', () => edit(), panel.signal) as UiElement<'nexus-button'>;
   add.tone = 'info';
   add.disabled = true;
   heading.prepend(titles);
@@ -95,7 +95,7 @@ function mountPage(surface: ExtensionSurface, t: Translate, provided?: CheckInPo
         ports,
         state,
         task,
-        next => { update(next); panel.say('签到任务已保存。'); },
+        next => { update(next); panel.say('签到任务已保存。', false); },
         t,
         () => { if (generation === editorGeneration) selected = undefined; }
       );
@@ -127,7 +127,7 @@ function mountPage(surface: ExtensionSurface, t: Translate, provided?: CheckInPo
     edit,
     run: async (task) => {
       update(await ports.runTask(task.id, surface.signal));
-      panel.say('签到请求已受理。');
+      panel.say('签到请求已受理。', false);
     },
     remove: async (task) => {
       const expectedRevision = state?.configurationRevision;
@@ -247,7 +247,7 @@ export function createExtension(ports?: CheckInPorts): FrontendExtension {
         id: 'game-checkin.tasks',
         path: '/plugin/game-checkin/tasks',
         get label() { return t('签到'); },
-        mount: (surface) => mountPage(surface, t, ports, context.locale, prepared)
+        mount: (surface) => mountPage(surface, t, context.locale ?? 'zh-CN', ports, prepared)
       });
       context.registerSurface({
         id: 'game-checkin.navigation',

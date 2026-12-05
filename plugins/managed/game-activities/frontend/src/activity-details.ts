@@ -1,10 +1,10 @@
 import type { UiElement } from '@nexuspipeline/extension-sdk';
 import type { Panel } from '../../../frontend-ui/src/elements.js';
-import { createModal } from '../../../frontend-ui/src/modal.js';
-import { createImageQueue } from '../../../frontend-ui/src/visible-images.js';
+import { createModal } from '../../../frontend-ui/src/elements.js';
+import { createImageQueue } from '../../../frontend-ui/src/image-bound.js';
 import type { ActivityFeed, ActivityState } from './ports.js';
 import { activityGroups, firstActivityEvents, type ActivityDetailReads } from './activity-detail-reads.js';
-import { gameName } from './activity-labels.js';
+import { gameName } from './messages.js';
 import { formatTime, phase } from './time-view.js';
 import { bindLocale } from '../../../frontend-ui/src/localize.js';
 
@@ -19,15 +19,15 @@ export function openActivityDetails(
 ) {
   const urls = new Set<string>();
   let reads: ActivityDetailReads | undefined = initial;
-  let queue = createImageQueue(initial.signal);
+  let queue = createImageQueue(initial.signal, 4);
   let visible = true, rendered = false, needsRefresh = true;
   let contentOwner = new AbortController();
   const loadCovers: (() => void)[] = [];
   const releaseUrls = () => { for (const url of urls) URL.revokeObjectURL(url); urls.clear(); };
-  const modal = createModal(panel, '活动详情', false, onClose, releaseUrls);
+  const modal = createModal(panel, '活动详情', false, onClose, releaseUrls, true);
   modal.body.className = 'activity-details';
   modal.signal.addEventListener('abort', () => reads?.dispose(), { once: true });
-  const text = (parent: Element, tag: string, value: string | (() => string), className = '', signal = modal.signal) => {
+  const text = (parent: Element, tag: string, value: string | (() => string), className: string, signal: AbortSignal) => {
     const element = document.createElement(tag);
     bindLocale(panel.t, signal, element, 'textContent', () => {
       element.textContent = typeof value === 'function' ? value() : value;
@@ -38,7 +38,7 @@ export function openActivityDetails(
   };
   const title = document.createElement('div');
   title.className = 'activity-details-title';
-  text(title, 'h3', () => gameName(feed.game, panel.t));
+  text(title, 'h3', () => gameName(feed.game, panel.t), '', modal.signal);
   const region = document.createElement('nexus-badge') as UiElement<'nexus-badge'>;
   region.label = feed.server;
   region.tone = 'info';
@@ -50,9 +50,9 @@ export function openActivityDetails(
   text(
     meta,
     'span',
-    () => panel.t('以下时间按本机时区') + ' ' + zone + ' ' + panel.t('显示；未核验时间保留来源原值。')
+    () => panel.t('以下时间按本机时区') + ' ' + zone + ' ' + panel.t('显示；未核验时间保留来源原值。'), '', modal.signal
   );
-  text(meta, 'span', () => panel.t('数据来源：SRA'));
+  text(meta, 'span', () => panel.t('数据来源：SRA'), '', modal.signal);
   modal.body.append(meta);
   const section = document.createElement('section');
   section.className = 'activity-events';
@@ -74,9 +74,9 @@ export function openActivityDetails(
     rendered = true;
     needsRefresh = false;
     const signal = contentSignal();
-    const write = (parent: Element, tag: string, value: string | (() => string), className = '') =>
+    const write = (parent: Element, tag: string, value: string | (() => string), className: string) =>
       text(parent, tag, value, className, signal);
-    const heading = write(section, 'h4', () => panel.t('活动'));
+    const heading = write(section, 'h4', () => panel.t('活动'), '');
     write(heading, 'span', String(detail.events.length), 'activity-count');
     const priority = new Set(firstActivityEvents(detail, now));
     for (const [label, name] of activityGroups) {
@@ -89,7 +89,7 @@ export function openActivityDetails(
       const caption = document.createElement('span');
       bindLocale(panel.t, signal, caption, 'textContent', () => { caption.textContent = panel.t(label) + ' '; });
       summary.append(caption);
-      write(summary, 'span', String(events.length));
+      write(summary, 'span', String(events.length), '');
       group.append(summary);
       section.append(group);
       for (const event of events) {
@@ -99,7 +99,7 @@ export function openActivityDetails(
         const copy = document.createElement('div');
         copy.className = 'activity-event-copy';
         card.append(copy);
-        write(copy, 'h5', event.title);
+        write(copy, 'h5', event.title, '');
         if (event.kind) write(copy, 'p', event.kind, 'activity-help');
         write(copy, 'p', () => event.summary || panel.t('暂无活动介绍'), 'activity-help activity-event-intro');
         const instant = (value?: string) =>
@@ -170,7 +170,7 @@ export function openActivityDetails(
       needsRefresh = true;
       if (!reads) { rendered = false; status('活动已取消订阅'); }
       else if (visible) {
-        queue = createImageQueue(reads.signal);
+        queue = createImageQueue(reads.signal, 4);
         if (!rendered) status('加载中…');
         loadDetails();
       }
@@ -182,7 +182,7 @@ export function openActivityDetails(
       if (!shown) { reads?.dispose(); return; }
       if (!reads) return;
       if (reads.signal.aborted) reads = reads.restart();
-      queue = createImageQueue(reads.signal);
+      queue = createImageQueue(reads.signal, 4);
       if (needsRefresh) loadDetails();
       else for (const load of loadCovers) load();
     }

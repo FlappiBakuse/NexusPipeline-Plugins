@@ -9,7 +9,7 @@ internal sealed class MaaProjectionPages
 {
     internal const int MaximumPageBytes = 65536;
     internal readonly Dictionary<string, byte[]> Contents = new(StringComparer.Ordinal);
-    internal JsonObject Encode(JsonNode? value, int depth = 0)
+    internal JsonObject Encode(JsonNode? value, int depth)
     {
         if (depth > 64) throw new MaaInputFailure("maa_projection_depth");
         var bytes = JsonSerializer.SerializeToUtf8Bytes(value);

@@ -1,11 +1,11 @@
 import type { ExtensionSurface, UiElement } from '@nexuspipeline/extension-sdk';
 import { button, createPanel, type Panel } from '../../../frontend-ui/src/elements.js';
-import { createModal, type PluginModal } from '../../../frontend-ui/src/modal.js';
+import { createModal, type PluginModal } from '../../../frontend-ui/src/elements.js';
 import { bindLocale, type Translate } from '../../../frontend-ui/src/localize.js';
 import type { CheckInPorts, CheckInState, CheckInTask, TaskDraft, SecretAction } from './ports.js';
 import { CredentialFields } from './credential-fields.js';
 import { gameSettingsEntry, taskBasicFields, taskGameFields, taskSchedules } from './task-fields.js';
-import { createIdentity } from '../../../frontend-ui/src/identity.js';
+import { createIdentity } from '../../../frontend-ui/src/transport-invalidations.js';
 import { draftPresentation } from '../../../frontend-ui/src/draft-presentation.js';
 import { credentialDraft, discardDraftLogins, editorDraft, openDraft, ordinaryTask } from './editor-draft.js';
 import { observeOperation, type Observation } from '../../../frontend-ui/src/operation-observer.js';
@@ -31,7 +31,7 @@ export async function openTaskEditor(
     if (!value) showPage?.(false);
     modal?.setVisible(value);
     if (value) showPage?.(true);
-    if (!value) presentation.detach(); else if (modal) presentation.attach(modal.body);
+    if (!value) presentation.detach(); else if (modal) presentation.attach(modal.body, true);
     observeVisibility?.(value);
   });
   let editor;
@@ -140,7 +140,7 @@ export async function openTaskEditor(
   const pages = taskEditorPages(panel, dialog, title, state, draft, credentials, () => visible,
     () => !retained.busy && !retained.pending, () => { retained.gamePage = pages.showingGames(); update(); },
     retained.baseline.schedules.map(schedule => schedule.id), retained.scheduleExpanded ??= Object.create(null));
-  showPage = pages.visibility;
+  showPage = value => pages.visibility(value, false);
   presentation.attach(dialog.body, visible);
   dialog.signal.addEventListener('abort', () => presentation.detach(), { once: true });
   const feedback = document.createElement('span');
@@ -212,13 +212,13 @@ export async function openTaskEditor(
       if (closed) releaseEditor();
       scope.changed();
     }
-  }) as UiElement<'nexus-button'>;
+  }, panel.signal) as UiElement<'nexus-button'>;
   save.dataset.action = 'save';
   save.tone = 'info';
   const cancel = button(panel, dialog.footer, '取消', () => {
     if (scope.canCancel()) { scope.settle('cancel'); dialog.close('cancel'); }
-  }) as UiElement<'nexus-button'>;
-  const back = button(panel, dialog.footer, '返回上级', pages.back);
+  }, panel.signal) as UiElement<'nexus-button'>;
+  const back = button(panel, dialog.footer, '返回上级', pages.back, panel.signal);
   cancel.classList.add('checkin-secondary-action');
   back.classList.add('checkin-secondary-action');
   dialog.element.append(dialog.footer);
@@ -296,7 +296,7 @@ function taskEditorPages(panel: Panel, dialog: PluginModal, title: string, state
     (inGames ? (!missing.hidden && firstGame ? firstGame : current) : entry).focus({ preventScroll: true });
     restoreFocus = false;
   };
-  const visibility = (value: boolean, leaving = false) => {
+  const visibility = (value: boolean, leaving: boolean) => {
     const next = value && inGames;
     if (credentialVisible !== next || leaving) {
       credentialVisible = next;

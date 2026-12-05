@@ -93,7 +93,7 @@ internal sealed class CheckInWorkHandler(ICheckInPersistence persistence, CheckI
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (Exception error) when (error is not OutOfMemoryException)
         {
-            CheckInDiagnostics.Failure(error, "notification-submission");
+            CheckInDiagnostics.Failure(error, "notification-submission", operationId: null, secondary: null);
             reason = "checkin_notification_unknown";
         }
         return new() { Format = "nexus.schedule.work-result", Version = 1, Invocation = invocation,

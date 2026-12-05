@@ -1,5 +1,5 @@
 import type { FrontendTransport } from '@nexuspipeline/extension-sdk';
-import { createIdentity } from '../../../frontend-ui/src/identity.js';
+import { createIdentity } from '../../../frontend-ui/src/transport-invalidations.js';
 import { transportInvalidations } from '../../../frontend-ui/src/transport-invalidations.js';
 
 export interface TimePoint {
@@ -116,7 +116,8 @@ export function transportPorts(transport: FrontendTransport): ActivityPorts {
       try { return image.blob.slice(0, image.blob.size, image.blob.type); }
       finally { image.release(); }
     },
-    async saveSettings(state, signal, id = createIdentity()) {
+    async saveSettings(state, signal, id?: string) {
+      if (id === undefined) id = createIdentity();
       if (!Number.isSafeInteger(state.settingsRevision)) throw new Error('activity_settings_revision_required');
       const selected = state.selectedFeedIds.map((id) => {
         const feed = state.feeds.find((item) => item.id === id);
@@ -159,7 +160,8 @@ export function transportPorts(transport: FrontendTransport): ActivityPorts {
         } catch {
           if (!controller.signal.aborted && !stale) {
             stale = true;
-            try { readFailed(); } catch { }
+            try { readFailed(); }
+            catch { console.warn('activity_state_failure_listener_failed'); }
           }
         }
         finally {

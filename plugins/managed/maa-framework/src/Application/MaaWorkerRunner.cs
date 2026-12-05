@@ -46,7 +46,7 @@ internal static class MaaWorkerRunner
             {
                 phase = "initialization";
                 await (programs ?? throw new MaaInputFailure("maa_initialization_selection_unbound"))
-                    .RunPretasksAsync(project.InitializationOccurrences, token).ConfigureAwait(false);
+                    .RunPretasksAsync(project.InitializationOccurrences, token, publish: null, retainChildren: false).ConfigureAwait(false);
                 outcome = "succeeded"; reason = "maa_initialization_completed"; exit = 0;
             }
             else
@@ -62,7 +62,7 @@ internal static class MaaWorkerRunner
                 controller = new(await ExecutionDeviceClient.ConnectAsync(bootstrap, token).ConfigureAwait(false));
                 await controller.ConfigureAsync(project.Plan.Controller, token).ConfigureAwait(false);
                 session = new(inputs, controller, TimeSpan.FromDays(1), TimeSpan.FromSeconds(8), output,
-                    payloadFactory: protectedInputs.PayloadAsync, agents: programs?.Agents());
+                    payloadFactory: protectedInputs.PayloadAsync, agents: programs?.Agents(), clock: null);
                 phase = "native_init";
                 await session.InitializeAsync(token).ConfigureAwait(false);
                 var rows = project.Tasks.Select(task => new MaaSessionTask(task.OccurrenceId, task.SourceId, task.Entry,

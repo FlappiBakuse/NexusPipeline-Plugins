@@ -26,7 +26,7 @@ export class MaaFields {
     minimum: number,
     maximum: number,
     commit: (value: number) => void,
-    identity = title,
+    identity: string,
     display?: () => string
   ): void {
     const input = field(
@@ -59,7 +59,7 @@ export class MaaFields {
     title: string,
     value: Record<string, unknown>,
     commit: (value: Record<string, unknown>) => void,
-    identity = title,
+    identity: string,
     display?: () => string
   ): void {
     const label = document.createElement('label'),

@@ -5,12 +5,12 @@ internal sealed record CheckInClient(Guid ActivationScopeId, Guid ClientId, Canc
     internal void Require()
     { if (ActivationScopeId == Guid.Empty || ClientId == Guid.Empty || Lifetime.IsCancellationRequested) throw new CheckInFailure("client_session_required"); }
 }
-internal sealed record SavedCredentialField(long Revision, bool Configured, string? Source, string? MaskedAccount, string? Error = null);
+internal sealed record SavedCredentialField(long Revision, bool Configured, string? Source, string? MaskedAccount, string? Error);
 internal sealed record CredentialFieldView(bool Configured, long FieldGeneration, string? Source, string? MaskedAccount,
     string Intent, string? CandidateId, string? Error);
 internal sealed record CredentialEditorView(string EditorSessionId, long Revision, Dictionary<string, CredentialFieldView> Fields);
 [System.Text.Json.Serialization.JsonConverter(typeof(SensitiveCaptureConverter<CredentialAction>))]
-internal sealed record CredentialAction(string Action, long FieldGeneration, string? Value = null, string? CandidateId = null)
+internal sealed record CredentialAction(string Action, long FieldGeneration, string? Value, string? CandidateId)
 { public override string ToString() => "[credential action]"; }
 internal sealed record CredentialLoginBinding(string Platform, string EditorSessionId, long FieldGeneration, Guid Nonce);
 
@@ -46,7 +46,7 @@ internal sealed class CredentialEditor : IDisposable
     {
         owner.Require(); this.owner = owner; TaskId = taskId; TargetId = taskId ?? Guid.NewGuid(); DocumentRevision = documentRevision;
         fields = CheckInCatalog.Platforms.ToDictionary(platform => platform.Id,
-            platform => new Field(saved.GetValueOrDefault(platform.Id) ?? new(0, false, null, null)), StringComparer.Ordinal);
+            platform => new Field(saved.GetValueOrDefault(platform.Id) ?? new(0, false, null, null, Error: null)), StringComparer.Ordinal);
         cancellation = owner.Lifetime.UnsafeRegister(static state => ((CredentialEditor)state!).Dispose(), this);
     }
     private void Require(CheckInClient client)
@@ -168,28 +168,22 @@ internal sealed class CredentialEditor : IDisposable
             {
                 foreach (var (platform, field) in fields)
                 {
-                    var action = actions.GetValueOrDefault(platform) ?? new("keep", field.Generation);
+                    var action = actions.GetValueOrDefault(platform) ?? new("keep", field.Generation, Value: null, CandidateId: null);
                     RequireField(platform, action.FieldGeneration);
                     if (action.Action is not ("keep" or "set" or "clear") || action.Action != "set" && (action.Value is not null || action.CandidateId is not null))
                         throw new CheckInFailure("credential_action_invalid");
                     if (action.Action != "keep" && (current.GetValueOrDefault(platform)?.Revision ?? 0) != field.Saved.Revision)
                         throw new CheckInFailure("credential_saved_conflict");
-                    CredentialMaterial? value = null;
-                    if (action.Action == "set")
+                    if (action.Action != "set")
                     {
-                        if (field.Saved.Error is { } error) throw new CheckInFailure(error);
-                        if ((action.Value is null) == (action.CandidateId is null)) throw new CheckInFailure("credential_action_invalid");
-                        if (action.CandidateId is not null)
-                        {
-                            if (field.Candidate is null || field.CandidateId != action.CandidateId)
-                                throw new CheckInFailure("credential_candidate_mismatch");
-                            value = field.Candidate.Copy();
-                        }
-                        else
-                        {
-                            value = ManualCredentials.Prepare(platform, action.Value!);
-                        }
+                        changes.Add(new(platform, field.Saved.Revision, action.Action, null));
+                        continue;
                     }
+                    if (field.Saved.Error is { } error) throw new CheckInFailure(error);
+                    if ((action.Value is null) == (action.CandidateId is null)) throw new CheckInFailure("credential_action_invalid");
+                    if (action.CandidateId is not null && (field.Candidate is null || field.CandidateId != action.CandidateId))
+                        throw new CheckInFailure("credential_candidate_mismatch");
+                    var value = action.CandidateId is null ? ManualCredentials.Prepare(platform, action.Value!) : field.Candidate!.Copy();
                     changes.Add(new(platform, field.Saved.Revision, action.Action, value));
                 }
                 reserved = true;

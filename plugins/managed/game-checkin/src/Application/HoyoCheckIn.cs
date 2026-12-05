@@ -32,7 +32,7 @@ internal sealed class HoyoCheckIn(ICheckInNetwork network, ICheckInEffects effec
                     "https://api-takumi.mihoyo.com/binding/api/getUserGameRolesByCookieToken?game_biz=" + Uri.EscapeDataString(endpoint.GameBiz),
                     cookie, deviceId, null, cancellationToken);
                 var error = HoyoResponses.Error(document.RootElement);
-                if (error is not null) return CheckInResults.Result(platform, gameCode, error);
+                if (error is not null) return CheckInResults.Result(platform, gameCode, error, success: false, effectState: "notSubmitted");
                 roles = CheckInRoles.Hoyo(document.RootElement);
             }
             else roles = [new("account", "global", "account")];
@@ -43,15 +43,15 @@ internal sealed class HoyoCheckIn(ICheckInNetwork network, ICheckInEffects effec
             return await CheckInEffectGate.FinishAsync(effects, gate, result, cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
-        catch (CheckInFailure error) { return CheckInResults.Result(platform, gameCode, error.Code); }
-        catch (Exception error) when (error is not OutOfMemoryException) { return CheckInResults.Result(platform, gameCode, CheckInDiagnostics.Failure(error, "HoyoCheckIn.prepare")); }
+        catch (CheckInFailure error) { return CheckInResults.Result(platform, gameCode, error.Code, success: false, effectState: "notSubmitted"); }
+        catch (Exception error) when (error is not OutOfMemoryException) { return CheckInResults.Result(platform, gameCode, CheckInDiagnostics.Failure(error, "HoyoCheckIn.prepare", operationId: null, secondary: null), success: false, effectState: "notSubmitted"); }
     }
     private async Task<CheckInGameResult> SignRoleAsync(string platform, string game, HoyoEndpoint endpoint,
         CheckInRole role, string cookie, string deviceId, bool maySubmit, CancellationToken cancellationToken)
     {
         var lease = await effects.AcquireAsync(new(platform, game, role.RoleId, role.ServerId), cancellationToken);
         if (lease.State == "confirmed") return CheckInResults.Result(platform, game, "already", true, "confirmed");
-        if (lease.State is not ("new" or "unknown")) return CheckInResults.Result(platform, game, "effect_unavailable");
+        if (lease.State is not ("new" or "unknown")) return CheckInResults.Result(platform, game, "effect_unavailable", success: false, effectState: "notSubmitted");
         var submitted = false;
         try
         {
@@ -59,33 +59,33 @@ internal sealed class HoyoCheckIn(ICheckInNetwork network, ICheckInEffects effec
             if (platform == "cn") infoUrl += "&region=" + Uri.EscapeDataString(role.ServerId) + "&uid=" + Uri.EscapeDataString(role.RoleId);
             using var before = await ReadAsync(platform, endpoint, infoUrl, cookie, deviceId, null, cancellationToken);
             var error = HoyoResponses.Error(before.RootElement);
-            if (error is not null) return CheckInResults.Result(platform, game, error, effectState: lease.State == "unknown" || !maySubmit ? "unknown" : "notSubmitted");
+            if (error is not null) return CheckInResults.Result(platform, game, error, effectState: lease.State == "unknown" || !maySubmit ? "unknown" : "notSubmitted", success: false);
             if (HoyoResponses.Signed(before.RootElement) == true)
             {
                 await effects.ConfirmedAsync(lease, "hoyo_status_signed", cancellationToken);
                 return CheckInResults.Result(platform, game, "already", true, "confirmed");
             }
-            if (lease.State == "unknown" || !maySubmit) return CheckInResults.Result(platform, game, "effect_unknown", effectState: "unknown");
-            if (HoyoResponses.FirstBind(before.RootElement)) return CheckInResults.Result(platform, game, "first_bind");
-            if (HoyoResponses.Signed(before.RootElement) != false) return CheckInResults.Result(platform, game, "verification_state_unknown");
+            if (lease.State == "unknown" || !maySubmit) return CheckInResults.Result(platform, game, "effect_unknown", effectState: "unknown", success: false);
+            if (HoyoResponses.FirstBind(before.RootElement)) return CheckInResults.Result(platform, game, "first_bind", success: false, effectState: "notSubmitted");
+            if (HoyoResponses.Signed(before.RootElement) != false) return CheckInResults.Result(platform, game, "verification_state_unknown", success: false, effectState: "notSubmitted");
             var body = platform == "cn" ? CheckInJson.Bytes(new { act_id = endpoint.ActId, region = role.ServerId, uid = role.RoleId }) :
                 CheckInJson.Bytes(new { lang = "en-us", act_id = endpoint.ActId });
             submitted = true; await effects.SubmittedAsync(lease, cancellationToken);
             using var sign = await ReadAsync(platform, endpoint, endpoint.Sign, cookie, deviceId, body, cancellationToken);
             error = HoyoResponses.Error(sign.RootElement);
-            if (error is not null && error != "success_unconfirmed") return CheckInResults.Result(platform, game, error, effectState: "unknown");
+            if (error is not null && error != "success_unconfirmed") return CheckInResults.Result(platform, game, error, effectState: "unknown", success: false);
             using var after = await ReadAsync(platform, endpoint, infoUrl, cookie, deviceId, null, cancellationToken);
             if (HoyoResponses.Error(after.RootElement) is null && HoyoResponses.Signed(after.RootElement) == true)
             {
                 await effects.ConfirmedAsync(lease, "hoyo_post_status_signed", cancellationToken);
                 return CheckInResults.Result(platform, game, "success", true, "confirmed");
             }
-            return CheckInResults.Result(platform, game, "success_unconfirmed", effectState: "unknown");
+            return CheckInResults.Result(platform, game, "success_unconfirmed", effectState: "unknown", success: false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (Exception error) when (error is not OutOfMemoryException)
-        { return CheckInResults.Result(platform, game, submitted || lease.State == "unknown" || !maySubmit ? "success_unconfirmed" : CheckInDiagnostics.Failure(error, "HoyoCheckIn.submit"),
-            effectState: submitted || lease.State == "unknown" || !maySubmit ? "unknown" : "notSubmitted"); }
+        { return CheckInResults.Result(platform, game, submitted || lease.State == "unknown" || !maySubmit ? "success_unconfirmed" : CheckInDiagnostics.Failure(error, "HoyoCheckIn.submit", operationId: null, secondary: null),
+            effectState: submitted || lease.State == "unknown" || !maySubmit ? "unknown" : "notSubmitted", success: false); }
     }
     private Task<JsonDocument> ReadAsync(string platform, HoyoEndpoint endpoint, string url, string cookie, string deviceId,
         byte[]? content, CancellationToken cancellationToken)

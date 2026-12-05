@@ -57,7 +57,7 @@ internal sealed class MaaAgentSession(string library, long sizeBytes, string sha
             await disconnect.WaitAsync(Remaining(timer, timeout)).ConfigureAwait(false);
             if (item.Process is { } process)
             {
-                try { _ = await process.WaitAsync(Minimum(Remaining(timer, timeout), TimeSpan.FromSeconds(1)), default).ConfigureAwait(false); }
+                try { _ = await process.WaitAsync(Minimum(Remaining(timer, timeout), TimeSpan.FromSeconds(1)), default, waitForFamily: true).ConfigureAwait(false); }
                 catch (TimeoutException) { await process.StopAsync(Remaining(timer, timeout)).ConfigureAwait(false); }
                 await process.DisposeAsync().ConfigureAwait(false);
             }

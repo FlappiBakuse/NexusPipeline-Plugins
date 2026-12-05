@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Security.Cryptography;
 
 namespace NexusPipeline.Extensions.MaaFramework;
 
@@ -37,8 +38,8 @@ internal sealed class MaaTaskSession : IAsyncDisposable
     internal MaaOutputSnapshot? Outputs { get; private set; }
 
     internal MaaTaskSession(IMaaSessionInputs inputs, IMaaController controllerPort, TimeSpan operationTimeout, TimeSpan stopTimeout,
-        IMaaOutputScope? outputScope = null, TimeProvider? clock = null,
-        Func<MaaSessionItem, CancellationToken, ValueTask<MaaTaskPayload>>? payloadFactory = null, MaaAgentSession? agents = null)
+        IMaaOutputScope? outputScope, TimeProvider? clock,
+        Func<MaaSessionItem, CancellationToken, ValueTask<MaaTaskPayload>>? payloadFactory, MaaAgentSession? agents)
     {
         if (operationTimeout <= TimeSpan.Zero || operationTimeout > TimeSpan.FromDays(1) || stopTimeout <= TimeSpan.Zero || stopTimeout > TimeSpan.FromSeconds(60))
             throw new ArgumentOutOfRangeException(nameof(operationTimeout));
@@ -173,8 +174,11 @@ internal sealed class MaaTaskSession : IAsyncDisposable
             int value; lock (nativeGate) value = status();
             if (value is 3000 or 4000) return value;
             Require(value is 1000 or 2000, "maa_operation_status_invalid");
-            if (timer.Elapsed >= operationTimeout) throw new TimeoutException("maa_operation_timeout");
-            await Task.Delay(10, cancellation).ConfigureAwait(false);
+            // The vendor wait calls block without cancellation. Sample status within the operation's deadline
+            // so cancellation and callback failure can hand off to the native drain before handles are released.
+            var remaining = operationTimeout - timer.Elapsed;
+            if (remaining <= TimeSpan.Zero) throw new TimeoutException("maa_operation_timeout");
+            await Task.Delay(remaining < TimeSpan.FromMilliseconds(50) ? remaining : TimeSpan.FromMilliseconds(50), cancellation).ConfigureAwait(false);
         }
     }
     internal Task StopAsync()
@@ -279,4 +283,102 @@ internal sealed class MaaTaskSession : IAsyncDisposable
     private static bool Terminal(int status) => status is 3000 or 4000;
     private static void Require(bool value, string code) { if (!value) throw new IOException(code); }
     public ValueTask DisposeAsync() => new(StopAsync());
+}
+
+internal interface IMaaController : IAsyncDisposable
+{
+    bool Connect(CancellationToken cancellation);
+    bool Connected(CancellationToken cancellation);
+    ulong Features(CancellationToken cancellation);
+    ReadOnlyMemory<byte> Capture(CancellationToken cancellation);
+    bool Click(int x, int y, CancellationToken cancellation);
+    bool Swipe(int x1, int y1, int x2, int y2, int milliseconds, CancellationToken cancellation);
+    bool Touch(int phase, int contact, int x, int y, int pressure, CancellationToken cancellation);
+    bool Key(int phase, int code, CancellationToken cancellation);
+    bool Text(string text, CancellationToken cancellation);
+    bool Scroll(int dx, int dy, CancellationToken cancellation);
+    bool Move(int dx, int dy, CancellationToken cancellation);
+    bool Inactive(CancellationToken cancellation);
+    bool StartApp(string intent, CancellationToken cancellation);
+    bool StopApp(string intent, CancellationToken cancellation);
+    string? Shell(string command, long timeoutMilliseconds, CancellationToken cancellation);
+}
+
+internal interface IMaaSessionInputs : IAsyncDisposable
+{
+    string RuntimeLibrary { get; }
+    string RuntimeSha256 { get; }
+    string ControllerSha256 { get; }
+    string LogDirectory { get; }
+    IReadOnlyList<string> ResourceDirectories { get; }
+    void RequireCurrent();
+}
+
+internal sealed record MaaSessionTask(string OccurrenceId, string SourceId, string Entry, ReadOnlyMemory<byte> Pipeline, int RepeatCount)
+{
+    internal int CompletedRepetitions { get; init; }
+}
+internal sealed record MaaNativeTaskFact(string OccurrenceId, string SourceId, int Repetition, long NativeTaskId, int Status);
+internal sealed record MaaNativeEvent(long TaskId, string Code);
+
+internal interface IMaaOutputScope : IAsyncDisposable
+{
+    string Root { get; }
+    // This borrow does not grant freshness from a path; its producer holds actual worker/input/output identities.
+    void RequireCurrent();
+    ValueTask<MaaOutputSnapshot> FreezeAsync(CancellationToken cancellation);
+}
+
+internal sealed record MaaOutputFile(string Name, long SizeBytes, string Sha256);
+internal sealed record MaaOutputSnapshot(IReadOnlyList<MaaOutputFile> Files, long TotalBytes, bool MayOverwrite,
+    bool NativeWritersDrained, bool ProcessFamilyStopped);
+internal sealed record MaaNativeAction(string Node, string Action, bool Success, string DetailJson);
+
+internal sealed class MaaTaskPayload : IDisposable
+{
+    private byte[]? bytes;
+
+    internal MaaTaskPayload(ReadOnlySpan<byte> content)
+    {
+        if (content.Length is < 2 or > 32 * 1024 * 1024 || content.Contains((byte)0))
+            throw new IOException("maa_task_payload_invalid");
+        bytes = new byte[content.Length + 1];
+        content.CopyTo(bytes);
+    }
+
+    internal long Post(MaaNative native, nint tasker, string entry, bool outputScope)
+    {
+        var content = bytes ?? throw new ObjectDisposedException(nameof(MaaTaskPayload));
+        MaaPipelineGuard.CheckRoot(MaaJson.Read(content.AsMemory(0, content.Length - 1)), outputScope);
+        var held = GCHandle.Alloc(content, GCHandleType.Pinned);
+        try { return native.PostBytes(tasker, entry, held.AddrOfPinnedObject()); }
+        finally { held.Free(); }
+    }
+
+    public void Dispose()
+    {
+        var previous = Interlocked.Exchange(ref bytes, null);
+        if (previous is not null) CryptographicOperations.ZeroMemory(previous);
+    }
+}
+
+internal sealed record MaaSessionItem(string OccurrenceId, string SourceId, string Entry, string Pipeline, int RepeatCount, int CompletedRepetitions);
+internal static class MaaSessionPlan
+{
+    internal static MaaSessionItem[] Freeze(IReadOnlyList<MaaSessionTask> tasks, bool outputScope)
+    {
+        if (tasks.Count is < 1 or > 4096 || tasks.Any(task => task is null) || tasks.Sum(task => (long)task.Pipeline.Length) > 32 * 1024 * 1024 ||
+            tasks.Sum(task => (long)task.RepeatCount) > 100000 || tasks.Select(task => task.OccurrenceId).Distinct(StringComparer.Ordinal).Count() != tasks.Count)
+            throw new IOException("maa_session_task_budget");
+        return tasks.Select(task => {
+            if (!Identity(task.OccurrenceId, 120) || !Identity(task.SourceId, 120) || !Identity(task.Entry, 4096) || task.RepeatCount is < 1 or > 100 ||
+                task.CompletedRepetitions < 0 || task.CompletedRepetitions >= task.RepeatCount ||
+                task.Pipeline.Length is < 2 or > 32 * 1024 * 1024) throw new IOException("maa_session_task_invalid");
+            var bytes = task.Pipeline.ToArray(); var pipeline = MaaJson.Read(bytes); MaaPipelineGuard.CheckRoot(pipeline, outputScope);
+            if (MaaWaitPolicy.Supports(task.Entry)) _ = MaaWaitPolicy.Parameters(task.Entry, pipeline);
+            return new MaaSessionItem(task.OccurrenceId, task.SourceId, task.Entry, new UTF8Encoding(false, true).GetString(bytes),
+                task.RepeatCount, task.CompletedRepetitions);
+        }).ToArray();
+    }
+    private static bool Identity(string value, int maximum) => !string.IsNullOrWhiteSpace(value) && value.Length <= maximum && !value.Any(char.IsControl);
 }

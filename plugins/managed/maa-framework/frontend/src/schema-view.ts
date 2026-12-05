@@ -4,7 +4,7 @@ import type { MaaFields } from './maa-fields.js';
 import { taskFields } from './task-fields.js';
 import type { UiElement } from '@nexuspipeline/extension-sdk';
 import { requireSecretBindings, type MaaSecretDrafts, secretKey, projectScope, type MaaSecretDraft } from './secret-drafts.js';
-import { fieldHelp } from '../../../frontend-ui/src/field-help.js';
+import { fieldHelp } from '../../../frontend-ui/src/elements.js';
 import { bindLocale } from '../../../frontend-ui/src/localize.js';
 
 export function maskSchemaSecrets(parent: HTMLElement): void {
@@ -23,7 +23,7 @@ export function drawSchema(
   isCurrent: () => boolean,
   fields: MaaFields,
   preset: { name: string; select: (value: string) => void },
-  allowSecretEdits = true
+  allowSecretEdits: boolean
 ): void {
   choice(
     panel,
@@ -106,12 +106,12 @@ export function drawSchema(
     requireSecretBindings(schema, value);
     profile.resourceOptions = value;
     changed();
-  });
+  }, '资源层选项覆盖（JSON）');
   fields.json(parent, '控制器层选项覆盖（JSON）', profile.controllerOptions, (value) => {
     requireSecretBindings(schema, value);
     profile.controllerOptions = value;
     changed();
-  });
+  }, '控制器层选项覆盖（JSON）');
 }
 
 function activeOptions(schema: MaaSchema, profile: MaaProfile, selectedRoots?: readonly string[]): string[] {
@@ -156,9 +156,9 @@ function optionFields(
   changed: (redraw?: boolean) => void,
   drafts: MaaSecretDrafts,
   isCurrent: () => boolean,
-  scope = 'GlobalOptions',
-  protectedOnly = false,
-  allowSecretEdits = true
+  scope: string,
+  protectedOnly: boolean,
+  allowSecretEdits: boolean
 ): void {
   if (protectedOnly && definition.type !== 'input' && definition.type !== 'hotkey') return;
   if (definition.type === 'select' || definition.type === 'switch') {
@@ -200,7 +200,7 @@ function optionFields(
       field(panel, parent, label, String(values?.[input.name] ?? input.default ?? ''), (value) => {
         profile.options[key] = { ...(profile.options[key] as Record<string, unknown>), [input.name]: value };
         changed();
-      });
+      }, 'text');
       continue;
     }
     if (!allowSecretEdits) {
@@ -208,7 +208,7 @@ function optionFields(
       protectedField.tabIndex = 0;
       protectedField.textContent = label;
       parent.append(protectedField);
-      fieldHelp(panel, protectedField, '脚本项目的受保护字段请在账号绑定中配置。');
+      fieldHelp(panel, protectedField, '脚本项目的受保护字段请在账号绑定中配置。', panel.signal);
       continue;
     }
     drafts.activate(name);
@@ -227,10 +227,10 @@ function optionFields(
       const binding = (profile.options[key] as Record<string, unknown> | undefined)?.[input.name] as { $maaSecret?: string } | undefined;
       return profile.protectedInputs?.find(item => item.key === binding?.$maaSecret);
     };
-    const describe = (state = secretState()) => panel.t(drafts.get(name)?.edit?.intent === 'set' ? '新密钥仅在确认保存后写入' :
+    const describe = (state: ReturnType<typeof secretState>) => panel.t(drafts.get(name)?.edit?.intent === 'set' ? '新密钥仅在确认保存后写入' :
       drafts.get(name)?.edit?.intent === 'clear' ? '清除仅在确认保存后生效' : state?.isConfigured ?
         state.isReadable ? '已配置受保护密钥' : '受保护密钥当前不可读取' : '未配置受保护密钥');
-    const help = fieldHelp(panel, inputControl, () => describe());
+    const help = fieldHelp(panel, inputControl, () => describe(secretState()), panel.signal);
     const refresh = () => {
       const state = secretState();
       (inputControl as UiElement<'nexus-text-input'>).placeholder = panel.t(
@@ -250,13 +250,13 @@ function optionFields(
         [input.name]: { $maaSecret: reference }
       };
       changed(true);
-    });
+    }, panel.signal);
     button(panel, row, '取消密钥修改', () => {
       const draft = drafts.get(name);
       if (draft) draft.value = '';
       drafts.delete(name);
       changed(true);
-    });
+    }, panel.signal);
     button(panel, row, '清除已存密钥', async () => {
       const previous = drafts.get(name);
       if (previous) previous.value = '';
@@ -268,6 +268,6 @@ function optionFields(
         expectedRevision: profile.protectedInputs?.find(item => item.key === reference)?.revision ?? 0, intent: 'clear' };
       profile.options[key] = { ...(profile.options[key] as Record<string, unknown>), [input.name]: { $maaSecret: reference } };
       changed(true);
-    });
+    }, panel.signal);
   }
 }

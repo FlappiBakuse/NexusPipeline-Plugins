@@ -59,7 +59,7 @@ internal static class SdkCases
             foreach (var fault in new[] { "operation", "revision", "digest" })
             {
                 var docs = new TestDocuments();
-                await using var service = new ActivityCoordinator(new SdkActivityDocuments(docs), new TestNetwork(), new TestClock());
+                await using var service = new ActivityCoordinator(new SdkActivityDocuments(docs), new TestNetwork(), new TestClock(), imageStore: null);
                 await service.InitializeAsync(default);
                 docs.RewriteReceipt = receipt => fault switch {
                     "operation" => receipt with { OperationId = Guid.NewGuid() },

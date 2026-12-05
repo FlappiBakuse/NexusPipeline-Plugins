@@ -1,11 +1,10 @@
-import { bindLocale } from './localize.js';
-import { createIdentity } from './identity';
+import { bindLocale, type Translate } from './localize.js';
+import { createIdentity } from './transport-invalidations.js';
 import type { ExtensionSurface, UiElement } from '@nexuspipeline/extension-sdk';
-import type { Translate } from './localize.js';
 
 export type Panel = ReturnType<typeof createPanel> & { confirmationHost?: Element };
 
-export function createPanel(surface: ExtensionSurface, title: string, t: Translate = text => text) {
+export function createPanel(surface: ExtensionSurface, title: string, t: Translate) {
   const owner = new AbortController();
   const signal = AbortSignal.any([surface.signal, owner.signal]);
   const card = document.createElement('nexus-card') as UiElement<'nexus-card'>;
@@ -28,7 +27,7 @@ export function createPanel(surface: ExtensionSurface, title: string, t: Transla
   const cleanup = () => { if (closed) return; closed = true; owner.abort(); card.remove(); };
   surface.signal.addEventListener('abort', cleanup, { once: true, signal: owner.signal });
   const alive = () => !closed && !surface.signal.aborted;
-  const say = (message: string, error = false) => {
+  const say = (message: string, error: boolean) => {
     if (!alive()) return;
     status.message = '';
     status.tone = error ? 'danger' : 'info';
@@ -45,7 +44,7 @@ export function createPanel(surface: ExtensionSurface, title: string, t: Transla
   return { card, body, status, alive, say, run, cleanup, signal, t, drafts: surface.drafts };
 }
 
-export function button(panel: Panel, parent: Element, label: string, action: () => void | Promise<void>, signal = panel.signal) {
+export function button(panel: Panel, parent: Element, label: string, action: () => void | Promise<void>, signal: AbortSignal) {
   const element = document.createElement('nexus-button');
   bindLocale(panel.t, signal, element, 'textContent', () => {
     element.textContent = panel.t(label);
@@ -56,7 +55,7 @@ export function button(panel: Panel, parent: Element, label: string, action: () 
 }
 
 export function field(panel: Panel, parent: Element, label: string, value: string,
-  change: (value: string) => void, type: 'text' | 'password' | 'tel' = 'text', display?: () => string) {
+  change: (value: string) => void, type: 'text' | 'password' | 'tel', display?: () => string) {
   const wrapper = document.createElement('label');
   wrapper.className = 'plugin-field';
   const caption = document.createElement('span');
@@ -164,8 +163,8 @@ export function paragraph(parent: Element, value: string) {
 }
 
 const confirmations = new WeakMap<Panel, Promise<boolean>>();
-export function confirm(panel: Panel, message: string, tone: 'neutral' | 'warning' | 'danger' = 'neutral',
-  title = '确认'): Promise<boolean> {
+export function confirm(panel: Panel, message: string, tone: 'neutral' | 'warning' | 'danger',
+  title: string): Promise<boolean> {
   if (!panel.alive()) return Promise.resolve(false);
   const pending = confirmations.get(panel);
   if (pending) return Promise.resolve(false);
@@ -191,3 +190,53 @@ export function confirm(panel: Panel, message: string, tone: 'neutral' | 'warnin
   confirmations.set(panel, result);
   return result;
 }
+
+export function fieldHelp(panel: Panel, anchor: HTMLElement, content: string | (() => string), signal: AbortSignal) {
+  const tooltip = document.createElement('nexus-tooltip') as UiElement<'nexus-tooltip'>;
+  tooltip.anchor = anchor;
+  bindLocale(panel.t, signal, tooltip, 'content', () => {
+    tooltip.content = typeof content === 'function' ? content() : panel.t(content);
+  });
+  const caption = anchor.closest('label')?.querySelector(':scope > span:first-child');
+  if (caption && !caption.contains(anchor)) {
+    const row = document.createElement('span');
+    caption.before(row);
+    row.append(caption, tooltip);
+    signal.addEventListener('abort', () => { row.before(caption); row.remove(); }, { once: true });
+  } else {
+    anchor.after(tooltip);
+    signal.addEventListener('abort', () => tooltip.remove(), { once: true });
+  }
+  return tooltip;
+}
+
+export function createModal(panel: Panel, title: string, secondary?: boolean, onClose?: (reason: 'close' | 'cancel' | 'saved') => void, onDisposed?: () => void, visible?: boolean) {
+  if (secondary === undefined) secondary = false;
+  if (visible === undefined) visible = true;
+  const element = document.createElement('nexus-modal') as UiElement<'nexus-modal'>;
+  bindLocale(panel.t, panel.signal, element, 'title', () => {
+    element.title = panel.t(title);
+  });
+  element.size = 'wide';
+  element.surface = secondary ? 'secondary' : 'primary';
+  const body = document.createElement('div');
+  const footer = document.createElement('div'); footer.slot = 'footer'; footer.className = 'plugin-actions';
+  element.append(body);
+  const owner = new AbortController();
+  const signal = AbortSignal.any([panel.signal, owner.signal]);
+  let closing = false, disposed = false, timer: ReturnType<typeof setTimeout> | undefined;
+  const dispose = () => { if (disposed) return; disposed = true; clearTimeout(timer); owner.abort(); element.remove(); onDisposed?.(); };
+  const close = (reason?: 'close' | 'cancel' | 'saved') => {
+    if (reason === undefined) reason = 'close';
+    if (closing) return;
+    closing = true; element.open = false; element.inert = true; owner.abort(); onClose?.(reason);
+    timer = setTimeout(dispose, matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 220);
+  };
+  element.addEventListener('nexus-close', () => close(), { signal });
+  panel.signal.addEventListener('abort', dispose, { once: true, signal: owner.signal });
+  element.hidden = !visible; element.inert = !visible; panel.card.append(element); element.open = visible;
+  return { element, body, footer, signal, close, dispose, alive: () => !closing && !disposed && !panel.signal.aborted,
+    setVisible(visible: boolean) { if (!closing && !disposed) { element.hidden = !visible; element.inert = !visible; element.open = visible; } } };
+}
+
+export type PluginModal = ReturnType<typeof createModal>;

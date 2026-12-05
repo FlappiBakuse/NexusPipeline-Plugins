@@ -31,7 +31,7 @@ internal static class RunnerCases
         });
         run("terminal-result-publication-failure-preserves-prior-confirmation-and-blocks-attempt-replay", () =>
         {
-            var task = KuroTask(); using var store = new RunnerPersistence(task) { RejectWrite = 4 }; store.Materials["kuro"] = new("synthetic-token", "manual");
+            var task = KuroTask(); using var store = new RunnerPersistence(task) { RejectWrite = 4 }; store.Materials["kuro"] = new("synthetic-token", "manual", maskedAccount: null, web: null);
             var ports = new RunnerExecutionPorts(); var network = new RunnerNetwork(ports);
             var runner = new CheckInRunner(store, new(network, ports, new TestDevice(), TimeProvider.System), ports, TimeProvider.System);
             var identity = Identity();
@@ -47,7 +47,7 @@ internal static class RunnerCases
         });
         run("runner-uses-host-frozen-month-and-versioned-secret-per-game", () =>
         {
-            var task = KuroTask(); using var store = new RunnerPersistence(task); store.Materials["kuro"] = new("synthetic-token", "manual");
+            var task = KuroTask(); using var store = new RunnerPersistence(task); store.Materials["kuro"] = new("synthetic-token", "manual", maskedAccount: null, web: null);
             var ports = new RunnerExecutionPorts(); var network = new RunnerNetwork(ports); var runner = new CheckInRunner(store, new(network, ports, new TestDevice(), TimeProvider.System), ports, TimeProvider.System);
             var identity = Identity(); var result = runner.ExecuteAsync(task, identity, default).GetAwaiter().GetResult();
             Assert(result.Status == "success" && result.Results.Length == 2 && result.Results.All(result => result.Success));
@@ -59,14 +59,14 @@ internal static class RunnerCases
         });
         run("unknown-result-publication-stops-before-any-platform-protocol", () =>
         {
-            var task = KuroTask(); using var store = new RunnerPersistence(task) { RejectWrite = 1 }; store.Materials["kuro"] = new("synthetic-token", "manual");
+            var task = KuroTask(); using var store = new RunnerPersistence(task) { RejectWrite = 1 }; store.Materials["kuro"] = new("synthetic-token", "manual", maskedAccount: null, web: null);
             var ports = new RunnerExecutionPorts(); var network = new RunnerNetwork(ports); var runner = new CheckInRunner(store, new(network, ports, new TestDevice(), TimeProvider.System), ports, TimeProvider.System);
             Reject(() => runner.ExecuteAsync(task, Identity(), default).GetAwaiter().GetResult(), "checkin_run_publication_unknown");
             Assert(ports.Claims == 0 && network.Requests.Count == 0);
         });
         run("cancellation-after-submission-preserves-unknown-and-does-not-use-uncancelled-write", () =>
         {
-            var task = KuroTask(); using var store = new RunnerPersistence(task); store.Materials["kuro"] = new("synthetic-token", "manual");
+            var task = KuroTask(); using var store = new RunnerPersistence(task); store.Materials["kuro"] = new("synthetic-token", "manual", maskedAccount: null, web: null);
             using var cancellation = new CancellationTokenSource(); var ports = new RunnerExecutionPorts(); var network = new RunnerNetwork(ports) { CancelOnSign = cancellation };
             var runner = new CheckInRunner(store, new(network, ports, new TestDevice(), TimeProvider.System), ports, TimeProvider.System);
             var result = runner.ExecuteAsync(task, Identity(), cancellation.Token).GetAwaiter().GetResult();
@@ -97,7 +97,7 @@ internal static class RunnerCases
         run("unknown-game-effect-survives-empty-readonly-role-list", () =>
         {
             var task = KuroTask() with { Games = new() { ["cn"] = ["gi"] } }; using var store = new RunnerPersistence(task);
-            store.Materials["cn"] = new("synthetic-cookie", "manual"); var ports = new RunnerExecutionPorts { GameState = "unknown" }; var network = new RunnerNetwork(ports);
+            store.Materials["cn"] = new("synthetic-cookie", "manual", maskedAccount: null, web: null); var ports = new RunnerExecutionPorts { GameState = "unknown" }; var network = new RunnerNetwork(ports);
             var runner = new CheckInRunner(store, new(network, ports, new TestDevice(), TimeProvider.System), ports, TimeProvider.System);
             var result = runner.ExecuteAsync(task, Identity(), default).GetAwaiter().GetResult();
             Assert(result.Status == "unknown" && result.Results.Single().Code == "no_role" && result.Results.Single().EffectState == "unknown" && !result.Results.Single().Success);
@@ -108,7 +108,7 @@ internal static class RunnerCases
             var identity = Identity(); var cached = new CheckInRun(identity.RunId.ToString("D"), "manual", "success", DateTimeOffset.UtcNow,
                 DateTimeOffset.UtcNow, [CheckInResults.Result("kuro", "ww", "success", true, "confirmed")], identity.AttemptId.ToString("D"), 3);
             Assert(CheckInRunFacts.Merge(cached, new(identity.RunId, identity.AttemptId, 3, "failed", cached.CompletedAt)).Status == "failed");
-            var result = CheckInResults.Aggregate("cn", "gi", [CheckInResults.Result("cn", "gi", "api_error"), CheckInResults.Result("cn", "gi", "success_unconfirmed", effectState: "unknown")]);
+            var result = CheckInResults.Aggregate("cn", "gi", [CheckInResults.Result("cn", "gi", "api_error", success: false, effectState: "notSubmitted"), CheckInResults.Result("cn", "gi", "success_unconfirmed", effectState: "unknown", success: false)]);
             Assert(!result.Success && result.EffectState == "unknown");
         });
     }

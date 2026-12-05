@@ -1,8 +1,8 @@
 import { bindLocale } from '../../../frontend-ui/src/localize.js';
 import { button, choice, field, type Panel } from '../../../frontend-ui/src/elements.js';
-import { createModal } from '../../../frontend-ui/src/modal.js';
-import { fieldHelp } from '../../../frontend-ui/src/field-help.js';
-import { surfaceToast } from '../../../frontend-ui/src/toast.js';
+import { createModal } from '../../../frontend-ui/src/elements.js';
+import { fieldHelp } from '../../../frontend-ui/src/elements.js';
+import { surfaceToast } from '../../../frontend-ui/src/draft-presentation.js';
 import type { CheckInPorts } from './ports.js';
 import { CheckInError } from './transport-ports.js';
 import type { UiElement } from '@nexuspipeline/extension-sdk';
@@ -32,7 +32,7 @@ export async function openTajiduo(
   let accepted = false;
   const modal = createModal(panel, '塔吉多登录', false, undefined, () => {
     if (accepted) callbacks.restoreFocus();
-  });
+  }, true);
   modal.element.className = 'checkin-login-modal';
   modal.element.size = 'normal';
   modal.body.className = 'checkin-login';
@@ -66,12 +66,12 @@ export async function openTajiduo(
       const caption = value.parentElement!.querySelector('span')!;
       bindLocale(panel.t, modal.signal, caption, 'textContent', () => { caption.textContent = valueLabel(); });
       send.hidden = loginMode() !== 'sms';
-      status.show('');
+      status.show('', 'info');
     }
   );
   const loginMode = () => mode.value === 'password' ? 'password' : 'sms';
   const valueLabel = () => panel.t(loginMode() === 'sms' ? '短信验证码' : '密码');
-  fieldHelp(child, mode, '通过官方账号接口登录。关闭登录窗口会清除本次输入。登录后请保存签到任务使凭据生效。');
+  fieldHelp(child, mode, '通过官方账号接口登录。关闭登录窗口会清除本次输入。登录后请保存签到任务使凭据生效。', child.signal);
   const phone = field(child, modal.body, '手机号', '', () => {}, 'tel');
   const codeGroup = document.createElement('div');
   codeGroup.className = 'checkin-login-code';
@@ -96,22 +96,26 @@ export async function openTajiduo(
       await ports.sendTajiduoCode(prepared.operationId, phone.value.trim(), modal.signal);
       if (!child.alive()) return;
       sentAt = Date.now();
-      status.show('验证码已发送，请输入收到的验证码。60 秒内请勿重复发送。');
+      status.show('验证码已发送，请输入收到的验证码。60 秒内请勿重复发送。', 'info');
     } finally {
       if (child.alive()) setBusy();
     }
-  }) as UiElement<'nexus-button'>;
+  }, child.signal) as UiElement<'nexus-button'>;
+  let countdown: ReturnType<typeof setTimeout> | undefined;
   function updateSend(): void {
-    const seconds = sentAt === null ? 0 : Math.max(0, Math.ceil((sentAt + 60_000 - Date.now()) / 1000));
+    clearTimeout(countdown);
+    const remaining = sentAt === null ? 0 : sentAt + 60_000 - Date.now();
+    const seconds = Math.max(0, Math.ceil(remaining / 1000));
     send.busy = busy === 'send';
     send.disabled = busy === 'login' || seconds > 0;
     bindLocale(panel.t, modal.signal, send, 'textContent', () => {
       send.textContent = panel.t(busy === 'send' ? '正在发送…' : '发送验证码') + (seconds > 0 ? ' (' + seconds + 's)' : '');
     });
+    if (remaining > 0 && !document.hidden) countdown = setTimeout(updateSend, remaining % 1000 || 1000);
   }
   updateSend();
-  const countdown = setInterval(updateSend, 1000);
-  button(child, modal.footer, '取消', () => modal.close('cancel'));
+  document.addEventListener('visibilitychange', updateSend, { signal: modal.signal });
+  button(child, modal.footer, '取消', () => modal.close('cancel'), child.signal);
   const submit = button(child, modal.footer, '登录', async () => {
     if (busy) return;
     setBusy('login');
@@ -134,14 +138,14 @@ export async function openTajiduo(
     } finally {
       if (child.alive()) setBusy();
     }
-  }) as UiElement<'nexus-button'>;
+  }, child.signal) as UiElement<'nexus-button'>;
   submit.tone = 'info';
   modal.element.append(modal.footer);
   modal.signal.addEventListener('abort', () => {
     phone.value = value.value = values.sms = values.password = '';
     mode.value = 'sms';
     sentAt = null;
-    clearInterval(countdown);
+    clearTimeout(countdown);
     send.textContent = panel.t('发送验证码');
     status.element.message = '';
     if (!accepted) void cancel();

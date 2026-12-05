@@ -1,4 +1,5 @@
 using NexusPipeline.Extensibility.Protocol;
+using NexusPipeline.Extensibility.Execution;
 
 namespace NexusPipeline.Extensions.MaaFramework;
 
@@ -17,7 +18,7 @@ internal sealed class MaaFrozenResources : IDisposable
     }
 
     internal static async Task<MaaFrozenResources> CreateAsync(IMaaResourceSource source, ExecutionProjectResponse manifest, string fingerprint,
-        IReadOnlyList<string> resourcePaths, string root, Action requireWorkspace, CancellationToken cancellation, bool programInputs = false)
+        IReadOnlyList<string> resourcePaths, string root, Action requireWorkspace, CancellationToken cancellation, bool programInputs)
     {
         if (manifest.Kind != "manifest" || manifest.Fingerprint != fingerprint || manifest.ReadOnlyResources is not { Paths: not null } grant ||
             resourcePaths.Count is < 1 or > 8 || resourcePaths.Distinct(StringComparer.OrdinalIgnoreCase).Count() != resourcePaths.Count ||
@@ -130,4 +131,17 @@ internal sealed class MaaFrozenResources : IDisposable
     }
     public void Dispose() => held.Dispose();
     private static IOException Invalid() => new("maa_resource_input_unbound");
+}
+
+internal interface IMaaResourceSource
+{
+    Task<ExecutionProjectResponse> TreeAsync(string name, long index, CancellationToken cancellation);
+    Task<ExecutionProjectChunk> FileAsync(string name, string path, long offset, int maximum, CancellationToken cancellation);
+}
+
+internal sealed class MaaResourceSource(ExecutionProjectReader reader) : IMaaResourceSource
+{
+    public Task<ExecutionProjectResponse> TreeAsync(string name, long index, CancellationToken cancellation) => reader.TreeAsync(name, index, cancellation);
+    public Task<ExecutionProjectChunk> FileAsync(string name, string path, long offset, int maximum, CancellationToken cancellation) =>
+        reader.ReadFileChunkAsync(name, path, offset, maximum, cancellation);
 }

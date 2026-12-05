@@ -8,7 +8,7 @@ internal static class CheckInJson
     internal static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web)
         { MaxDepth = 32, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow, PropertyNameCaseInsensitive = false };
     internal static byte[] Bytes<T>(T value) => JsonSerializer.SerializeToUtf8Bytes(value, Options);
-    internal static JsonDocument Parse(ReadOnlyMemory<byte> bytes, int limit = 262144)
+    internal static JsonDocument Parse(ReadOnlyMemory<byte> bytes, int limit)
     {
         if (bytes.Length is < 1 || bytes.Length > limit) throw new CheckInFailure("checkin_json_size_invalid");
         JsonDocument document;
@@ -28,7 +28,7 @@ internal static class CheckInJson
             throw new CheckInFailure("checkin_response_shape_unknown");
         return value;
     }
-    internal static string Id(JsonElement parent, string key, int limit = 128)
+    internal static string Id(JsonElement parent, string key, int limit)
     {
         if (parent.ValueKind != JsonValueKind.Object || !parent.TryGetProperty(key, out var value)) throw new CheckInFailure("checkin_role_identity_missing");
         var id = value.ValueKind == JsonValueKind.String ? value.GetString() : value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out var integer)

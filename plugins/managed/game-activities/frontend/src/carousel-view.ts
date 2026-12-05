@@ -4,7 +4,7 @@ import type { Panel } from '../../../frontend-ui/src/elements.js';
 import { boundedImage, loadedImages } from '../../../frontend-ui/src/image-bound.js';
 import type { ActivityFeed, ActivityPorts, ActivityState } from './ports.js';
 import { formatTime, remaining } from './time-view.js';
-import { gameName } from './activity-labels.js';
+import { gameName } from './messages.js';
 
 export function createCarousel(
   panel: Panel,
@@ -21,7 +21,7 @@ export function createCarousel(
     pause: () => void;
     expand: () => void;
   },
-  prepared: ReadonlyMap<string, Blob> = new Map()
+  prepared: ReadonlyMap<string, Blob>
 ) {
   const stage = document.createElement('div');
   stage.className = 'activity-carousel';
@@ -164,7 +164,7 @@ export function createCarousel(
         active
       );
       if (!panel.alive() || own !== generation || !visible) return;
-      const blob = await boundedImage(candidate);
+      const blob = await boundedImage(candidate, 8 * 1024 * 1024);
       if (!panel.alive() || own !== generation || !visible) return;
       const url = URL.createObjectURL(blob);
       urls.set(feed.overview.coverId, url);
@@ -181,7 +181,7 @@ export function createCarousel(
       if (image) void loadCover(feed, image, generation);
     }
   }
-  function release(retain = false): void {
+  function release(retain: boolean): void {
     generation++;
     imageOwner.abort();
     imageOwner = new AbortController();
@@ -324,7 +324,7 @@ export function createCarousel(
           void loadCover(feed, track.children[index]!.querySelector('img')!, generation);
     },
     dispose() {
-      release();
+      release(false);
       contentOwner.abort();
       owner.abort();
       stage.remove();

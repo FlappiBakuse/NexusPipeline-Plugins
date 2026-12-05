@@ -5,7 +5,7 @@ function oknteLog(text) {
   return match ? { level: match[1], thread: match[2], owner: match[3], message: match[4] } : null;
 }
 
-function oknteSet(state, id, outcome, reasonCode, completionKind = 'completed') {
+function oknteSet(state, id, outcome, reasonCode, completionKind) {
   if (state.results[id]?.state === 'failed') return;
   state.results[id] = { state: outcome, reasonCode, completionKind };
 }
@@ -24,7 +24,7 @@ function oknteRoutineLine(state, selected, log) {
   if (!state.active) {
     const late = log.owner === 'DailyRoutineTask' && log.level === 'INFO' && /^任务失败: (.+)$/.exec(log.message);
     const row = late && selected.find(item => item.title === late[1] && state.visited.includes(item.id));
-    if (row) oknteSet(state, row.id, 'failed', 'oknte_late_formal_failure');
+    if (row) oknteSet(state, row.id, 'failed', 'oknte_late_formal_failure', 'completed');
     return;
   }
   if (log.owner === 'DailyRoutineTask' && log.level === 'INFO') {
@@ -41,7 +41,7 @@ function oknteRoutineLine(state, selected, log) {
     const terminal = /^任务(失败|完成): (.+)$/.exec(log.message);
     if (terminal) {
       const row = selected.find(item => item.title === terminal[2] && (item.id === state.current || terminal[1] === '失败' && state.visited.includes(item.id)));
-      if (row) oknteSet(state, row.id, terminal[1] === '失败' ? 'failed' : 'succeeded', 'oknte_formal_item_' + (terminal[1] === '失败' ? 'failed' : 'completed'));
+      if (row) oknteSet(state, row.id, terminal[1] === '失败' ? 'failed' : 'succeeded', 'oknte_formal_item_' + (terminal[1] === '失败' ? 'failed' : 'completed'), 'completed');
       else state.broken = true;
       if (row?.id === state.current) state.current = null;
       return;
@@ -51,10 +51,10 @@ function oknteRoutineLine(state, selected, log) {
   if (log.level !== 'ERROR') return;
   const current = selected.find(item => item.id === state.current);
   if (current && log.owner === 'DailyRoutineTask' && (log.message === '任务运行失败: ' + current.title || log.message.startsWith('任务运行失败: ' + current.title + ' ')))
-    oknteSet(state, current.id, 'failed', 'oknte_item_exception');
+    oknteSet(state, current.id, 'failed', 'oknte_item_exception', 'completed');
   if (log.owner === 'DailyRoutineTask' && /^DailyRoutineTask error(?: |$)/.test(log.message) ||
       log.owner === 'TaskExecutor' && /^日常任务 exception stopped(?: |$)/.test(log.message)) {
-    if (current) oknteSet(state, current.id, 'failed', 'oknte_routine_aborted_in_item');
+    if (current) oknteSet(state, current.id, 'failed', 'oknte_routine_aborted_in_item', 'completed');
     state.aborted = true; state.active = false;
     state.notExecuted = selected.filter(item => !state.visited.includes(item.id)).map(item => item.id);
   }

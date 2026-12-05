@@ -188,7 +188,7 @@ function march7thInitial(binding) {
     lc: false, assetReturned: false, activityReturned: false, rewardReturned: false, noActivities: false, runEnded: false, aborted: false };
 }
 
-function march7thMark(state, config, key, outcome, reasonCode, completionKind = 'completed') {
+function march7thMark(state, config, key, outcome, reasonCode, completionKind) {
   if (!config.rows.some(row => row.key === key && row.selected)) return;
   const previous = state.results[key];
   if (previous?.state === 'failed' || outcome === 'running' && previous?.state === 'succeeded') return;
@@ -215,7 +215,7 @@ function march7thObserve(input, config, tasks) {
     if (state.binding !== binding || !Array.isArray(state.stack) || state.stack.length > 32 || !Array.isArray(state.incidents) ||
         state.incidents.length > 64 || !march7thObject(state.results) || !march7thObject(state.power)) throw new Error('march7th_checkpoint_unbound');
   }
-  const mark = (key, outcome, reasonCode, completionKind) => march7thMark(state, config, key, outcome, reasonCode, completionKind);
+  const mark = (key, outcome, reasonCode, completionKind) => march7thMark(state, config, key, outcome, reasonCode, completionKind === undefined ? 'completed' : completionKind);
   for (const event of input.logEvents ?? []) {
     if (event.sourceId !== 'file:0') continue;
     if (!Number.isSafeInteger(event.sequence) || event.sequence < 1 || typeof event.text !== 'string') throw new Error('march7th_log_event_invalid');
