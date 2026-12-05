@@ -10,7 +10,7 @@ from ci_plan import source_identity
 from plugin_candidate_inputs import candidate_package, sdk_producer
 from plugin_release_catalog import catalog_entry
 from plugin_release_check import writer_control
-from plugin_release_inputs import CATALOG, STATE, object_json
+from plugin_release_inputs import CATALOG, STATE, catalog_entries, object_json
 from plugin_release_plan import make_plan
 from release_candidate import inventory, parse
 from release_provenance import POLICIES, require, sha
@@ -44,7 +44,7 @@ def assemble(args):
     original_records = {item["path"]: item for item in source_files(root)}
     original_catalog = object_json(distribution_root, args.distribution_commit, CATALOG)
     old_state = object_json(distribution_root, args.distribution_commit, STATE)
-    entries = {item["artifactName"]: deepcopy(item) for item in original_catalog["plugins"]}
+    entries = deepcopy(catalog_entries(original_catalog))
     state = deepcopy(old_state)
     state["sourceCommit"] = plan["source"]["sourceCommit"]
     for name in plan["deleted"]:
@@ -60,7 +60,7 @@ def assemble(args):
             selected = [name for name in plan["requiresPackage"] if plan["plugins"][name]["extensionId"] == identity]
             require(len(selected) == 1 and selected[0] not in facts, "Candidate package receipt is duplicated or outside its plan")
             name = selected[0]
-            artifact, fact, manifest, data, binding = candidate_package(root, args.source_commit, plan["plugins"][name], receipt,
+            artifact, fact, manifest, data, binding = candidate_package(root, plan["source"], plan["plugins"][name], receipt,
                 args.sdk_receipt, sdk_raw, sdk, original_records, args.profile)
             require(artifact == name, "Candidate artifact identity differs")
             entries[name] = catalog_entry(root, plan["plugins"][name], manifest, fact, entries.get(name), production)

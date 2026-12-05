@@ -16,8 +16,9 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tooling'))
 import test_plugin_release_plan as planning
 from package_extension import archive
-from plugin_release_git import PREFIX
-from plugin_release_inputs import CATALOG, STATE
+from plugin_release_bootstrap import bootstrap_stable
+from plugin_release_git import PREFIX, published, tree
+from plugin_release_inputs import CATALOG, STATE, tree_files
 from plugin_release_publish import publish_stable
 from plugin_release_check import verify_original
 from release_candidate import inventory
@@ -187,7 +188,8 @@ class PluginReleasePublishTests(unittest.TestCase):
                                  'packageUrl': 'https://raw.githubusercontent.com/FlappiBakuse/NexusPipeline-Plugins/main/' + path}
             state['released'][artifact] = {**record, 'sourceTree': source_tree}
             self.write(path, raw)
-        catalog = {**self.fixture.catalog, 'plugins': sorted(entries.values(), key=lambda item: (item.get('kind') != 'managed-code', item['name']))}
+        catalog = {**self.fixture.catalog, 'generatedAt': '2026-11-01T00:00:00Z',
+                   'plugins': sorted(entries.values(), key=lambda item: (item.get('kind') != 'managed-code', item['name']))}
         self.write(CATALOG, self.encode(catalog))
         self.write('catalog.json', self.encode(catalog))
         self.write(STATE, self.encode(state))
@@ -206,6 +208,73 @@ class PluginReleasePublishTests(unittest.TestCase):
         files.pop('candidate.json', None)
         self.verified['candidate']['files'] = [files[name] for name in sorted(files)]
         self.write('candidate.json', self.encode(self.verified['candidate']))
+
+    def test_bootstraps_actual_legacy_distribution_and_publishes_twice(self):
+        legacy = "408d4e1d57918d471d3a2d3fcdcbd133ac1ebebe"
+        legacy_files = {path: identity for path, identity in tree_files(ROOT, legacy).items() if published(path)}
+        objects = ("\n".join(sorted(set(legacy_files.values()))) + "\n").encode()
+        pack = subprocess.check_output(["git", "-C", str(ROOT), "pack-objects", "--stdout"], input=objects)
+        self.api.git("index-pack", "--stdin", input=pack)
+        self.fixture.git("rm", "-r", "plugins/specialized/beta", "plugins/managed/gamma")
+        source = self.fixture.commit()
+        source_tree = self.api.identity("rev-parse", source + "^{tree}")
+        source_files, _ = tree(self.api, source_tree)
+        changes = [{"path": path, "mode": "100644", "sha": legacy_files.get(path)}
+                   for path in sorted(legacy_files.keys() | {path for path in source_files if published(path)})]
+        self.api.remote = self.api.new_commit(source, self.api.build_tree(source_tree, changes))
+        original = self.api.remote
+        self.api.events.clear()
+        result = bootstrap_stable(self.api, original)
+        self.assertEqual("VERIFIED_NOT_PUBLISHED", result["status"])
+        self.assertEqual(45, len(result["changedPaths"]))
+        self.assertTrue(all(method == "GET" for method, _, _ in self.api.events))
+        self.api.fault = "tree"
+        with self.assertRaisesRegex(ValueError, "exact whitelist"):
+            bootstrap_stable(self.api, original, True)
+        self.assertEqual(original, self.api.remote)
+        self.api.fault = None
+        result = bootstrap_stable(self.api, original, True)
+        self.assertEqual("PUBLISHED", result["status"])
+        baseline = self.api.remote
+        self.assertEqual(original, self.api.identity("rev-parse", baseline + "^"))
+        self.assertEqual([], self.api.git("ls-tree", "-r", baseline, "--", "packages").splitlines())
+        self.fixture.catalog = {"schemaVersion": 1, "repository": PREFIX.removeprefix("repos/"), "generatedAt": None, "plugins": []}
+        self.fixture.state = {"schemaVersion": 1, "sourceCommit": None, "released": {}}
+        for path, expected in [(CATALOG, self.fixture.catalog), ("catalog.json", self.fixture.catalog), (STATE, self.fixture.state)]:
+            self.assertEqual(expected, json.loads(self.api.git("show", baseline + ":" + path)))
+        with self.assertRaisesRegex(ValueError, "expected main is stale"):
+            bootstrap_stable(self.api, original, True)
+        with self.assertRaisesRegex(ValueError, "pinned legacy"):
+            bootstrap_stable(self.api, baseline, True)
+
+        self.fixture.git("checkout", "--detach", baseline)
+        self.fixture.distribution = self.source = baseline
+        self.plan = self.fixture.plan()
+        self.assertIsNone(self.plan["base"])
+        self.assertEqual(["Alpha"], self.plan["requiresPackage"])
+        self.build_candidate()
+        cold = publish_stable(self.api, self.directory, self.verified, True)
+        self.assertEqual("PUBLISHED", cold["status"])
+
+        self.fixture.distribution = self.api.remote
+        self.fixture.git("checkout", "--detach", self.fixture.distribution)
+        self.fixture.catalog = json.loads((self.fixture.repo / CATALOG).read_bytes())
+        self.fixture.state = json.loads((self.fixture.repo / STATE).read_bytes())
+        self.fixture.bump(value="0.5.1")
+        self.source = self.fixture.commit()
+        self.api.remote = self.source
+        self.plan = self.fixture.plan()
+        self.assertEqual(baseline, self.plan["base"])
+        self.assertEqual(["Alpha"], self.plan["requiresPackage"])
+        self.manifest["packageVersion"] = "0.5.1"
+        self.packages["Alpha"] = archive({"manifest.json": self.encode(self.manifest), "Alpha.dll": b"Updated payload",
+                                          "frontend/main.js": b"export const fixture = true;", "frontend/main.css": b".fixture {}"})
+        self.directory = self.fixture.scope / "incremental"
+        self.build_candidate()
+        self.assertEqual("PUBLISHED", publish_stable(self.api, self.directory, self.verified, True)["status"])
+        state = json.loads(self.api.git("show", self.api.remote + ":" + STATE))
+        self.assertEqual(self.source, state["sourceCommit"])
+        self.assertEqual("0.5.1", state["released"]["Alpha"]["version"])
 
     def test_preserves_readonly(self):
         result = publish_stable(self.api, self.directory, self.verified)

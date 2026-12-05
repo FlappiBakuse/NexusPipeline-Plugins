@@ -49,13 +49,13 @@ def assemble(args):
         selected = [name for name, item in current.items() if item["extensionId"] == value.get("extensionId")]
         require(len(selected) == 1 and selected[0] not in facts, "Preview package receipt is duplicated or outside its source")
         artifact = selected[0]
-        name, fact, manifest, data, binding = candidate_package(root, args.source_commit, current[artifact], receipt,
+        name, fact, manifest, data, binding = candidate_package(root, plan["source"], current[artifact], receipt,
             args.sdk_receipt, sdk_raw, sdk, original_records, args.profile)
         require(name == artifact, "Preview package artifact differs")
         fact["path"] = "packages/" + package_name(name, current[name]["version"], fact["sha256"])
         entry = catalog_entry(root, current[name], manifest, fact, previous.get(name), False)
         entry.update(packageUrl=RELEASE + Path(fact["path"]).name, sourceCommit=plan["source"]["sourceCommit"],
-            homepage="https://github.com/" + REPOSITORY + "/tree/develop/" + current[name]["path"])
+            homepage="https://github.com/" + REPOSITORY + "/tree/next/" + current[name]["path"])
         facts[name], packages[fact["path"]], bindings["packages"][name] = fact, data, binding
         entries.append(entry)
     require(set(facts) == set(current), "Preview requires original package receipts for every current plugin")

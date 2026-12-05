@@ -4,7 +4,7 @@ import re
 import stat
 import zipfile
 
-from plugin_release_inputs import ARTIFACT, EXTENSION, CATALOG, STATE, version
+from plugin_release_inputs import ARTIFACT, EXTENSION, CATALOG, STATE, catalog_entries, version
 from plugin_release_git import MAX_BLOB
 from release_candidate import inventory, member_path, parse
 from release_provenance import bind_producer, require, sha
@@ -37,6 +37,13 @@ def identities(plan, channel="stable"):
             set(selected) <= current.keys() and
             set(plan["deleted"]).isdisjoint(current) and (selected or plan["deleted"]), "Stable package scope differs")
     require(plan["managed"] == [name for name in selected if current[name]["kind"] == "managed"], "Stable managed scope differs")
+    require("base" in plan, "Plugin release plan lacks a baseline cursor")
+    if plan["base"] is None:
+        require(selected == plan["changed"] == sorted(current) and not (plan["changedPaths"] or plan["deleted"] or
+                plan["removePackages"] or plan["removeArtifacts"]) and
+                plan.get("reasons") == {name: ["new-plugin"] for name in selected}, "Plugin bootstrap plan differs")
+    else:
+        sha(plan["base"])
     return current, selected
 
 
@@ -117,7 +124,6 @@ def read_payload(directory, verified):
     require(plan.get("source") == candidate["source"] and candidate["source"].get("sourceMode") == "git-commit" and
             candidate["source"].get("sourceCommit") == verified["source"]["sourceCommit"] and
             candidate["source"].get("sourceTree") == verified["source"]["sourceTree"], "Stable source differs from its verified Git tree")
-    sha(plan["base"])
     require(type(facts) is dict and set(facts) == set(selected), "Stable package facts differ from the selected scope")
     expected = set(METADATA)
     for artifact in selected:
@@ -138,14 +144,14 @@ def read_payload(directory, verified):
         require(manifests[artifact].get("artifactName") == artifact, "Stable artifact identity differs")
     require((directory / CATALOG).read_bytes() == (directory / "catalog.json").read_bytes(), "Stable catalog projection differs")
     catalog, state = parse((directory / CATALOG).read_bytes()), parse((directory / STATE).read_bytes())
-    require(catalog.get("schemaVersion") == 2 and catalog.get("repository") == "FlappiBakuse/NexusPipeline-Plugins" and
-            type(catalog.get("plugins")) is list and type(state.get("schemaVersion")) is int and state["schemaVersion"] == 1 and
+    by_artifact = catalog_entries(catalog)
+    require(type(catalog.get("generatedAt")) is str and catalog["generatedAt"] and
+            type(state.get("schemaVersion")) is int and state["schemaVersion"] == 1 and
             state.get("sourceCommit") == candidate["source"]["sourceCommit"] and type(state.get("released")) is dict,
             "Stable catalog or cursor contract differs")
     entries = catalog["plugins"]
-    require(all(type(item) is dict for item in entries) and len(entries) == len(current) and
-            {item.get("artifactName") for item in entries} == set(current) and set(state["released"]) == set(current),
+    require(set(by_artifact) == set(current) and set(state["released"]) == set(current),
             "Stable catalog and state plugin sets differ")
     require(entries == sorted(entries, key=lambda item: (item.get("kind") != "managed-code", item.get("name", ""))),
             "Stable catalog ordering is noncanonical")
-    return plan, facts, {item["artifactName"]: item for item in entries}, state, actual, manifests
+    return plan, facts, by_artifact, state, actual, manifests

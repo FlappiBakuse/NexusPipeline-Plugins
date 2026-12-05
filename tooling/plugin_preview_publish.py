@@ -11,7 +11,7 @@ from source_snapshot import ordinary_path
 
 
 def require_head(api, source):
-    require(sha(api.fetch(PREFIX + "/commits/develop").get("sha")) == source, "Preview is superseded by the current develop source")
+    require(sha(api.fetch(PREFIX + "/commits/next").get("sha")) == source, "Preview is superseded by the current next source")
 
 
 def require_source(api, verified, payload):

@@ -21,7 +21,7 @@ class PluginReleasePlanTests(unittest.TestCase):
         self.scope = Path(tempfile.mkdtemp(prefix='plugin-release-', dir=self.base))
         self.repo = self.scope / 'source'
         self.repo.mkdir()
-        self.git('init', '--initial-branch=develop')
+        self.git('init', '--initial-branch=next')
         self.git('config', 'core.autocrlf', 'false')
         self.items = [('alpha', 'Alpha', 'managed', True), ('beta', 'Beta', 'specialized', False),
                       ('gamma', 'Gamma', 'managed', False)]
@@ -44,7 +44,8 @@ class PluginReleasePlanTests(unittest.TestCase):
                     'sha256': hashlib.sha256(payload).hexdigest(), 'sizeBytes': len(payload)}
             entries.append(fact)
             released[artifact] = {**fact, 'sourceTree': self.git('rev-parse', self.cursor + f':plugins/{kind}/{identity}').decode().strip()}
-        self.catalog = {'schemaVersion': 2, 'repository': 'FlappiBakuse/NexusPipeline-Plugins', 'plugins': entries}
+        self.catalog = {'schemaVersion': 1, 'repository': 'FlappiBakuse/NexusPipeline-Plugins',
+                        'generatedAt': '2026-10-30T00:00:00Z', 'plugins': entries}
         self.state = {'schemaVersion': 1, 'sourceCommit': self.cursor, 'released': released}
         self.metadata()
         self.distribution = self.commit()
@@ -80,6 +81,13 @@ class PluginReleasePlanTests(unittest.TestCase):
     def plan(self, channel='stable', local=False):
         return make_plan(self.repo, self.repo, self.distribution,
                          None if local else self.git('rev-parse', 'HEAD').decode().strip(), channel)
+
+    def bootstrap(self):
+        self.git('rm', '-r', '--', 'packages')
+        self.catalog.update(generatedAt=None, plugins=[])
+        self.state.update(sourceCommit=None, released={})
+        self.metadata()
+        self.distribution = self.commit()
 
     def test_tracks_cursor(self):
         self.bump()
@@ -199,29 +207,25 @@ class PluginReleasePlanTests(unittest.TestCase):
         self.assertEqual(before, (report / 'release-plan.json').read_bytes())
         self.assertFalse((self.repo / 'output').exists())
 
-    def test_legacy_cursor(self):
-        current = self.repo / 'plugins/managed/alpha'
-        original = self.repo / 'plugins/general/Alpha'
-        original.parent.mkdir(parents=True)
-        shutil.move(str(current), str(original))
-        (original / 'extension.json').unlink()
-        self.write('plugins/general/Alpha/plugin.json', json.dumps({'name': 'alpha', 'artifactName': 'Alpha'}))
-        self.cursor = self.commit()
-        self.state['sourceCommit'] = self.cursor
-        self.state['released']['Alpha']['sourceTree'] = self.git('rev-parse', self.cursor + ':plugins/general/Alpha').decode().strip()
-        self.metadata()
+    def test_plans_bootstrap(self):
+        self.bootstrap()
+        expected = ['Alpha', 'Beta', 'Gamma']
+        for channel in ('stable', 'preview'):
+            with self.subTest(channel=channel):
+                plan = self.plan(channel)
+                self.assertEqual('PLANNED', plan['status'])
+                self.assertIsNone(plan['base'])
+                self.assertEqual([], plan['changedPaths'])
+                self.assertEqual(expected, plan['changed'])
+                self.assertEqual(expected, plan['requiresPackage'])
+                self.assertEqual({name: ['new-plugin'] for name in expected}, plan['reasons'])
+
+    def test_rejects_nonempty_bootstrap(self):
+        self.bootstrap()
+        self.write('packages/Alpha/Alpha-0.4.0.zip', b'Stray package')
         self.distribution = self.commit()
-        shutil.move(str(original), str(current))
-        (current / 'plugin.json').unlink()
-        self.write('plugins/managed/alpha/extension.json', json.dumps({'extensionId': 'alpha', 'artifactName': 'Alpha',
-                   'packageVersion': '0.5.0', 'kind': 'managed-code', 'frontend': {}}))
-        self.write('plugins/managed/alpha/README.md', 'Current packaged instructions')
-        self.commit()
-        plan = self.plan()
-        self.assertEqual(['Alpha'], plan['requiresPackage'])
-        self.assertEqual([], plan['deleted'])
-        self.assertIn('plugins/general/Alpha/plugin.json', plan['reasons']['Alpha'])
-        self.assertIn('plugins/managed/alpha/README.md', plan['reasons']['Alpha'])
+        with self.assertRaisesRegex(ValueError, 'bootstrap baseline must be empty'):
+            self.plan()
 
     def test_rejects_dirty_source(self):
         self.bump()

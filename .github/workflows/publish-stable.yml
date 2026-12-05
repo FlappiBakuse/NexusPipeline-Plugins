@@ -4,7 +4,7 @@ on:
     inputs:
       operation:
         type: choice
-        options: [candidate, publish-only]
+        options: [candidate, publish-only, bootstrap]
         default: candidate
         required: true
       source_commit:
@@ -144,6 +144,7 @@ jobs:
           repositories: NexusPipeline-Plugins
           permission-contents: write
       - name: 验证并应用原候选
+        if: inputs.operation == 'publish-only'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -164,6 +165,26 @@ jobs:
           }
           if ($env:PUBLISH -eq 'true') { $arguments += '--publish' }
           python @arguments
+          exit $LASTEXITCODE
+      - name: 初始化稳定分发基线
+        if: inputs.operation == 'bootstrap'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: ${{ inputs.source_commit }}
+          HOST: ${{ inputs.host_commit }}
+          DISTRIBUTION: ${{ inputs.distribution_commit }}
+          RUN: ${{ inputs.candidate_run_id }}
+          ARTIFACT: ${{ inputs.candidate_artifact_id }}
+          PUBLISH: ${{ inputs.publish }}
+          NEXUS_PUBLISHER_TOKEN: ${{ steps.publisher-token.outputs.token }}
+        run: |
+          if ($env:SOURCE -or $env:HOST -or $env:RUN -or $env:ARTIFACT) { throw 'Bootstrap accepts only the distribution commit' }
+          if ($env:DISTRIBUTION -cne $env:GITHUB_SHA) { throw 'Bootstrap distribution must match dispatched main' }
+          New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/publication" | Out-Null
+          $arguments = @('Control/tooling/plugin_release_bootstrap.py', '--expected-main', $env:DISTRIBUTION)
+          if ($env:PUBLISH -eq 'true') { $arguments += '--publish' }
+          python @arguments | Tee-Object -FilePath "$env:RUNNER_TEMP/publication/result.json"
           exit $LASTEXITCODE
       - name: 保存发布回执
         if: always()

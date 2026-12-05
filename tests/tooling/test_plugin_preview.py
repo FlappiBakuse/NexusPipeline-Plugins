@@ -52,6 +52,7 @@ class PluginPreviewTests(unittest.TestCase):
         _, _, entries, actual, _ = read_payload(self.args.output, self.verified())
         self.assertEqual({'catalog.json', 'packages/' + filename}, set(actual))
         self.assertEqual(RELEASE + filename, entries['Alpha']['packageUrl'])
+        self.assertIn('/tree/next/', entries['Alpha']['homepage'])
         self.assertEqual(self.args.source_commit, entries['Alpha']['sourceCommit'])
         self.assertEqual(before, {name: (f.root / name).read_bytes() for name in before})
         self.assertEqual(package, (self.args.output / 'packages' / filename).read_bytes())

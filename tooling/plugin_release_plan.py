@@ -99,14 +99,17 @@ def make_plan(root, distribution_root, distribution_commit, source_commit=None, 
     baseline, state, files = distribution(distribution_root, fixed)
     cursor = state["sourceCommit"]
     head = sha(source_commit) if source_commit else sha(git(root, "rev-parse", "HEAD").decode().strip())
-    ancestor(root, cursor, head)
     source = source_identity(root, source_commit)
-    current, prior = declarations(root), previous_plugins(root, cursor)
-    require(set(state["released"]) <= prior.keys(), "Released cursor lacks its original source identities")
-    for artifact, record in state["released"].items():
-        require(prior[artifact]["extensionId"] == record["name"], "Published source and distribution identities differ")
-    paths = changed_paths(root, cursor, source_commit)
-    reasons = select_changes(root, cursor, source_commit, paths, current, prior)
+    current = declarations(root)
+    paths, reasons = [], {}
+    if cursor is not None:
+        ancestor(root, cursor, head)
+        prior = previous_plugins(root, cursor)
+        require(set(state["released"]) <= prior.keys(), "Released cursor lacks its original source identities")
+        for artifact, record in state["released"].items():
+            require(prior[artifact]["extensionId"] == record["name"], "Published source and distribution identities differ")
+        paths = changed_paths(root, cursor, source_commit)
+        reasons = select_changes(root, cursor, source_commit, paths, current, prior)
     deleted = sorted(set(state["released"]) - set(current))
     for artifact in current.keys() - state["released"].keys():
         reasons.setdefault(artifact, []).append("new-plugin")

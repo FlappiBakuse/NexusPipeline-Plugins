@@ -48,15 +48,10 @@ def ancestor(root, older, newer):
     require(result.returncode == 0, "Published source cursor must precede the candidate and distribution snapshots")
 
 
-def distribution(root, commit):
-    files = tree_files(root, commit)
-    require({CATALOG, STATE, "catalog.json"} <= files.keys(), "Distribution snapshot lacks canonical catalog, projection or state")
-    raw = git(root, "show", commit + ":" + CATALOG)
-    require(raw == git(root, "show", commit + ":catalog.json"), "Published catalog projection differs from its authority")
-    catalog, state = parse(raw), object_json(root, commit, STATE)
-    require(catalog.get("schemaVersion") == 2 and catalog.get("repository") == "FlappiBakuse/NexusPipeline-Plugins" and
-            isinstance(catalog.get("plugins"), list) and state.get("schemaVersion") == 1 and
-            type(state.get("schemaVersion")) is int and isinstance(state.get("released"), dict), "Published distribution contract is invalid")
+def catalog_entries(catalog):
+    require(type(catalog.get("schemaVersion")) is int and catalog["schemaVersion"] == 1 and
+            catalog.get("repository") == "FlappiBakuse/NexusPipeline-Plugins" and
+            isinstance(catalog.get("plugins"), list), "Published catalog contract is invalid")
     entries, names = {}, set()
     for entry in catalog["plugins"]:
         require(isinstance(entry, dict), "Published catalog entry must be an object")
@@ -65,7 +60,30 @@ def distribution(root, commit):
                 "Published artifact identity is missing or duplicated")
         entries[artifact] = entry
         names.add(artifact.casefold())
-    require(set(entries) == set(state["released"]), "Published catalog and state plugin sets differ")
+    return entries
+
+
+def distribution_cursor(catalog, entries, state, files):
+    require(type(state.get("schemaVersion")) is int and state["schemaVersion"] == 1 and
+            "sourceCommit" in state and isinstance(state.get("released"), dict) and
+            set(entries) == set(state["released"]), "Published catalog and state plugin sets differ or are invalid")
+    cursor = state["sourceCommit"]
+    if cursor is None:
+        require(not entries and "generatedAt" in catalog and catalog["generatedAt"] is None and
+                not any(path.startswith("packages/") for path in files), "Stable bootstrap baseline must be empty")
+        return None
+    require(type(catalog.get("generatedAt")) is str and catalog["generatedAt"], "Published catalog timestamp is missing")
+    return sha(cursor)
+
+
+def distribution(root, commit):
+    files = tree_files(root, commit)
+    require({CATALOG, STATE, "catalog.json"} <= files.keys(), "Distribution snapshot lacks canonical catalog, projection or state")
+    raw = git(root, "show", commit + ":" + CATALOG)
+    require(raw == git(root, "show", commit + ":catalog.json"), "Published catalog projection differs from its authority")
+    catalog, state = parse(raw), object_json(root, commit, STATE)
+    entries = catalog_entries(catalog)
+    cursor = distribution_cursor(catalog, entries, state, files)
     for artifact, record in state["released"].items():
         entry = entries[artifact]
         require(isinstance(record, dict) and all(record.get(key) == entry.get(key) for key in
@@ -76,8 +94,8 @@ def distribution(root, commit):
         version(record["version"])
         sha(record.get("sourceTree"))
         require(f"packages/{artifact}/{artifact}-{record['version']}.zip" in files, "Published package path is missing")
-    cursor = sha(state.get("sourceCommit"))
-    ancestor(root, cursor, commit)
+    if cursor is not None:
+        ancestor(root, cursor, commit)
     return {"commit": commit, "tree": git(root, "rev-parse", commit + "^{tree}").decode().strip(),
             "catalogBlob": files[CATALOG], "stateBlob": files[STATE]}, state, files
 
@@ -86,10 +104,10 @@ def previous_plugins(root, cursor):
     result, names, identities = {}, set(), set()
     for path in tree_files(root, cursor, "plugins"):
         parts = PurePosixPath(path).parts
-        if len(parts) != 4 or parts[1] not in ("general", "managed", "specialized") or parts[3] not in ("plugin.json", "extension.json"):
+        if len(parts) != 4 or parts[1] not in ("managed", "specialized") or parts[3] != "extension.json":
             continue
         manifest = object_json(root, cursor, path)
-        identity = manifest.get("name" if parts[3] == "plugin.json" else "extensionId")
+        identity = manifest.get("extensionId")
         artifact = manifest.get("artifactName")
         require(EXTENSION.fullmatch(str(identity)) and ARTIFACT.fullmatch(str(artifact)) and
                 artifact.casefold() not in names and identity not in identities,

@@ -25,7 +25,7 @@ def build(args):
     api = GitHub()
     source = source_identity(root, sha(args.source_commit))
     partner = source_identity(host, sha(args.host_commit))
-    verify_source(api.fetch, control['repository'], source, 'develop' if args.channel == 'preview' else 'main')
+    verify_source(api.fetch, control['repository'], source, 'next' if args.channel == 'preview' else 'main')
     verify_source(api.fetch, 'FlappiBakuse/NexusPipeline', partner)
     baseline = source_identity(distribution, sha(args.distribution_commit))
     verify_source(api.fetch, control['repository'], baseline)

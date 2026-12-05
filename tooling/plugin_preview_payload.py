@@ -51,7 +51,6 @@ def read_payload(directory, verified):
             candidate["source"].get("sourceCommit") == verified["source"]["sourceCommit"] and
             candidate["source"].get("sourceTree") == verified["source"]["sourceTree"] and
             plan["removePackages"] == plan["removeArtifacts"] == [], "Preview source or retention differs")
-    sha(plan["base"])
     require(type(facts) is dict and set(facts) == set(current) == set(selected),
             "Preview package facts do not cover the complete catalog")
     expected = {"catalog.json"}

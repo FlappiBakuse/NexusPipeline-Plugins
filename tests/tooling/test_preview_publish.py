@@ -39,7 +39,7 @@ class PreviewServer(stable_fixture.GitServer):
         return self.request(path)
 
     def request(self, path, method='GET', data=None, **kwargs):
-        if path == PREFIX + '/commits/develop':
+        if path == PREFIX + '/commits/next':
             return dict(sha=self.remote)
         if path == PREFIX + '/releases/tags/plugins-develop':
             if self.release is None:

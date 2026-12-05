@@ -3,23 +3,14 @@ import base64
 import hashlib
 
 from plugin_release_git import PREFIX, ancestor, blob, blob_sha, commit, head, published, tree
-from plugin_release_inputs import CATALOG, STATE, version
+from plugin_release_inputs import CATALOG, STATE, catalog_entries, distribution_cursor, version
 from plugin_release_payload import METADATA, read_payload
 from plugin_release_plan import retention
 from release_candidate import parse
 from release_provenance import require, sha
 
 
-def catalog_entries(value):
-    require(value.get("schemaVersion") == 2 and value.get("repository") == "FlappiBakuse/NexusPipeline-Plugins" and
-            type(value.get("plugins")) is list and all(type(item) is dict for item in value["plugins"]),
-            "Published catalog contract is invalid")
-    result = {item.get("artifactName"): item for item in value["plugins"]}
-    require(len(result) == len(value["plugins"]), "Published catalog identities are duplicated")
-    return result
-
-
-def check_metadata(api, files, source_files, directories, directory, payload):
+def check_metadata(api, files, source_files, directories, payload):
     plan, facts, entries, state, _, manifests = payload
     require(METADATA <= files.keys(), "Published baseline lacks catalog or state")
     baseline = plan["distribution"]
@@ -27,12 +18,14 @@ def check_metadata(api, files, source_files, directories, directory, payload):
             "Stable baseline metadata identity differs")
     raw = blob(api, files[CATALOG]["sha"])
     require(raw == blob(api, files["catalog.json"]["sha"]), "Published catalog projection differs")
-    previous = catalog_entries(parse(raw))
+    catalog = parse(raw)
+    previous = catalog_entries(catalog)
     old_state = parse(blob(api, files[STATE]["sha"]))
-    require(type(old_state.get("schemaVersion")) is int and old_state["schemaVersion"] == 1 and
-            old_state.get("sourceCommit") == plan["base"] and type(old_state.get("released")) is dict and
-            set(previous) == set(old_state["released"]), "Stable published cursor differs")
+    require(distribution_cursor(catalog, previous, old_state, files) == plan["base"], "Stable published cursor differs")
     current = plan["plugins"]
+    declarations = {path for path in source_files if path.startswith(("plugins/managed/", "plugins/specialized/")) and
+                    path.count("/") == 3 and path.endswith("/extension.json")}
+    require(declarations == {item["path"] + "/extension.json" for item in current.values()}, "Stable plan omits or adds a source plugin")
     require(plan["deleted"] == sorted(set(previous) - set(current)), "Stable deleted artifact scope differs")
     require(plan["removeArtifacts"] == ["packages/" + name for name in plan["deleted"]], "Stable artifact deletion differs")
     removals = sorted(path for name in plan["requiresPackage"] for path in retention(files, name, current[name]["version"]))
@@ -105,13 +98,14 @@ def publish_stable(api, directory, verified, publish=False):
     original = commit(api, source)
     require(original["tree"]["sha"] == verified["source"]["sourceTree"], "Stable source tree differs")
     source_files, source_directories = tree(api, original["tree"]["sha"])
-    check_metadata(api, base_files, source_files, source_directories, directory, payload)
-    ancestor(api, plan["base"], baseline["commit"])
-    ancestor(api, plan["base"], source)
-    cursor = commit(api, plan["base"])
-    cursor_files, _ = tree(api, cursor["tree"]["sha"])
-    paths = sorted(name for name in cursor_files.keys() | source_files.keys() if cursor_files.get(name) != source_files.get(name))
-    require(paths == plan["changedPaths"], "Stable cumulative source paths differ")
+    check_metadata(api, base_files, source_files, source_directories, payload)
+    if plan["base"] is not None:
+        ancestor(api, plan["base"], baseline["commit"])
+        ancestor(api, plan["base"], source)
+        cursor = commit(api, plan["base"])
+        cursor_files, _ = tree(api, cursor["tree"]["sha"])
+        paths = sorted(name for name in cursor_files.keys() | source_files.keys() if cursor_files.get(name) != source_files.get(name))
+        require(paths == plan["changedPaths"], "Stable cumulative source paths differ")
     replacements = {name: (directory / name).read_bytes() for name in actual}
     for name, data in replacements.items():
         require(len(data) == actual[name]["sizeBytes"] and hashlib.sha256(data).hexdigest() == actual[name]["sha256"],
@@ -136,22 +130,37 @@ def publish_stable(api, directory, verified, publish=False):
     if not publish:
         return result
     expected = expected_tree(current_files, replacements, plan)
+    created_sha, changed_paths = publish_tree(api, current, current_commit["tree"]["sha"], current_files,
+                                               expected, replacements, "Publish plugin stable packages from " + source)
+    readback = []
+    for name in sorted(replacements):
+        data = blob(api, expected[name]["sha"], max(1, actual[name]["sizeBytes"]))
+        require(len(data) == actual[name]["sizeBytes"] and hashlib.sha256(data).hexdigest() == actual[name]["sha256"],
+                "Published stable file readback differs")
+        readback.append(actual[name])
+    require(head(api) == created_sha, "Stable main changed during publication readback")
+    return {**result, "status": "PUBLISHED", "remoteWritten": True, "publishedCommit": created_sha,
+            "changedPaths": changed_paths, "files": readback}
+
+
+def publish_tree(api, current, current_tree, current_files, expected, replacements, message):
     changes = []
+    uploaded = set()
     for name in sorted(current_files.keys() | expected.keys()):
         if current_files.get(name) == expected.get(name):
             continue
         require(published(name), "Stable writer attempted an unowned path")
         item = expected.get(name)
-        if name in replacements:
+        if name in replacements and item["sha"] not in uploaded:
             record = api.request(PREFIX + "/git/blobs", "POST", {"encoding": "base64",
                 "content": base64.b64encode(replacements[name]).decode("ascii")})
             require(record.get("sha") == item["sha"], "Uploaded Git blob identity differs")
+            uploaded.add(item["sha"])
         changes.append({"path": name, "mode": "100644", "type": "blob", "sha": item["sha"] if item else None})
     require(changes, "Stable writer refuses an empty commit")
-    prepared = api.request(PREFIX + "/git/trees", "POST", {"base_tree": current_commit["tree"]["sha"], "tree": changes})
+    prepared = api.request(PREFIX + "/git/trees", "POST", {"base_tree": current_tree, "tree": changes})
     prepared_tree = sha(prepared.get("sha"))
     require(tree(api, prepared_tree)[0] == expected, "Prepared stable tree exceeds its exact whitelist")
-    message = "Publish plugin stable packages from " + source
     created = api.request(PREFIX + "/git/commits", "POST", {"message": message, "tree": prepared_tree, "parents": [current]})
     created_sha = sha(created.get("sha"))
     prepared_commit = commit(api, created_sha)
@@ -162,12 +171,4 @@ def publish_stable(api, directory, verified, publish=False):
     require(updated.get("object", {}).get("sha") == created_sha and head(api) == created_sha,
             "Stable main did not reach its prepared commit")
     require(tree(api, commit(api, created_sha)["tree"]["sha"])[0] == expected, "Published stable tree differs from its prepared transaction")
-    readback = []
-    for name in sorted(replacements):
-        data = blob(api, expected[name]["sha"], max(1, actual[name]["sizeBytes"]))
-        require(len(data) == actual[name]["sizeBytes"] and hashlib.sha256(data).hexdigest() == actual[name]["sha256"],
-                "Published stable file readback differs")
-        readback.append(actual[name])
-    require(head(api) == created_sha, "Stable main changed during publication readback")
-    return {**result, "status": "PUBLISHED", "remoteWritten": True, "publishedCommit": created_sha,
-            "changedPaths": [item["path"] for item in changes], "files": readback}
+    return created_sha, [item["path"] for item in changes]
