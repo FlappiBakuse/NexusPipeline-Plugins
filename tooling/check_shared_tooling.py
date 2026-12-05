@@ -3,7 +3,8 @@ import hashlib
 import json
 from pathlib import Path
 
-FILES = {"release_provenance.py", "release_github.py", "release_candidate.py", "git_source.py", "artifact_paths.mjs"}
+FILES = {"release_provenance.py", "release_github.py", "release_candidate.py", "git_source.py", "artifact_paths.mjs",
+         "version_guard.py", "artifact_lock.py"}
 
 
 def verify(root):
@@ -18,6 +19,8 @@ def verify(root):
         name = Path(record["path"]).name
         prefix = "//" if name.endswith(".mjs") else "#"
         header = (prefix + " Generated from NexusPipeline/tooling/" + name + "; edit the Host owner.\n").encode()
+        if name == "version_guard.py":
+            header = b""
         data = (root / record["path"]).read_bytes()
         if not data.startswith(header) or hashlib.sha256(data[len(header):]).hexdigest() != record["sourceSha256"]:
             raise ValueError("Shared tool mirror changed: " + name)

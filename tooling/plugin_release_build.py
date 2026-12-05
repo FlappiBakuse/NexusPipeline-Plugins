@@ -15,12 +15,14 @@ from plugin_release_check import writer_control
 from plugin_release_plan import make_plan
 from release_github import GitHub
 from release_provenance import require, sha, verify_source
+from version_guard import emit as emit_versions, inspect as inspect_versions
 
 
 def build(args):
     root = args.source_root.resolve(strict=True)
     host = args.host_root.resolve(strict=True)
     distribution = args.distribution_root.resolve(strict=True)
+    require(not emit_versions(inspect_versions(root, full=True)), 'Plugins version guard failed')
     control = writer_control(args.channel)
     api = GitHub()
     source = source_identity(root, sha(args.source_commit))

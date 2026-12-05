@@ -3,6 +3,7 @@ from pathlib import Path
 import sys
 
 from source_snapshot import source_files
+from version_guard import emit as emit_versions, inspect as inspect_versions
 
 TEXT_SUFFIXES = {
     ".cs", ".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs",
@@ -12,6 +13,8 @@ TEXT_SUFFIXES = {
 }
 TEXT_NAMES = {".editorconfig", ".gitattributes", ".gitignore", "LICENSE"}
 def check_source(root):
+    if emit_versions(inspect_versions(root)):
+        return 1
     records = source_files(root)
     errors = []
     for record in records:
