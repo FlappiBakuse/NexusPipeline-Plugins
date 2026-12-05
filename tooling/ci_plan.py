@@ -97,10 +97,10 @@ def make_plan(root, kind, base, head, checkout, local=False, partner_root=None):
                        "source": source_identity(partner_root)}
         else:
             url = "https://github.com/" + REPOSITORIES[partner_kind] + ".git"
-            values = git(root, "ls-remote", "--exit-code", url, "refs/heads/develop").decode().splitlines()
+            values = git(root, "ls-remote", "--exit-code", url, "refs/heads/next").decode().splitlines()
             if len(values) != 1:
-                raise ValueError("Partner develop is unavailable")
-            partner = {"repository": REPOSITORIES[partner_kind], "ref": "refs/heads/develop",
+                raise ValueError("Partner next is unavailable")
+            partner = {"repository": REPOSITORIES[partner_kind], "ref": "refs/heads/next",
                        "commit": full_sha(values[0].split()[0])}
     return {"format": "nexus.ci.plan", "version": 1, "kind": kind, "repository": REPOSITORIES[kind],
             "qualification": "local-plan-only" if local else "pull-request-check-only", "publishable": False,
@@ -134,6 +134,6 @@ def verify_plan(root, plan):
         partner = plan["partner"]
         other = "host"
         if set(partner) != {"repository", "ref", "commit"} or partner["repository"] != REPOSITORIES[other] or \
-                partner["ref"] != "refs/heads/develop":
-            raise ValueError("PR partner does not use the fixed official develop source")
+                partner["ref"] != "refs/heads/next":
+            raise ValueError("PR partner does not use the fixed official next source")
         full_sha(partner["commit"])

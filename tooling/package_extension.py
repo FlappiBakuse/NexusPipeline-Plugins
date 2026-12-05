@@ -5,9 +5,11 @@ import io
 import json
 import re
 from pathlib import Path, PurePosixPath
+import sys
 import zipfile
+import zlib
 from package_inputs import inputs
-from source_snapshot import encode, immutable, sha, external_directory
+from source_snapshot import encode, immutable, ordinary_path, sha, external_directory
 
 
 def archive(members):
@@ -33,6 +35,38 @@ def archive(members):
     return data
 
 
+def package_slot(output, manifest, members, rows):
+    identity = sha(encode(dict(members=rows, producer=sha(Path(__file__).read_bytes()), python=sys.version,
+                               zlib=zlib.ZLIB_RUNTIME_VERSION, zipfile=sha(Path(zipfile.__file__).read_bytes()))))
+    proof = ordinary_path(output / "member-cache" / (identity + ".json"))
+    prefix = f"{manifest['artifactName']}-{manifest['packageVersion']}-"
+    if proof.is_file():
+        value = json.loads(proof.read_bytes())
+        digest = value["sha256"]
+        if not re.fullmatch(r"[0-9a-f]{64}", digest) or value.get("version") != 1:
+            raise ValueError("Invalid cached ZIP identity")
+        target = ordinary_path(output / (prefix + digest[:12] + ".zip"))
+        data = target.read_bytes()
+        if len(data) != value["sizeBytes"] or sha(data) != digest:
+            raise ValueError("Cached ZIP changed")
+        with zipfile.ZipFile(io.BytesIO(data)) as package:
+            entries = package.infolist()
+            expected = {row["path"]: row for row in rows}
+            if len(entries) != len(expected) or set(package.namelist()) != set(expected):
+                raise ValueError("Cached ZIP member inventory differs")
+            for entry in entries:
+                row = expected[entry.filename]
+                if entry.file_size != row["sizeBytes"] or sha(package.read(entry)) != row["sha256"]:
+                    raise ValueError("Cached ZIP member bytes differ")
+        return {"path": str(target), "sizeBytes": len(data), "sha256": digest}, True
+    data = archive(members)
+    digest = sha(data)
+    target = output / (prefix + digest[:12] + ".zip")
+    immutable(target, data)
+    immutable(proof, encode(dict(version=1, sha256=digest, sizeBytes=len(data))))
+    return {"path": str(target), "sizeBytes": len(data), "sha256": digest}, False
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--build-receipt", type=Path, required=True)
@@ -41,7 +75,10 @@ def main():
     parser.add_argument("--runtime-receipt", type=Path)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    root = Path(__file__).resolve().parent.parent
+    print(json.dumps(package(Path(__file__).resolve().parent.parent, args)))
+
+
+def package(root, args, *, sdk_input=None, production=False):
     output = external_directory(root, args.output)
     if root == output or root in output.parents or output in root.parents:
         raise ValueError("Package output must be disjoint from the repository")
@@ -51,23 +88,21 @@ def main():
         raise ValueError("Nonempty package output has no ownership marker")
     output.mkdir(parents=True, exist_ok=True)
     immutable(output / "package-owner.json", encode({"repository": str(root)}))
-    manifest, members, source = inputs(root, args.build_receipt, args.sdk_receipt, args.frontend_receipt, args.runtime_receipt)
+    manifest, members, source = inputs(root, args.build_receipt, args.sdk_receipt, args.frontend_receipt,
+                                        args.runtime_receipt, sdk_input=sdk_input, production=production)
     if not re.fullmatch(r"[A-Za-z][A-Za-z0-9]{0,79}", manifest["artifactName"]):
         raise ValueError("Artifact name is not portable")
-    data = archive(members)
-    digest = sha(data)
-    filename = f"{manifest['artifactName']}-{manifest['packageVersion']}-{digest[:12]}.zip"
-    target = output / filename; immutable(target, data)
+    rows = [{"path": name, "sizeBytes": len(content), "sha256": sha(content)} for name, content in sorted(members.items())]
+    artifact, reused = package_slot(output, manifest, members, rows)
+    filename = Path(artifact["path"]).name
     receipt = {"status": "PASS", "scope": "Source-bound deterministic installable ZIP; runtime and business qualification remain separate",
         "responsibilities": dict(lint="NOT_RUN", typecheck="NOT_RUN", test="NOT_RUN", build="PASS"),
         "createdAt": datetime.now(timezone.utc).isoformat(), "extensionId": manifest["extensionId"],
         "packageVersion": manifest["packageVersion"], "manifestSha256": sha(members["manifest.json"]),
-        "artifact": {"path": str(target), "sizeBytes": len(data), "sha256": digest},
-        "members": [
-            {"path": name, "sizeBytes": len(content), "sha256": sha(content)} for name, content in sorted(members.items())], **source}
+        "artifact": artifact, "members": rows, "reusedArchive": reused, **source}
     receipt_path = output / "receipts" / (datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ") + "-" + filename + ".json")
     immutable(receipt_path, encode(receipt))
-    print(json.dumps({"status": "PASS", "receipt": str(receipt_path), "artifact": str(target)}))
+    return {"status": "PASS", "receipt": str(receipt_path), "artifact": artifact["path"], "reusedArchive": reused}
 
 
 if __name__ == "__main__": main()

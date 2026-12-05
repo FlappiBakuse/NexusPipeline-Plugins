@@ -25,6 +25,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--extension")
+    parser.add_argument("--maa-archive", type=Path)
+    parser.add_argument("--release", action="store_true")
     args = parser.parse_args()
     root = Path(__file__).resolve().parent.parent
     values = declarations(root)
@@ -36,7 +38,7 @@ def main():
     output = external_directory(root, args.output)
     if args.extension != "maa-framework":
         raise ValueError("Native producer is not registered")
-    print(json.dumps({"receipt": str(maa_runtime(root, output))}))
+    print(json.dumps({"receipt": str(maa_runtime(root, output, offline_archive=args.maa_archive, release=args.release))}))
 
 
 if __name__ == "__main__": main()

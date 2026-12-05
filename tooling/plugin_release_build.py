@@ -36,8 +36,8 @@ def build(args):
     environment = os.environ.copy()
     temporary = output / 'tmp'
     temporary.mkdir()
-    environment.update(TEMP=str(temporary), TMP=str(temporary), PYTHONDONTWRITEBYTECODE='1',
-                       npm_config_cache=str(output / 'cache/npm'))
+    environment.update(TEMP=str(temporary), TMP=str(temporary), PYTHONDONTWRITEBYTECODE='1')
+    environment.setdefault('npm_config_cache', str(output / 'cache/npm'))
 
     def save():
         (output / 'build.json').write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
@@ -61,16 +61,13 @@ def build(args):
             report['status'] = 'NO_CHANGES'
             return report
         selected = sorted(plan['plugins'] if args.channel == 'preview' else plan['requiresPackage'])
-        consumer = output / 'consumer'
-        run('consumer-clone', ['git', 'clone', '--no-hardlinks', '--no-checkout', str(root), str(consumer)], output)
-        run('consumer-source', ['git', '-c', 'core.autocrlf=false', 'checkout', '--detach', args.source_commit], consumer)
-        require(source_identity(consumer, args.source_commit) == source, 'Consumer source differs')
         build_root = output / 'host-build'
         if selected:
             python('host-sdk', host, 'tooling/nexus.py', 'build', '--profile', 'production', '--output', build_root,
-                   '--project', 'NexusPipeline.Extensibility', '--project', 'NexusPipeline.Boundaries')
-            package_plugins(python, run, host, consumer, build_root, output,
-                            [plan['plugins'][name]['extensionId'] for name in selected], report)
+                   '--project', 'NexusPipeline.Extensibility', '--project', 'NexusPipeline.Boundaries', '--git-commit', args.host_commit)
+            package_plugins(python, run, host, root, build_root, output,
+                            [plan['plugins'][name]['extensionId'] for name in selected], report,
+                            git_commit=args.source_commit, release=True)
         assembler = __import__('plugin_preview_assemble' if args.channel == 'preview' else 'plugin_release_assemble')
         result = assembler.assemble(SimpleNamespace(source_root=root, partner_root=host, distribution_root=distribution,
             source_commit=args.source_commit, partner_commit=args.host_commit, distribution_commit=args.distribution_commit,

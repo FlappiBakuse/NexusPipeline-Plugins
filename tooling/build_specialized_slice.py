@@ -17,10 +17,13 @@ def main():
     parser.add_argument("--sdk-receipt", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    root = Path(__file__).resolve().parent.parent
+    return build(Path(__file__).resolve().parent.parent, args)[0]
+
+
+def build(root, args, *, source=None, sdk_input=None):
     output = external_directory(root, args.output)
-    raw, sdk, package, _ = verified_sdk(root, args.sdk_receipt)
-    source = snapshot(root, output)
+    raw, sdk, package, _ = sdk_input or verified_sdk(root, args.sdk_receipt)
+    source = snapshot(root, output) if source is None else source
     run = output / "runs" / datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
     run.mkdir(parents=True)
     (run / "sdk-consumer-receipt.json").write_bytes(raw)
@@ -52,9 +55,10 @@ def main():
             manifest={"path": str(manifest_path), "sha256": sha(manifest_path.read_bytes())},
             script={"path": str(script), "sha256": sha(script_bytes), "sizeBytes": len(script_bytes)})
         receipt["responsibilities"]["build"] = "PASS"
-    (run / "build-receipt.json").write_bytes(encode(receipt))
-    print(json.dumps({"status": receipt["status"], "receipt": str(run / "build-receipt.json")}))
-    return result.returncode
+    receipt_path = run / "build-receipt.json"
+    receipt_path.write_bytes(encode(receipt))
+    print(json.dumps({"status": receipt["status"], "receipt": str(receipt_path)}))
+    return result.returncode, receipt_path
 
 
 if __name__ == "__main__": raise SystemExit(main())

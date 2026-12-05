@@ -1,6 +1,5 @@
 """Select Plugins CI inputs through its actual production policy."""
 from unittest.mock import patch
-import importlib
 import json
 import subprocess
 
@@ -12,32 +11,35 @@ class PluginCiPlanTests(GitFixture):
         with production_tools(PLUGINS) as owner, self.assertRaisesRegex(ValueError, "only the plugins"):
             owner.ci_plan.make_plan(self.repo, "host", None, None, None, local=True)
 
-    def test_declared_native_package(self):
+    def test_dispatches_declared_packages_to_the_batch_owner(self):
         output = self.scope / "assembly"
         (output / "sdk").mkdir(parents=True)
-        (output / "sdk/sdk-consumers-current.json").write_text(json.dumps({"receipt": "sdk-receipt"}), encoding="utf-8")
+        sdk_receipt = self.scope / "sdk-receipt.json"
+        (output / "sdk/sdk-consumers-current.json").write_text(json.dumps({"receipt": str(sdk_receipt)}), encoding="utf-8")
         events = []
-        self.write('tooling/build-policy.json', json.dumps({'bundledExtensions': ['native-plugin', 'plain-plugin']}).encode())
-        self.write('plugins/managed/native-plugin/extension.json', json.dumps({'extensionId': 'native-plugin',
-                   'managed': {'nativeLibraries': ['runtime/win-x64/fixture.dll']}}).encode())
-        self.write('plugins/managed/plain-plugin/extension.json', json.dumps({'extensionId': 'plain-plugin'}).encode())
+        packages = [{"extensionId": name, "receipt": name + "-receipt"} for name in ("native-plugin", "plain-plugin")]
+        result = {}
+        archive = self.scope / "maa.zip"
+
         def python(label, root, script, *arguments):
-            events.append((label, script, arguments))
-            if label == 'plugin-declarations':
-                return json.dumps(importlib.import_module('build_inputs').declarations(root))
-            if label.endswith("-native"):
-                return json.dumps({"receipt": "native-receipt"})
-            return json.dumps({"receipt": "compiled-receipt"})
+            events.append((label, root, script, arguments))
+            if label == "plugin-batch":
+                directory = output / "plugin-batch"
+                directory.mkdir()
+                (directory / "batch-current.json").write_text(json.dumps(
+                    {"format": "nexus.plugins.batch", "version": 1, "status": "PASS",
+                     "receipt": "batch-receipt", "packages": packages}), encoding="utf-8")
+
         with production_tools(PLUGINS) as owner:
             owner.ci_build.package_plugins(python, None, self.repo, self.repo, self.scope / "build", output,
-                                          ["native-plugin", "plain-plugin"], {})
-        self.assertIn(("native-plugin-native", "tooling/build_inputs.py",
-                       ("--extension", "native-plugin", "--output", output / "binary-inputs/native-plugin")), events)
-        packaged = next(arguments for label, _, arguments in events if label == "native-plugin-package")
-        self.assertEqual("native-receipt", packaged[packaged.index("--runtime-receipt") + 1])
-        plain = next(arguments for label, _, arguments in events if label == 'plain-plugin-package')
-        self.assertNotIn('--runtime-receipt', plain)
-        self.assertFalse(any(label == 'plain-plugin-native' for label, _, _ in events))
+                                          ["native-plugin", "plain-plugin"], result,
+                                          git_commit="a" * 40, maa_archive=archive, release=True)
+        self.assertEqual(["sdk-packages", "plugin-batch"], [event[0] for event in events])
+        self.assertEqual(("plugin-batch", self.repo, "tooling/build_plugins_batch.py", (
+            "--sdk-receipt", sdk_receipt,
+            "--output", output / "plugin-batch", "--jobs", 2, "--git-commit", "a" * 40, "--maa-archive", archive,
+            "--release", "--extension", "native-plugin", "--extension", "plain-plugin")), events[-1])
+        self.assertEqual(dict(packages=packages, sdkReceipt=str(sdk_receipt), pluginBatch="batch-receipt"), result)
 
     def declarations(self):
         for name, kind, frontend in (("live-screenshot", "managed", True), ("game-checkin", "managed", True),
@@ -76,7 +78,7 @@ class PluginCiPlanTests(GitFixture):
 
                 def fixed(repository, *arguments):
                     if arguments[0] == "ls-remote":
-                        return (head + "\trefs/heads/develop\n").encode()
+                        return (head + "\trefs/heads/next\n").encode()
                     if arguments == ("show", "-s", "--format=%P", head):
                         raise subprocess.CalledProcessError(1, ["git", *arguments])
                     return real_git(repository, *arguments)

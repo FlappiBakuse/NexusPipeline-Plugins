@@ -20,12 +20,14 @@ def ordinary(path):
     return resolved
 
 
-def runtime_members(manifest, pin_path, receipt_path):
+def runtime_members(manifest, pin_path, receipt_path, *, production=False):
     if manifest["extensionId"] != "maa-framework":
         raise ValueError("Maa runtime cannot be added to another extension")
     pin_path, receipt_path = ordinary(pin_path), ordinary(receipt_path)
     pin_bytes, receipt_bytes = pin_path.read_bytes(), receipt_path.read_bytes()
     pin, receipt = json.loads(pin_bytes), json.loads(receipt_bytes)
+    if production and receipt.get("assetMetadataOrigin") != "github-release-asset":
+        raise ValueError("Production Maa runtime requires GitHub release asset metadata")
     if set(pin) != {"repository", "releaseId", "tag", "sourceCommit", "assetId", "assetName", "assetSha256"} or pin["repository"] != "MaaXYZ/MaaFramework":
         raise ValueError("Unknown Maa runtime release pin")
     asset = receipt["asset"]

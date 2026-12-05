@@ -47,6 +47,10 @@ if (identity.sdkVersion !== lock.sdkVersion || identity.contractFingerprint !== 
 fs.mkdirSync(workRoot, { recursive: true });
 fs.mkdirSync(output, { recursive: true });
 if (!fs.existsSync(ownerPath)) fs.writeFileSync(ownerPath, ownerBytes, { flag: 'wx' });
+const requested = { private: true, type: 'module', dependencies: { esbuild: '0.25.12', typescript: '5.9.3' } };
+const installIdentity = hash(Buffer.from(JSON.stringify([requested, process.versions.node, process.platform, process.arch])));
+workRoot = ordinaryPath(path.join(workRoot, 'dependencies', installIdentity));
+fs.mkdirSync(workRoot, { recursive: true });
 const responsibilities = { lint: 'NOT_RUN', typecheck: 'NOT_RUN', test: 'NOT_RUN', build: 'NOT_RUN' };
 let stage = 'preparation', exitCode = 1;
 
@@ -76,18 +80,20 @@ function readSdkSources() {
 
 async function compileFrontend() {
   const packageFile = path.join(workRoot, 'package.json');
-  const requested = { private: true, type: 'module', dependencies: { esbuild: '0.25.12', typescript: '5.9.3' } };
   if (!fs.existsSync(packageFile) || JSON.stringify(JSON.parse(fs.readFileSync(packageFile))) !== JSON.stringify(requested)) {
     fs.writeFileSync(packageFile, `${JSON.stringify(requested, null, 2)}\n`);
   }
   const installed = path.join(workRoot, 'node_modules/esbuild/package.json');
   if (!fs.existsSync(installed) || JSON.parse(fs.readFileSync(installed)).version !== '0.25.12') {
-    const env = { ...process.env, npm_config_cache: path.join(workRoot, 'npm-cache') };
+    const env = { ...process.env, npm_config_cache: process.env.npm_config_cache ?? path.join(workRoot, 'npm-cache') };
+    const lock = path.join(workRoot, 'package-lock.json');
+    const operation = fs.existsSync(lock) ? 'ci' : 'install';
+    const args = [operation, '--prefix', workRoot, '--no-audit', '--no-fund', '--ignore-scripts'];
     const npm = process.platform === 'win32'
       ? path.join(path.dirname(process.execPath), 'node_modules/npm/bin/npm-cli.js') : 'npm';
     const result = process.platform === 'win32'
-      ? spawnSync(process.execPath, [npm, 'install', '--prefix', workRoot, '--no-audit', '--no-fund', '--ignore-scripts'], { stdio: 'inherit', env })
-      : spawnSync(npm, ['install', '--prefix', workRoot, '--no-audit', '--no-fund', '--ignore-scripts'], { stdio: 'inherit', env });
+      ? spawnSync(process.execPath, [npm, ...args], { stdio: 'inherit', env })
+      : spawnSync(npm, args, { stdio: 'inherit', env });
     requireSuccess(result, 'Dependency installation');
   }
   const tsconfig = path.join(workRoot, 'frontend-tsconfig.json');

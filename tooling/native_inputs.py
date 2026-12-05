@@ -40,18 +40,34 @@ def download(url, target, digest, size):
     return target, data
 
 
-def maa_runtime(plugins, output):
+def maa_runtime(plugins, output, *, offline_archive=None, release=False):
     plugin = plugins / "plugins/managed/maa-framework"
     pin = json.loads((plugin / "runtime.release.json").read_bytes())
-    request = urllib.request.Request("https://api.github.com/repos/" + pin["repository"] + "/releases/assets/" +
-        str(pin["assetId"]), headers={"User-Agent": "NexusPipeline-CI", "Accept": "application/vnd.github+json"})
-    with urllib.request.urlopen(request, timeout=60) as response:
-        asset = json.loads(response.read(2 * 1024 * 1024))
     url = "https://github.com/" + pin["repository"] + "/releases/download/" + pin["tag"] + "/" + pin["assetName"]
+    local = ordinary_path(offline_archive).resolve(strict=True) if offline_archive is not None else None
+    metadata = dict(id=pin["assetId"], name=pin["assetName"], browser_download_url=url,
+                    digest="sha256:" + pin["assetSha256"])
+    prior = output / "runtime-receipt.json"
+    if local is not None and not release:
+        asset = dict(metadata, size=local.stat().st_size)
+        metadata_origin = "pinned-offline-archive"
+    elif not release and prior.is_file() and (output / pin["assetName"]).is_file():
+        saved = json.loads(ordinary_path(prior.absolute()).read_bytes())
+        asset = saved["asset"]
+        if (saved.get("assetMetadataOrigin") != "github-release-asset" or
+                any(saved.get(name) != pin[name] for name in ("releaseId", "tag", "sourceCommit"))):
+            raise ValueError("Cached official binary asset metadata differs from its release pin")
+        metadata_origin = "github-release-asset"
+    else:
+        request = urllib.request.Request("https://api.github.com/repos/" + pin["repository"] + "/releases/assets/" +
+            str(pin["assetId"]), headers={"User-Agent": "NexusPipeline-CI", "Accept": "application/vnd.github+json"})
+        with urllib.request.urlopen(request, timeout=60) as response:
+            asset = json.loads(response.read(2 * 1024 * 1024))
+        metadata_origin = "github-release-asset"
     if asset["id"] != pin["assetId"] or asset["name"] != pin["assetName"] or \
             asset["browser_download_url"] != url or asset.get("digest") != "sha256:" + pin["assetSha256"]:
         raise ValueError("Official binary asset differs from its fixed release pin")
-    archive, archive_bytes = download(url, output / pin["assetName"], pin["assetSha256"], asset["size"])
+    archive, archive_bytes = download(url, local or output / pin["assetName"], pin["assetSha256"], asset["size"])
     runtime = output / "runtime"
     declarations = json.loads((plugin / "extension.json").read_bytes())["managed"]["nativeLibraries"]
     files = []
@@ -74,7 +90,7 @@ def maa_runtime(plugins, output):
                 replace_bytes(target, data)
             files.append({"path": relative, "sizeBytes": len(data), "sha256": digest})
     receipt = {"status": "VERIFIED_BINARY_INPUT_ONLY", "releaseId": pin["releaseId"], "tag": pin["tag"],
-               "sourceCommit": pin["sourceCommit"], "asset": asset, "archive": str(archive),
+               "sourceCommit": pin["sourceCommit"], "asset": asset, "assetMetadataOrigin": metadata_origin, "archive": str(archive),
                "runtime": str(runtime), "files": files}
     path = ordinary_path((output / "runtime-receipt.json").absolute())
     encoded = (json.dumps(receipt, indent=2) + "\n").encode("utf-8")

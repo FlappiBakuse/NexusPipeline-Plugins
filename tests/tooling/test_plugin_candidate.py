@@ -19,7 +19,7 @@ from plugin_release_assemble import assemble
 from plugin_release_inputs import CATALOG, STATE
 from plugin_release_publish import publish_stable
 from release_candidate import validate
-from source_snapshot import encode, sha, snapshot, source_files
+from source_snapshot import encode, sha, snapshot
 
 
 class PluginCandidateTests(unittest.TestCase):
@@ -31,7 +31,7 @@ class PluginCandidateTests(unittest.TestCase):
         self.scope = self.fixture.scope
         self.host = self.scope / 'host'
         self.host.mkdir()
-        self.git(self.host, 'init', '--initial-branch=develop')
+        self.git(self.host, 'init', '--initial-branch=next')
         self.git(self.host, 'config', 'core.autocrlf', 'false')
         self.fingerprint = 'a' * 64
         self.write(self.host / 'contracts/fingerprint.json', {'contractFingerprint': self.fingerprint})
@@ -114,11 +114,9 @@ class PluginCandidateTests(unittest.TestCase):
 
     def make_package(self, profile):
         self.sdk(profile)
-        for item in source_files(self.root):
-            if not item['path'].startswith('contracts/'):
-                self.write(self.consumer / item['path'], (self.root / item['path']).read_bytes())
-        import_sdk(self.consumer, self.sdk_receipt)
-        source = snapshot(self.consumer, self.scope / 'package-build')
+        lock = import_sdk(self.root, self.sdk_receipt, project=False)
+        commit = self.git(self.root, 'rev-parse', 'HEAD').decode().strip() if profile == 'production' else None
+        source = snapshot(self.root, self.scope / 'package-build', commit, sdk_lock=lock)
         frozen = Path(source['exportRoot'])
         from localization import project_metadata
         declaration = json.loads((frozen / 'plugins/managed/alpha/extension.json').read_bytes())
@@ -132,7 +130,7 @@ class PluginCandidateTests(unittest.TestCase):
                  'assembly': {'path': str(assembly), 'sha256': sha(assembly.read_bytes())}}
         build_path = self.scope / 'plugin-build.json'
         self.write(build_path, build)
-        manifest, members, binding = inputs(self.consumer, build_path, self.sdk_receipt)
+        manifest, members, binding = inputs(frozen, build_path, self.sdk_receipt)
         data = archive(members)
         target = self.scope / 'Alpha-0.5.0.zip'
         self.write(target, data)
@@ -172,9 +170,39 @@ class PluginCandidateTests(unittest.TestCase):
         package = json.loads(self.package_receipt.read_bytes())
         self.assertNotEqual(candidate['source']['sourceSnapshotHash'], package['source']['sourceSnapshotHash'])
         self.assertEqual(sha(self.sdk_receipt.read_bytes()), candidate['release']['plan']['packageInputs']['sdkReceiptSha256'])
+        result, server = self.publish_candidate(candidate)
+        self.assertEqual('PUBLISHED', result['status'])
+        self.assertEqual(self.source_commit, json.loads(server.git('show', server.remote + ':' + STATE))['sourceCommit'])
 
+    def test_roundtrips_bootstrap(self):
+        self.fixture.bootstrap()
+        self.args.distribution_commit = self.fixture.distribution
+        for root in (self.root, self.consumer):
+            self.git(root, 'rm', '-r', '--', 'plugins/specialized/beta', 'plugins/managed/gamma')
+        self.git(self.consumer, 'rm', '-r', '--', 'packages')
+        self.args.source_commit = self.fixture.commit()
+        self.make_package('production')
+        self.assertEqual('CANDIDATE_CREATED_NOT_QUALIFIED', self.run_candidate()['status'])
+        candidate = json.loads((self.args.output / 'candidate.json').read_bytes())
+        plan = candidate['release']['plan']
+        self.assertEqual((None, [], ['Alpha'], {'Alpha': ['new-plugin']}),
+                         (plan['base'], plan['changedPaths'], plan['requiresPackage'], plan['reasons']))
+        result, server = self.publish_candidate(candidate)
+        self.assertEqual('PUBLISHED', result['status'])
+        self.assertEqual(sorted([CATALOG, STATE, 'catalog.json', 'packages/Alpha/Alpha-0.5.0.zip']), result['changedPaths'])
+        stable = server.git('show', server.remote + ':' + CATALOG)
+        self.assertEqual(stable, server.git('show', server.remote + ':catalog.json'))
+        catalog = json.loads(stable)
+        self.assertEqual(1, catalog['schemaVersion'])
+        self.assertIsNotNone(catalog['generatedAt'])
+        self.assertEqual(['Alpha'], [entry['artifactName'] for entry in catalog['plugins']])
+        state = json.loads(server.git('show', server.remote + ':' + STATE))
+        self.assertEqual(self.args.source_commit, state['sourceCommit'])
+        self.assertEqual({'Alpha'}, state['released'].keys())
+
+    def publish_candidate(self, candidate):
         provenance = {'kind': 'stable', **candidate['producer'], 'completedJobsVerified': True}
-        server = publishing.GitServer(self.fixture, self.source_commit)
+        server = publishing.GitServer(self.fixture, self.args.source_commit)
 
         def fetch(path):
             prefix = 'repos/FlappiBakuse/NexusPipeline/'
@@ -191,9 +219,7 @@ class PluginCandidateTests(unittest.TestCase):
             raise AssertionError(path)
 
         verified = validate(self.args.output, provenance, fetch)
-        result = publish_stable(server, self.args.output, verified, True)
-        self.assertEqual('PUBLISHED', result['status'])
-        self.assertEqual(self.source_commit, json.loads(server.git('show', server.remote + ':' + STATE))['sourceCommit'])
+        return publish_stable(server, self.args.output, verified, True), server
 
     def test_rejects_receipts(self):
         for field, value, reason in [
@@ -229,6 +255,39 @@ class PluginCandidateTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'different source inputs'):
             self.run_candidate()
         self.assertFalse(self.args.output.exists())
+
+    def test_rejects_same_host_bytes_from_a_different_git_identity(self):
+        from plugin_candidate_inputs import sdk_producer
+        from ci_plan import source_identity
+        expected = source_identity(self.host, self.host_commit)
+        source = self.host_source
+        for fields in (dict(sourceMode='local-uncommitted', sourceCommit=None, sourceTree=None),
+                       dict(sourceCommit='c' * 40), dict(sourceTree='d' * 40)):
+            with self.subTest(fields=fields), patch.object(self, 'host_source', dict(source, **fields)):
+                self.sdk('production')
+                with self.assertRaisesRegex(ValueError, 'fixed Host Git identity'):
+                    sdk_producer(self.sdk_receipt, self.host_receipt, expected, 'production')
+
+    def test_rejects_local_plugin_origin_with_identical_members(self):
+        receipt = json.loads(self.package_receipt.read_bytes())
+        receipt['source']['originalSource'].update(sourceMode='local-uncommitted', sourceCommit=None, sourceTree=None)
+        self.write(self.package_receipt, receipt)
+        with self.assertRaisesRegex(ValueError, 'original Plugins Git identity'):
+            self.run_candidate()
+
+    def test_rejects_a_projected_difference_outside_the_sdk_lock(self):
+        receipt = json.loads(self.package_receipt.read_bytes())
+        source = receipt['source']
+        exported = Path(source['exportRoot']) / 'contracts/projected-contract.json'
+        self.write(exported, b'{}')
+        manifest = Path(source['sourceManifestPath'])
+        saved = json.loads(manifest.read_bytes())
+        saved['files'].append(dict(path='contracts/projected-contract.json', sha256=sha(b'{}'), sizeBytes=2, mode='100644'))
+        self.write(manifest, saved)
+        source.update(fileCount=len(saved['files']), sourceSnapshotHash=sha(manifest.read_bytes()))
+        self.write(self.package_receipt, receipt)
+        with self.assertRaisesRegex(ValueError, 'different source inputs'):
+            self.run_candidate()
 
     def test_rejects_forged_package(self):
         receipt = json.loads(self.package_receipt.read_bytes())

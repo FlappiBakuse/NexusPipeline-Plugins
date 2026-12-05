@@ -32,8 +32,8 @@ def run_check(root, kind, plan, partner, output):
     environment = os.environ.copy()
     temporary = output / "cache/tmp"
     temporary.mkdir(parents=True)
-    environment.update(TEMP=str(temporary), TMP=str(temporary), PYTHONDONTWRITEBYTECODE="1",
-                       npm_config_cache=str(output / "cache/npm"))
+    environment.update(TEMP=str(temporary), TMP=str(temporary), PYTHONDONTWRITEBYTECODE="1")
+    environment.setdefault("npm_config_cache", str(output / "cache/npm"))
     report = {"status": "IN_PROGRESS", "qualification": "pull-request-check-only", "publishable": False,
               "plan": plan, "commands": [], "startedAt": datetime.now(timezone.utc).isoformat()}
 
@@ -55,12 +55,6 @@ def run_check(root, kind, plan, partner, output):
     def python(label, repository, script, *arguments):
         return run(label, [sys.executable, "-B", str(repository / script), *map(str, arguments)], repository)
 
-    def clone(repository, commit, destination):
-        run("consumer-clone", ["git", "clone", "--no-hardlinks", "--no-checkout", "--depth=1", "--no-tags",
-                               repository.as_uri(), str(destination)], output)
-        run("consumer-checkout", ["git", "-c", "core.autocrlf=false", "checkout", "--detach", commit], destination)
-        return destination
-
     save()
     try:
         python("source-check", root, "tooling/source_checks.py")
@@ -73,13 +67,13 @@ def run_check(root, kind, plan, partner, output):
         partner_before = source_identity(partner, partner_commit)
         report["partnerSource"] = partner_before
         plugin_commit = plan["checkout"]
-        consumer = clone(root, plugin_commit, output / "plugin-consumer")
-        if source_identity(consumer, plugin_commit) != plan["source"]:
+        if source_identity(root, plugin_commit) != plan["source"]:
             raise ValueError("Isolated consumer differs from its fixed source")
         build = output / "host-build"
         python("host-production", partner, "tooling/nexus.py", "build", "--profile", "production", "--output", build,
-               "--project", "NexusPipeline.Extensibility", "--project", "NexusPipeline.Boundaries")
-        package_plugins(python, run, partner, consumer, build, output, plan["scope"]["extensions"], report)
+               "--project", "NexusPipeline.Extensibility", "--project", "NexusPipeline.Boundaries", "--git-commit", partner_commit)
+        package_plugins(python, run, partner, root, build, output, plan["scope"]["extensions"], report,
+                        git_commit=plugin_commit)
         verify_plan(root, plan)
         if source_identity(partner, partner_commit) != partner_before:
             raise ValueError("Partner source changed during its production check")
@@ -93,37 +87,24 @@ def run_check(root, kind, plan, partner, output):
         save()
 
 
-def package_plugins(python, run, host, consumer, build, output, selected, report):
-    declarations = json.loads(python("plugin-declarations", consumer, "tooling/build_inputs.py"))
-    if any(name not in declarations for name in selected):
-        raise ValueError("Selected plugin is absent from the fixed source")
+def package_plugins(python, run, host, consumer, build, output, selected, report, *,
+                    git_commit=None, jobs=2, maa_archive=None, release=False):
     python("sdk-packages", host, "tooling/nexus.py", "sdk-packages", "--build-root", build,
            "--consumer-root", consumer / "tests/consumers", "--output", output / "sdk", "--cache", output / "cache", "--compile-only")
     sdk = Path(json.loads((output / "sdk/sdk-consumers-current.json").read_bytes())["receipt"])
-    python("sdk-contract-projection", consumer, "tooling/import_sdk.py", "--receipt", sdk)
-    frontend_names = [name for name in selected if declarations[name]["frontend"]]
-    if frontend_names:
-        command = ["node", str(consumer / "tooling/build_frontend.mjs"), "--sdk-root", str(host),
-                   "--work-root", str(output / "frontend-work"), "--output", str(output / "frontend")]
-        for name in frontend_names:
-            command.extend(["--extension", name])
-        run("plugin-frontend", command, consumer)
-    packages = []
+    arguments = ["--sdk-receipt", sdk, "--output", output / "plugin-batch", "--jobs", jobs]
+    for option, value in (("--git-commit", git_commit), ("--maa-archive", maa_archive)):
+        if value is not None:
+            arguments.extend([option, value])
+    if release:
+        arguments.append("--release")
     for name in selected:
-        kind = declarations[name]["kind"]
-        text = python(name + "-compile", consumer, "tooling/build_" + kind + "_slice.py", "--extension", name,
-                      "--sdk-receipt", sdk, "--output", output / "plugin-build")
-        results = [json.loads(line) for line in text.splitlines() if line.startswith("{")]
-        result = next(value for value in reversed(results) if "receipt" in value)
-        arguments = ["--build-receipt", result["receipt"], "--sdk-receipt", sdk, "--output", output / "packages"]
-        if name in frontend_names:
-            arguments.extend(["--frontend-receipt", output / "frontend/build-receipt.json"])
-        if declarations[name]["native"]:
-            native = json.loads(python(name + "-native", consumer, "tooling/build_inputs.py", "--extension", name,
-                "--output", output / "binary-inputs" / name))
-            arguments.extend(["--runtime-receipt", native["receipt"]])
-        text = python(name + "-package", consumer, "tooling/package_extension.py", *arguments)
-        result = json.loads(text.splitlines()[-1])
-        packages.append({"extensionId": name, **result})
-    report["packages"] = packages
-    report["sdkReceipt"] = str(sdk)
+        arguments.extend(["--extension", name])
+    if not selected:
+        report.update(packages=[], sdkReceipt=str(sdk))
+        return
+    python("plugin-batch", consumer, "tooling/build_plugins_batch.py", *arguments)
+    batch = json.loads((output / "plugin-batch/batch-current.json").read_bytes())
+    if batch.get("format") != "nexus.plugins.batch" or batch.get("version") != 1 or batch.get("status") != "PASS":
+        raise ValueError("Plugin batch receipt did not qualify")
+    report.update(packages=batch["packages"], sdkReceipt=str(sdk), pluginBatch=batch["receipt"])

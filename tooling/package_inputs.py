@@ -17,11 +17,11 @@ def read_identity(value):
     return data
 
 
-def inputs(root, build_receipt, sdk_receipt, frontend_receipt=None, runtime_receipt=None):
+def inputs(root, build_receipt, sdk_receipt, frontend_receipt=None, runtime_receipt=None, *, sdk_input=None, production=False):
     for path in (build_receipt, sdk_receipt, frontend_receipt, runtime_receipt):
         if path is not None:
             ordinary_path(path)
-    sdk_raw, sdk, _, _ = verified_sdk(root, sdk_receipt)
+    sdk_raw, sdk, _, _ = sdk_input or verified_sdk(root, sdk_receipt)
     build_raw = build_receipt.read_bytes()
     build = json.loads(build_raw)
     if build["status"] != "PASS" or build["sdkReceiptSha256"] != sha(sdk_raw) or build["contractFingerprint"] != sdk["contractFingerprint"]:
@@ -85,7 +85,7 @@ def inputs(root, build_receipt, sdk_receipt, frontend_receipt=None, runtime_rece
         from maa_runtime_package import runtime_members
         pin = plugin / "runtime.release.json"
         read_identity({"path": str(pin), "sha256": source_map[pin.relative_to(Path(source["exportRoot"])).as_posix()]})
-        native, runtime = runtime_members(manifest, pin, runtime_receipt)
+        native, runtime = runtime_members(manifest, pin, runtime_receipt, production=production)
         if set(native).intersection(members): raise ValueError("Runtime package members collide")
         members.update(native)
     elif runtime_receipt is not None:

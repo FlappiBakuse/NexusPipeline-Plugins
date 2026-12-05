@@ -40,12 +40,17 @@ def sdk_producer(receipt, build_receipt, partner, profile):
             "Candidate SDK requires a successful matching-profile Host build")
     require(build.get("source") == sdk.get("hostSource") and
             sdk["hostSource"]["sourceSnapshotHash"] == partner["sourceSnapshotHash"], "Candidate SDK producer differs from fixed Host source")
+    if profile == "production":
+        require(partner.get("sourceMode") == "git-commit" and
+                all(partner[key] and sdk["hostSource"].get(key) == partner[key]
+                    for key in ("sourceMode", "sourceCommit", "sourceTree", "sourceSnapshotHash")),
+                "Production SDK producer requires the fixed Host Git identity")
     read_source(sdk["hostSource"])
     return raw, sdk, {"profile": profile, "sdkReceiptSha256": hashlib.sha256(raw).hexdigest(),
                       "hostBuildReceiptSha256": hashlib.sha256(build_raw).hexdigest(), "packages": {}}
 
 
-def candidate_package(root, source_commit, declaration, receipt, sdk_receipt, sdk_raw, sdk, original_records, profile):
+def candidate_package(root, original, declaration, receipt, sdk_receipt, sdk_raw, sdk, original_records, profile):
     raw = ordinary_path(receipt).read_bytes()
     value = parse(raw)
     require(value.get("status") == "PASS" and value.get("extensionId") == declaration["extensionId"] and
@@ -53,9 +58,19 @@ def candidate_package(root, source_commit, declaration, receipt, sdk_receipt, sd
             value.get("sdkHostSource") == sdk["hostSource"] and value.get("contractFingerprint") == sdk["contractFingerprint"],
             "Candidate package receipt differs from its fixed SDK or plugin")
     exported, records = read_source(value["source"])
-    exclude = lambda name: name.startswith("contracts/")
+    exclude = lambda name: name == "contracts/sdk-source-lock.json"
     require({name: item for name, item in records.items() if not exclude(name)} ==
             {name: item for name, item in original_records.items() if not exclude(name)}, "Candidate package uses different source inputs")
+    if profile == "production":
+        origin = value["source"].get("originalSource", {})
+        require(original.get("sourceMode") == "git-commit" and all(
+            origin.get(key) == original[key] for key in
+            ("sourceMode", "sourceCommit", "sourceTree", "sourceSnapshotHash", "fileCount")),
+            "Production package requires the original Plugins Git identity")
+        source_manifest = ordinary_path(origin["sourceManifestPath"]).read_bytes()
+        require(hashlib.sha256(source_manifest).hexdigest() == original["sourceSnapshotHash"] and
+                parse(source_manifest)["files"] == list(original_records.values()),
+                "Production package original source manifest differs from the fixed Git inputs")
     build_raw = ordinary_path(value["buildReceipt"]).read_bytes()
     build = parse(build_raw)
     require(hashlib.sha256(build_raw).hexdigest() == value["buildReceiptSha256"] and build.get("status") == "PASS" and
@@ -63,7 +78,8 @@ def candidate_package(root, source_commit, declaration, receipt, sdk_receipt, sd
             build.get("contractFingerprint") == value["contractFingerprint"], "Candidate compiler receipt changed")
     frontend = ordinary_path(value["frontendReceipt"]) if value.get("frontendReceipt") else None
     runtime = ordinary_path(value["runtimeInput"]["inputReceipt"]) if value.get("runtimeInput") else None
-    compiled, expected_members, binding = inputs(exported, ordinary_path(value["buildReceipt"]), sdk_receipt, frontend, runtime)
+    compiled, expected_members, binding = inputs(exported, ordinary_path(value["buildReceipt"]), sdk_receipt,
+                                                  frontend, runtime, production=profile == "production")
     require(all(value.get(key) == item for key, item in binding.items()), "Candidate package input receipts differ from the original producer")
     archive = ordinary_path(value["artifact"]["path"]).resolve(strict=True)
     data = archive.read_bytes()
@@ -75,6 +91,7 @@ def candidate_package(root, source_commit, declaration, receipt, sdk_receipt, sd
     actual_source = parse((root / declaration["path"] / "extension.json").read_bytes())
     require(manifest == actual_source and compiled == expected, "Candidate package declaration differs from original source")
     artifact = expected["artifactName"]
+    source_commit = original["sourceCommit"]
     source_tree = None
     if source_commit:
         from git_source import git

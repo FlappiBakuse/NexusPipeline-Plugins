@@ -6,7 +6,7 @@ import zipfile
 from source_snapshot import encode, sha, ordinary_path
 
 
-def import_sdk(root, receipt_path):
+def import_sdk(root, receipt_path, *, project=True):
     root = ordinary_path(root).resolve(strict=True)
     receipt_path = ordinary_path(receipt_path).resolve(strict=True)
     receipt = json.loads(receipt_path.read_bytes())
@@ -51,7 +51,7 @@ def import_sdk(root, receipt_path):
             "dotnetPackageSha256": package["sha256"], "consumerReceiptSha256": sha(receipt_path.read_bytes()),
             "publication": "local-only-unpublished"}
     encoded = encode(lock)
-    if previous_bytes != encoded:
+    if project and previous_bytes != encoded:
         lock_path.parent.mkdir(parents=True, exist_ok=True)
         lock_path.write_bytes(encoded)
     return lock

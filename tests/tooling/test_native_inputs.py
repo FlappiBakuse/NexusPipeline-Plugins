@@ -12,9 +12,30 @@ import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tooling"))
 import native_inputs
+from maa_runtime_package import REQUIRED, runtime_members
 
 
 class NativeInputTests(unittest.TestCase):
+    def test_production_requires_official_metadata_even_with_identical_archive(self):
+        root, output, _, asset = self.prepare(["bin/" + name for name in sorted(REQUIRED)])
+        plugin = root / "plugins/managed/maa-framework"
+        pin_path = plugin / "runtime.release.json"
+        pin = json.loads(pin_path.read_bytes())
+        pin["repository"] = "MaaXYZ/MaaFramework"
+        pin_path.write_text(json.dumps(pin), encoding="utf-8")
+        asset["browser_download_url"] = asset["browser_download_url"].replace("fixture/maa", pin["repository"])
+        manifest = {"extensionId": "maa-framework",
+                    "managed": {"nativeLibraries": ["runtime/win-x64/" + name for name in sorted(REQUIRED)]}}
+        (plugin / "extension.json").write_text(json.dumps(manifest), encoding="utf-8")
+        receipt = self.invoke(root, output, asset)
+        qualified, _ = runtime_members(manifest, pin_path, receipt, production=True)
+        saved = json.loads(receipt.read_bytes())
+        saved["assetMetadataOrigin"] = "pinned-offline-archive"
+        receipt.write_text(json.dumps(saved), encoding="utf-8")
+        self.assertEqual(qualified, runtime_members(manifest, pin_path, receipt)[0])
+        with self.assertRaisesRegex(ValueError, "GitHub release asset metadata"):
+            runtime_members(manifest, pin_path, receipt, production=True)
+
     def prepare(self, members):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
@@ -111,6 +132,15 @@ class NativeInputTests(unittest.TestCase):
         asset["id"] = 8
         with self.assertRaisesRegex(ValueError, "fixed release pin"):
             self.invoke(root, output, asset)
+
+    def test_explicit_offline_archive_skips_the_network_and_checks_the_pin(self):
+        root, output, archive, _ = self.prepare(["bin/MaaFramework.dll"])
+        with patch.object(native_inputs.urllib.request, "urlopen", side_effect=AssertionError("network accessed")):
+            report = json.loads(native_inputs.maa_runtime(root, output, offline_archive=archive).read_bytes())
+            self.assertEqual("pinned-offline-archive", report["assetMetadataOrigin"])
+            archive.write_bytes(b"changed")
+            with self.assertRaisesRegex(ValueError, "digest or size"):
+                native_inputs.maa_runtime(root, output, offline_archive=archive)
 
 
 if __name__ == "__main__":

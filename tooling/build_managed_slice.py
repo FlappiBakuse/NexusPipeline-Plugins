@@ -14,6 +14,9 @@ from localization import project_metadata
 from generate_adapter import assemble_adapter
 
 
+DETERMINISTIC = ("-p:Deterministic=true", "-p:DebugType=None", "-p:DebugSymbols=false")
+
+
 def build_worker(plugin, manifest, output, packages, package_path, env, run, dotnet):
     declaration = manifest.get("execution")
     configuration = plugin / "build.json"
@@ -31,7 +34,7 @@ def build_worker(plugin, manifest, output, packages, package_path, env, run, dot
     if project.suffix != ".csproj" or not project.is_file():
         raise ValueError("Managed worker project is missing")
     command = [dotnet, "build", str(project), "--configuration", "Release", "--nologo", "--disable-build-servers", "--no-incremental", "-m:1",
-               "-p:UseArtifactsOutput=true", f"-p:ArtifactsPath={output / 'build'}",
+               "-p:UseArtifactsOutput=true", f"-p:ArtifactsPath={output / 'build'}", *DETERMINISTIC,
                f"-p:RestorePackagesPath={packages}", f"-p:RestoreSources={package_path.parent}"]
     started = time.monotonic()
     result = subprocess.run(command, cwd=plugin, env=env, capture_output=True, encoding="utf-8", errors="replace", timeout=180)
@@ -64,10 +67,13 @@ def main():
     parser.add_argument("--sdk-receipt", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    root = Path(__file__).resolve().parent.parent
+    return build(Path(__file__).resolve().parent.parent, args)[0]
+
+
+def build(root, args, *, source=None, sdk_input=None):
     output = external_directory(root, args.output)
-    sdk_bytes, sdk, package, package_path = verified_sdk(root, args.sdk_receipt)
-    source = snapshot(root, output)
+    sdk_bytes, sdk, package, package_path = sdk_input or verified_sdk(root, args.sdk_receipt)
+    source = snapshot(root, output) if source is None else source
     run = output / "runs" / datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
     run.mkdir(parents=True)
     (run / "sdk-consumer-receipt.json").write_bytes(sdk_bytes)
@@ -82,13 +88,14 @@ def main():
         raise ValueError("Managed slice identity differs from the fixed target")
     cache = output / "cache"
     env = os.environ.copy()
-    env.update(TEMP=str(run), TMP=str(run), DOTNET_CLI_HOME=str(cache / "dotnet-home"),
+    env.setdefault("DOTNET_CLI_HOME", str(cache / "dotnet-home"))
+    env.update(TEMP=str(run), TMP=str(run),
                DOTNET_ADD_GLOBAL_TOOLS_TO_PATH="false", DOTNET_CLI_UI_LANGUAGE="en-US",
                DOTNET_CLI_TELEMETRY_OPTOUT="1", DOTNET_NOLOGO="1")
     component = managed_inputs(Path(source['exportRoot']), plugin, source, package, manifest, env)
     dotnet = component['context']['path']
     command = [dotnet, "build", str(projects[0]), "--configuration", "Release", "--nologo", "--disable-build-servers", "--no-incremental", "-m:1",
-               "-p:UseArtifactsOutput=true", f"-p:ArtifactsPath={output / 'build'}",
+               "-p:UseArtifactsOutput=true", f"-p:ArtifactsPath={output / 'build'}", *DETERMINISTIC,
                f"-p:RestorePackagesPath={cache / 'packages' / package['sha256']}", f"-p:RestoreSources={package_path.parent}"]
     start = time.monotonic()
     previous = reusable_build(output, args.extension, component)
@@ -148,11 +155,12 @@ def main():
         receipt["error"] = str(error)
         print(str(error), flush=True)
     receipt.update(status="FAIL" if exit_code else "PASS", exitCode=exit_code, elapsedSeconds=time.monotonic() - start)
-    save_result(output, args.extension, run / 'build-receipt.json', receipt)
-    print(json.dumps({"status": receipt["status"], "receipt": str(run / "build-receipt.json")}), flush=True)
+    receipt_path = run / "build-receipt.json"
+    save_result(output, args.extension, receipt_path, receipt)
+    print(json.dumps({"status": receipt["status"], "receipt": str(receipt_path)}), flush=True)
     if receipt["mainExitCode"]:
         print(native_output)
-    return exit_code
+    return exit_code, receipt_path
 
 
 if __name__ == "__main__":

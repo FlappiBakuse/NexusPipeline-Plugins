@@ -24,6 +24,14 @@ python -B tooling/import_sdk.py --receipt <HostSDK消费者回执>
 
 ## 插件切片
 
+批量构建复用同一次 SDK 投影和源码冻结，输出按扩展 ID 排序的包回执。省略 `--extension` 会构建全部插件，也可重复传入该参数选择独立切片。默认 `--jobs 2`。
+
+```text
+python -B tooling/build_plugins_batch.py --sdk-receipt <同源SDK回执> --output <仓外构建槽> --jobs 2
+```
+
+`--maa-archive` 接受与仓内发行锁一致的现有归档。正式候选同时传入固定的 `--git-commit` 和 `--release`，核对官方资产元数据与归档摘要。
+
 需要原生运行库依赖时，统一按 manifest 声明通过以下入口准备（CI、stable/preview 与 Host 打包消费同一回执，完整保留官方资产身份、摘要与成员复核）：
 
 ```text

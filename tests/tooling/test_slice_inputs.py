@@ -35,7 +35,7 @@ class SliceInputTests(unittest.TestCase):
         self.root = Path(self.scope.name) / 'repository'
         self.output = Path(self.scope.name) / 'output'
         self.root.mkdir()
-        subprocess.run(['git', 'init', '--initial-branch=develop', str(self.root)], check=True, capture_output=True)
+        subprocess.run(['git', 'init', '--initial-branch=next', str(self.root)], check=True, capture_output=True)
         self.plugin = self.root / 'plugins/managed/live-screenshot'
         self.plugin.mkdir(parents=True)
         self.write('tooling/build_managed_slice.py', 'pass\n')
