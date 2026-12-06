@@ -4,8 +4,8 @@
   "owner": {
     "repository": "FlappiBakuse/NexusPipeline",
     "sourceMode": "committed",
-    "sourceCommit": "1c983d466da48d0d94e6192fefc0c099d90408aa",
-    "referenceCommit": "1c983d466da48d0d94e6192fefc0c099d90408aa"
+    "sourceCommit": "6efd6f70c5ce8b3305f43c2b3395c8933907395d",
+    "referenceCommit": "6efd6f70c5ce8b3305f43c2b3395c8933907395d"
   },
   "producer": "tooling/sync_shared_tooling.py",
   "files": [
@@ -31,7 +31,7 @@
     },
     {
       "path": "tooling/version_guard.py",
-      "sourceSha256": "fab3a95848e9155e8ea777dfcf4b5f3dad12de312e7b222efdbf2272ab2178cd"
+      "sourceSha256": "2baff1c7fef8b3ee523b4ec1e0596789d653c2ca7bf456f4349d9553b3b35fca"
     },
     {
       "path": "tooling/artifact_lock.py",
