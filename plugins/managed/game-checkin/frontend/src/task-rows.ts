@@ -3,21 +3,29 @@ import type { UiElement } from '@nexuspipeline/extension-sdk';
 import type { Panel } from '../../../frontend-ui/src/elements.js';
 import type { CheckInRun, CheckInState, CheckInTask } from './ports.js';
 
+type Tone = 'neutral' | 'success' | 'info' | 'danger' | 'warning';
+
 interface TaskRow {
   element: HTMLLIElement;
   owner: AbortController;
   fingerprint: string;
   synchronize(): void;
 }
-const statusLabels: Record<string, string> = {
-  success: '全部成功',
-  partial: '部分成功',
-  failed: '全部失败',
-  running: '运行中',
-  cancelled: '已取消',
-  interrupted: '程序关闭时中断',
-  unknown: '结果待确认'
+const runStatuses: Record<string, { label: string; tone: Tone; mark: string }> = {
+  success: { label: '全部成功', tone: 'success', mark: '✓' },
+  partial: { label: '部分成功', tone: 'warning', mark: '!' },
+  failed: { label: '全部失败', tone: 'danger', mark: '✕' },
+  running: { label: '运行中', tone: 'info', mark: '•' },
+  cancelled: { label: '已取消', tone: 'neutral', mark: '⊘' },
+  interrupted: { label: '程序关闭时中断', tone: 'warning', mark: 'Ⅱ' },
+  unknown: { label: '结果待确认', tone: 'warning', mark: '?' },
+  idle: { label: '尚未运行', tone: 'neutral', mark: '–' }
 };
+
+function gameNames(state: CheckInState, platformId: string, gameCode: string): [string, string] {
+  const platform = state.platforms.find(({ id }) => id === platformId);
+  return [platform?.name || platformId, platform?.games.find(({ id }) => id === gameCode)?.name || gameCode];
+}
 
 function recordSummary(panel: Panel, title: string): HTMLElement {
   const summary = document.createElement('summary');
@@ -56,6 +64,8 @@ export class TaskRows {
     state.tasks.forEach((task, index) => {
       const fingerprint = JSON.stringify([task, state.platforms]);
       const old = this.rows.get(task.id);
+      const root = this.list.getRootNode() as Document | ShadowRoot;
+      const focused = root.activeElement;
       if (old?.fingerprint !== fingerprint) {
         const expanded = new Set(
           Array.from(old?.element.querySelectorAll<HTMLDetailsElement>('details[open]') || []).map(
@@ -63,9 +73,8 @@ export class TaskRows {
           )
         );
         const active =
-          document.activeElement instanceof HTMLElement && old?.element.contains(document.activeElement)
-            ? { tag: document.activeElement.localName, text: document.activeElement.textContent,
-                action: document.activeElement.dataset.action }
+          focused instanceof HTMLElement && old?.element.contains(focused)
+            ? { tag: focused.localName, text: focused.textContent, key: focused.dataset.action ?? focused.dataset.game }
             : undefined;
         old?.owner.abort();
         const row = this.create(task, state, old?.element ?? document.createElement('li'));
@@ -76,12 +85,16 @@ export class TaskRows {
         });
         if (active)
           Array.from(row.element.querySelectorAll<HTMLElement>(active.tag))
-            .find((element) => active.action ? element.dataset.action === active.action : element.textContent === active.text)
+            .find((element) => active.key ? (element.dataset.action ?? element.dataset.game) === active.key : element.textContent === active.text)
             ?.focus();
       }
       const element = this.rows.get(task.id)!.element;
-      if (this.list.children[index] !== element)
+      if (this.list.children[index] !== element) {
+        const active = root.activeElement;
         this.list.insertBefore(element, this.list.children[index] ?? null);
+        if (active instanceof HTMLElement && element.contains(active) && root.activeElement !== active)
+          active.focus({ preventScroll: true });
+      }
     });
   }
 
@@ -89,7 +102,7 @@ export class TaskRows {
     panel: Panel,
     parent: HTMLElement,
     label: string | (() => string),
-    tone: 'neutral' | 'success' | 'info' | 'danger' | 'warning'
+    tone: Tone
   ): void {
     const badge = document.createElement('nexus-badge') as UiElement<'nexus-badge'>;
     bindLocale(panel.t, panel.signal, badge, 'label', () => {
@@ -129,6 +142,8 @@ export class TaskRows {
     element.replaceChildren();
     element.className = 'checkin-task';
     element.dataset.itemId = task.id;
+    const body = document.createElement('div');
+    body.className = 'checkin-card-body';
     const head = document.createElement('div');
     head.className = 'checkin-task-head';
     const handle = document.createElement('nexus-drag-handle') as UiElement<'nexus-drag-handle'>;
@@ -151,20 +166,15 @@ export class TaskRows {
       const note = document.createElement('p');
       note.className = 'checkin-remark';
       note.textContent = task.remark;
+      note.title = task.remark;
       copy.append(note);
     }
     const meta = document.createElement('div');
     meta.className = 'checkin-meta';
     this.badge(panel, meta, task.enabled ? '已启用' : '已停用', task.enabled ? 'success' : 'neutral');
-    if (task.isRunning || task.recentRun) {
-      const status = task.isRunning ? 'running' : task.recentRun!.status;
-      this.badge(
-        panel,
-        meta,
-        statusLabels[status] || status,
-        status === 'success' ? 'success' : status === 'failed' ? 'danger' : 'warning'
-      );
-    }
+    const status = task.isRunning ? 'running' : task.recentRun?.status ?? 'idle';
+    const appearance = runStatuses[status] ?? runStatuses.unknown!;
+    if (status !== 'idle') this.badge(panel, meta, appearance.label, appearance.tone);
     this.badge(panel, meta, task.notification.enabled ? '通知已开启' : '通知已关闭', 'info');
     this.badge(
       panel,
@@ -183,9 +193,9 @@ export class TaskRows {
     feedback.className = 'checkin-task-feedback';
     const feedbackText = () => { feedback.textContent = this.active.get(task.id) === 'run' ? panel.t('正在提交签到…') : ''; };
     bindLocale(panel.t, signal, feedback, 'textContent', feedbackText);
-    copy.append(feedback);
     const actions = document.createElement('div');
     actions.className = 'checkin-task-actions';
+    actions.append(feedback);
     const synchronize = () => {
       feedbackText();
       actions.querySelectorAll<UiElement<'nexus-icon-button'>>('nexus-icon-button').forEach(control => {
@@ -214,11 +224,119 @@ export class TaskRows {
       }); }, { signal });
       actions.append(control);
     }
-    head.append(handle, avatar, copy, actions);
-    element.append(head);
-    if (task.recentRun) element.append(this.record(panel, task.recentRun, state));
+    head.append(handle, avatar, copy);
+    body.append(head, this.latest(panel, task, state, status, appearance), actions);
+    element.append(body);
     synchronize();
     return { element, owner, fingerprint: '', synchronize };
+  }
+
+  private latest(
+    panel: Panel, task: CheckInTask, state: CheckInState, status: string, appearance: { label: string; tone: Tone; mark: string }
+  ): HTMLElement {
+    const latest = document.createElement('div');
+    latest.className = 'checkin-latest';
+    const ring = document.createElement('span');
+    ring.className = 'checkin-status-ring';
+    ring.dataset.status = status;
+    ring.dataset.tone = appearance.tone;
+    ring.setAttribute('role', 'img');
+    const symbol = document.createElement('span');
+    symbol.setAttribute('aria-hidden', 'true');
+    symbol.textContent = appearance.mark;
+    ring.append(symbol);
+    bindLocale(panel.t, panel.signal, ring, 'title', () => {
+      ring.title = panel.t(appearance.label);
+      ring.setAttribute('aria-label', ring.title);
+    });
+
+    const content = document.createElement('div');
+    content.className = 'checkin-outcomes';
+    const tiles = document.createElement('div');
+    tiles.className = 'checkin-game-strip';
+    const run = task.isRunning && task.recentRun?.status !== 'running' ? null : task.recentRun;
+    const counts = { success: 0, warning: 0, danger: 0 };
+    if (run) {
+      for (const result of run.results) {
+        const names = gameNames(state, result.platform, result.gameCode);
+        const key = `${result.platform}:${result.gameCode}`;
+        if (result.code === 'running' || result.code === 'pending') {
+          tiles.append(this.gameTile(panel, key, names, 'info', '•', result.code === 'pending' ? '等待签到' : '运行中'));
+          continue;
+        }
+        const uncertain = result.effectState === 'unknown' || result.code === 'cancelled' || result.code === 'not_executed';
+        const [tone, mark] = result.success ? ['success', '✓'] as const
+          : uncertain ? ['warning', '!'] as const : ['danger', '✕'] as const;
+        counts[tone]++;
+        tiles.append(this.gameTile(panel, key, names, tone, mark, result.message));
+      }
+    } else {
+      for (const [platform, games] of Object.entries(task.games))
+        for (const code of games)
+          tiles.append(this.gameTile(panel, `${platform}:${code}`, gameNames(state, platform, code), appearance.tone, appearance.mark, appearance.label));
+    }
+    if (tiles.childElementCount) content.append(tiles);
+    if (status === 'idle') {
+      const caption = document.createElement('span');
+      caption.className = 'checkin-outcome-stats';
+      bindLocale(panel.t, panel.signal, caption, 'textContent', () => {
+        caption.textContent = panel.t(appearance.label);
+      });
+      content.append(caption);
+    }
+    if (run) {
+      const stats = document.createElement('div');
+      stats.className = 'checkin-outcome-stats';
+      if (Object.values(counts).some(Boolean)) {
+        const bar = document.createElement('div');
+        bar.className = 'checkin-outcome-bar';
+        bar.setAttribute('role', 'img');
+        bindLocale(panel.t, panel.signal, bar, 'title', () => {
+          bar.title = `${panel.t('成功')} ${counts.success} · ${panel.t('警告')} ${counts.warning} · ${panel.t('失败')} ${counts.danger}`;
+          bar.setAttribute('aria-label', bar.title);
+        });
+        for (const [tone, count] of Object.entries(counts)) {
+          if (!count) continue;
+          const segment = document.createElement('span');
+          segment.dataset.tone = tone;
+          segment.style.flex = `${count} 1 0px`;
+          bar.append(segment);
+        }
+        stats.append(bar);
+      }
+      const time = document.createElement('time');
+      time.dateTime = run.completedAt || run.startedAt;
+      bindLocale(panel.t, panel.signal, time, 'textContent', () => {
+        time.textContent = this.date(time.dateTime);
+      });
+      stats.append(time);
+      content.append(stats);
+    }
+    if (task.recentRun) content.append(this.record(panel, task.recentRun, state));
+    latest.append(ring, content);
+    return latest;
+  }
+
+  private gameTile(panel: Panel, key: string, [platform, game]: [string, string], tone: Tone, mark: string, message: string): HTMLElement {
+    const tile = document.createElement('span');
+    tile.className = 'checkin-game-tile';
+    tile.dataset.game = key;
+    tile.dataset.tone = tone;
+    tile.tabIndex = 0;
+    tile.setAttribute('role', 'img');
+    tile.setAttribute('aria-label', game);
+    const initial = document.createElement('span');
+    initial.textContent = Array.from(game.trim())[0] || '–';
+    const outcome = document.createElement('span');
+    outcome.className = 'checkin-game-mark';
+    outcome.textContent = mark;
+    const tooltip = document.createElement('nexus-tooltip') as UiElement<'nexus-tooltip'>;
+    tooltip.anchor = tile;
+    tile.append(initial, outcome, tooltip);
+    bindLocale(panel.t, panel.signal, tooltip, 'content', () => {
+      tooltip.content = `${platform} · ${game} · ${panel.t(message)}`;
+    });
+    return tile;
   }
 
   private record(panel: Panel, run: CheckInRun, state: CheckInState): HTMLDetailsElement {
@@ -234,12 +352,12 @@ export class TaskRows {
       time.textContent = this.date(time.dateTime);
     });
     heading.append(time);
-    this.badge(panel, heading, statusLabels[run.status] || run.status, run.status === 'success' ? 'success' : 'warning');
+    const status = runStatuses[run.status] ?? runStatuses.unknown!;
+    this.badge(panel, heading, status.label, status.tone);
     item.append(heading);
     for (const result of run.results) {
-      const platform = state.platforms.find((value) => value.id === result.platform),
-        text = document.createElement('p');
-      text.textContent = `${platform?.name || result.platform} · ${platform?.games.find((game) => game.id === result.gameCode)?.name || result.gameCode} · ${result.message}`;
+      const text = document.createElement('p');
+      text.textContent = [...gameNames(state, result.platform, result.gameCode), result.message].join(' · ');
       item.append(text);
     }
     if (run.diagnostics?.length) {

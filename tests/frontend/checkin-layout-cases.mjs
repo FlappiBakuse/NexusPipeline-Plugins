@@ -224,42 +224,101 @@ export async function checkinLayoutCases({ page, test, hostRoot, reportRoot }) {
     await page.evaluate(() => window.fixture.dispose());
     if (await page.evaluate(() => window.stateSubscriptions) !== 0) throw Error('Disposed page retained a subscription');
   });
-  await test('checkin compact centered task rows', async () => {
+  await test('checkin responsive task cards and grid reorder', async () => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.evaluate(async () => {
-      const state = { revision: 1, timeZoneId: 'UTC', platforms: [], notificationTasks: [], tasks: [
-        ...['first', 'second'].map(id => ({ id, name: 'Compact task', remark: '', enabled: false, games: {}, schedules: [],
-          notification: { enabled: false, notificationTaskIds: [] }, isRunning: false }))
+      const platforms = [{ id: 'cn', name: '米游社', games: [
+        { id: 'one', name: '原神' }, { id: 'two', name: '绝区零' },
+        { id: 'three', name: '星穹铁道' }, { id: 'four', name: '崩坏3' }
+      ] }];
+      const recentRun = { status: 'unknown', startedAt: '2026-01-01T00:00:00Z', results: [
+        { platform: 'cn', gameCode: 'one', success: true, message: '今日已签到' },
+        { platform: 'cn', gameCode: 'two', success: false, effectState: 'unknown', message: '结果待确认' },
+        { platform: 'cn', gameCode: 'three', success: false, message: '官方请求失败' },
+        { platform: 'cn', gameCode: 'four', success: true, message: '签到状态已确认' }
       ] };
-      await window.testMount('game-checkin', { readState: async () => state }, 'route');
+      let state = { revision: 1, configurationRevision: 7, timeZoneId: 'UTC', platforms, notificationTasks: [],
+        tasks: ['first', 'second', 'third', 'fourth'].map((id, index) => ({
+          id, name: id, remark: 'A note', enabled: true, games: { cn: ['one', 'two', 'three'] }, schedules: [],
+          notification: { enabled: false, notificationTaskIds: [] }, isRunning: index === 1,
+          recentRun: index < 2 ? recentRun : null
+        })) };
+      window.checkinReorders = [];
+      await window.testMount('game-checkin', {
+        readState: async () => state,
+        reorderTasks: async (ids, signal, revision) => {
+          window.checkinReorders.push({ ids, revision });
+          state = { ...state, revision: state.revision + 1, configurationRevision: revision + 1,
+            tasks: ids.map(id => state.tasks.find(task => task.id === id)) };
+          return state;
+        }
+      }, 'route');
     });
-    await page.locator('.checkin-task').first().waitFor();
-    const measure = await page.locator('.checkin-task').first().evaluate(row => {
-      const box = row.getBoundingClientRect(), center = box.top + box.height / 2;
-      return { height: box.height, offsets: [...row.querySelector('.checkin-task-head').children]
-        .map(e => { const b = e.getBoundingClientRect(); return Math.abs(b.top + b.height / 2 - center); }) };
-    });
-    if (measure.height > 90 || measure.offsets.some(offset => offset > 1))
-      throw Error('Task row is oversized or its contents are not vertically centered: ' + JSON.stringify(measure));
-    const cards = await page.locator('.checkin-task').evaluateAll(rows => rows.map(row => ({ top: row.getBoundingClientRect().top, bottom: row.getBoundingClientRect().bottom, border: getComputedStyle(row).borderBottomWidth, radius: getComputedStyle(row).borderRadius })));
-    if (cards.length !== 2 || cards[1].top <= cards[0].bottom || cards.some(card => parseFloat(card.border) <= 0 || parseFloat(card.radius) <= 0)) throw Error('Tasks must have separate rounded borders and spacing');
+    const task = id => page.locator(`.checkin-task[data-item-id="${id}"]`);
+    const first = task('first');
+    await first.waitFor();
+    const marks = await first.locator('.checkin-game-mark').allTextContents();
+    const ratio = await first.locator('.checkin-outcome-bar > span').evaluateAll(parts =>
+      parts.map(part => [part.dataset.tone, part.style.flexGrow]));
+    if (String(marks) !== '✓,!,✕,✓' || JSON.stringify(ratio) !== '[["success","2"],["warning","1"],["danger","1"]]' ||
+        !await first.locator('.checkin-latest time').count())
+      throw Error('Latest results must show the per-game outcomes, their ratio, timestamp and tooltip');
+    const tile = first.getByRole('img', { name: '原神', exact: true });
+    await tile.focus();
+    await tile.locator('nexus-tooltip').getByText('米游社 · 原神 · 今日已签到', { exact: true }).waitFor();
+    await page.keyboard.press('Escape');
+    if (await task('second').locator('.checkin-status-ring').getAttribute('data-status') !== 'running' ||
+        await task('third').locator('.checkin-status-ring').getAttribute('data-status') !== 'idle' ||
+        await task('second').locator('.checkin-game-mark').first().textContent() !== '•' ||
+        await task('third').locator('.checkin-game-tile').count() !== 3 ||
+        !await task('second').getByRole('button', { name: '立即签到' }).isDisabled())
+      throw Error('Running and idle cards must show the current state and configured games');
+    const summary = first.locator('.checkin-records > summary');
+    await summary.press('Enter');
+    await first.locator('.checkin-records').getByText('米游社 · 原神 · 今日已签到', { exact: true }).waitFor();
+    await summary.press('Enter');
+
+    const handle = first.locator('nexus-drag-handle');
+    const from = await handle.boundingBox();
+    const across = await task('second').boundingBox();
+    const below = await task('fourth').boundingBox();
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(across.x + across.width / 2, across.y + across.height / 2, { steps: 8 });
+    await task('second').and(page.locator('[data-drop-target]')).waitFor();
+    await page.mouse.move(below.x + below.width / 2, below.y + below.height / 2, { steps: 8 });
+    await task('fourth').and(page.locator('[data-drop-target]')).waitFor();
+    await page.mouse.up();
+    await page.waitForFunction(() => document.querySelector('.checkin-task:last-child')?.dataset.itemId === 'first');
+    await handle.locator('button').press('ArrowUp');
+    await page.waitForFunction(() => document.querySelector('.checkin-task:nth-child(3)')?.dataset.itemId === 'first');
+    const reorders = await page.evaluate(() => window.checkinReorders);
+    if (JSON.stringify(reorders) !== '[{"ids":["second","third","fourth","first"],"revision":7},{"ids":["second","third","first","fourth"],"revision":8}]' ||
+        !await handle.evaluate(element => element.matches(':focus-within')))
+      throw Error('Pointer and keyboard reorder must commit the current configuration revision and restore focus');
+
     if (await page.locator('.checkin-eyebrow').count()) throw Error('Page eyebrow remains');
-    for (const width of [1280, 640, 320]) {
+    for (const width of [1280, 961, 960, 320]) {
       await page.setViewportSize({ width, height: 900 });
-      const layout = await page.locator('.checkin-task').first().evaluate(row => {
-        const name = row.querySelector('h2');
-        const actions = [...row.querySelectorAll('.checkin-task-actions > nexus-icon-button')];
+      const layout = await page.locator('.checkin-task').first().evaluate((row, width) => {
+        const [head, latest, footer] = row.querySelector('.checkin-card-body').children;
+        const actions = [...footer.querySelectorAll('nexus-icon-button')];
         const boxes = actions.map(element => element.getBoundingClientRect());
+        const [first, second, third] = [...row.parentElement.children].map(card => card.getBoundingClientRect());
         return {
+          responsive: width > 960 ? first.top === second.top && first.right < second.left && third.top > first.bottom
+            : first.bottom < second.top && first.left === second.left && first.width === second.width,
           fitsCard: row.scrollWidth <= row.clientWidth,
-          titleFits: getComputedStyle(name).overflow === 'visible' && name.getBoundingClientRect().right <= boxes[0]?.left,
+          tiers: head.getBoundingClientRect().bottom < latest.getBoundingClientRect().top &&
+            latest.getBoundingClientRect().bottom < footer.getBoundingClientRect().top,
           squareActions: boxes.length === 3 && boxes.every(box => box.width === box.height && box.top === boxes[0].top),
+          rightAligned: Math.abs(boxes.at(-1).right - footer.getBoundingClientRect().right) < 1,
           labeledIcons: actions.every(element => {
             const button = element.shadowRoot.querySelector('button');
             return Boolean(button.getAttribute('aria-label') && !button.textContent.trim() && button.querySelector('svg path'));
           })
         };
-      });
+      }, width);
       if (Object.values(layout).some(value => !value)) throw Error(JSON.stringify({ width, layout }));
     }
     await page.evaluate(() => window.fixture.dispose());

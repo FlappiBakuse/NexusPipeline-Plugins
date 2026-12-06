@@ -24,7 +24,8 @@ export interface CheckInRun {
   status: string;
   startedAt: string;
   completedAt?: string;
-  results: readonly { platform: string; gameCode: string; message: string; success: boolean }[];
+  results: readonly { platform: string; gameCode: string; message: string; success: boolean;
+    code?: string; effectState?: string }[];
   diagnostics?: readonly unknown[];
 }
 

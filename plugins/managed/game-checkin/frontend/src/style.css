@@ -8,9 +8,11 @@
   line-height: 1.5;
 }
 .checkin-page > .plugin-body {
-  display: block;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
 }
 .checkin-empty {
+  grid-column: 1 / -1;
   background: var(--content-card);
 }
 .checkin-heading {
@@ -38,30 +40,39 @@
 }
 .checkin-task-list {
   display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 14px;
   margin: 0;
   padding: 0;
 }
+.checkin-task-list[hidden] {
+  display: none;
+}
 .checkin-task {
   display: block;
   min-width: 0;
-  padding: 12px 12px 12px 4px;
+  padding: 16px;
   border: 1px solid var(--nx-color-border);
   border-radius: var(--nx-radius-lg);
   background: var(--content-card);
   box-shadow: var(--nx-surface-shadow);
 }
+.checkin-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-block-size: 100%;
+}
 .checkin-task-head {
   display: grid;
-  grid-template-columns: 28px 36px minmax(0, 1fr) auto;
-  gap: 12px;
-  align-items: center;
-  min-height: 56px;
+  grid-template-columns: 32px 36px minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
 }
 .checkin-task-head > nexus-drag-handle {
-  --nx-drag-size: 40px;
-  width: 40px;
-  height: 40px;
+  --nx-drag-size: 32px;
+  inline-size: 32px;
+  block-size: 36px;
 }
 .checkin-avatar {
   display: grid;
@@ -106,11 +117,21 @@
 }
 .checkin-task-actions {
   display: flex;
+  align-items: center;
+  justify-content: flex-end;
   gap: 6px;
+  margin-block-start: auto;
+  padding-block-start: 8px;
+  border-block-start: 1px solid var(--nx-color-border);
+}
+.checkin-task-feedback:empty {
+  position: absolute;
 }
 .checkin-task-feedback:not(:empty) {
+  margin-inline-end: auto;
   color: var(--nx-color-muted);
   font-size: 12px;
+  overflow-wrap: anywhere;
 }
 .checkin-task-actions > nexus-icon-button {
   --size: 40px;
@@ -120,10 +141,105 @@
 .checkin-task-actions > [data-action='delete'] {
   --nx-color-text: var(--bad);
 }
-.checkin-records {
-  margin: 8px 0 0 88px;
+.checkin-latest {
+  display: grid;
+  grid-template-columns: 38px minmax(0, 1fr);
+  align-items: start;
+  gap: 10px;
+  padding: 10px;
+  border-radius: var(--nx-radius-sm);
+  background: var(--muted-soft);
+}
+.checkin-latest [data-tone] { --checkin-tone: var(--nx-color-muted); }
+.checkin-latest [data-tone='success'] { --checkin-tone: var(--success); }
+.checkin-latest [data-tone='warning'] { --checkin-tone: var(--warning); }
+.checkin-latest [data-tone='danger'] { --checkin-tone: var(--nx-color-danger); }
+.checkin-latest [data-tone='info'] { --checkin-tone: var(--nx-color-accent); }
+.checkin-status-ring,
+.checkin-game-tile {
+  display: grid;
+  place-items: center;
+  color: var(--checkin-tone);
+  background: color-mix(in srgb, var(--checkin-tone) 12%, var(--content-card));
+  font-weight: 700;
+}
+.checkin-status-ring {
+  position: relative;
+  inline-size: 38px;
+  block-size: 38px;
+  border: 2px solid currentColor;
+  border-radius: 50%;
+  font-size: 19px;
+}
+.checkin-status-ring[data-status='running'] {
+  border-color: color-mix(in srgb, currentColor 35%, transparent);
+}
+.checkin-status-ring[data-status='running']::after {
+  position: absolute;
+  inset: -2px;
+  border: 2px solid transparent;
+  border-block-start-color: currentColor;
+  border-radius: inherit;
+  content: '';
+}
+@media (prefers-reduced-motion: no-preference) {
+  .checkin-status-ring[data-status='running']::after {
+    animation: checkin-spin 1s linear infinite;
+  }
+}
+@keyframes checkin-spin {
+  to { transform: rotate(1turn); }
+}
+.checkin-outcomes {
+  display: grid;
+  min-inline-size: 0;
+  gap: 6px;
+}
+.checkin-game-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.checkin-game-tile {
+  position: relative;
+  inline-size: 30px;
+  block-size: 28px;
+  border: 1px solid color-mix(in srgb, var(--checkin-tone) 38%, transparent);
+  border-radius: var(--nx-radius-compact);
+  font-size: 12px;
+}
+.checkin-game-mark {
+  position: absolute;
+  inset-inline-end: 1px;
+  inset-block-end: 0;
+  padding-inline: 1px;
+  border-radius: var(--nx-radius-compact);
+  background: var(--content-card);
+  font-size: 9px;
+  line-height: 1;
+}
+.checkin-outcome-stats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
   color: var(--nx-color-muted);
   font-size: 12px;
+}
+.checkin-outcome-bar {
+  display: flex;
+  flex: 0 1 104px;
+  block-size: 5px;
+  overflow: hidden;
+  border-radius: var(--nx-radius-pill);
+}
+.checkin-outcome-bar > span {
+  background: var(--checkin-tone);
+}
+.checkin-records {
+  color: var(--nx-color-muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
 }
 .checkin-records summary {
   display: flex;
@@ -155,6 +271,14 @@
 .checkin-records p {
   margin: 4px 0;
 }
+.checkin-records pre {
+  white-space: pre-wrap;
+}
+@media (max-width: 960px) {
+  .checkin-task-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 @media (max-width: 600px) or (pointer: coarse) {
   .checkin-task-actions > nexus-icon-button { --size: 44px; }
 }
@@ -170,18 +294,6 @@
     --nx-action-height: 44px;
   }
   .checkin-task {
-    padding-left: 0;
-    padding-right: 8px;
-  }
-  .checkin-task-head {
-    grid-template-columns: 28px 36px minmax(0, 1fr) auto;
-    gap: 6px;
-  }
-  .checkin-task-head > nexus-drag-handle {
-    --nx-drag-size: 28px;
-    width: 28px;
-  }
-  .checkin-records {
-    margin-left: 40px;
+    padding: 12px;
   }
 }
