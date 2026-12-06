@@ -131,7 +131,13 @@ export function cases(invoke) {
   add('explicit null queue does not read another layer', input('configuration', { TaskItems: null }, inherited), {}, 'maas_task_items_invalid');
   add('explicit empty queue does not revive default tasks', input('discover', { TaskItems: [], KeepEmptyTaskQueue: true }),
     { tasks: [] });
-  add('deleted tasks do not revive when a matching definition exists', input('discover', { TaskItems: [], DeletedTaskNames: [key] }),
+  add('saved empty queue defaults to keeping empty', input('discover', { TaskItems: [] }), { tasks: [] });
+  add('inherited empty queue defaults to keeping empty', input('discover', {}, { 'Instance.stable.TaskItems': [] }), { tasks: [] });
+  add('unsaved queue projects defaults', input('discover', {}), { 'tasks.0.taskId': 'maas:stable/default-0' });
+  add('saved empty queue can explicitly restore defaults', input('discover', { TaskItems: [], KeepEmptyTaskQueue: false }),
+    { 'tasks.0.taskId': 'maas:stable/default-0' });
+  add('deleted tasks do not revive when a matching definition exists',
+    input('discover', { TaskItems: [], KeepEmptyTaskQueue: false, DeletedTaskNames: [name] }),
     { tasks: [] });
   add('materialized local tasks need no patch', input('configuration'), { configPatches: [] });
   const defaults = metadata();
@@ -144,6 +150,69 @@ export function cases(invoke) {
     'configPatches.0.edits.0.value.1.default_check': false,
     'configPatches.0.edits.0.value.1.option': [{ name: 'Choice', index: 1, sub_options: [{ name: 'Count', data: { number: '12' } }] }]
   }, undefined, defaults);
+  add('v2 materialization keeps default option values omitted', input('configuration', { ...document(), OptionStorageVersion: 2 }), {
+    'configPatches.0.edits.0.value.1.option': [{ name: 'Choice', sub_options: [{ name: 'Count' }] }]
+  }, undefined, defaults);
+  const checkbox = metadata();
+  checkbox['interface.json'].task[0].option = ['Features'];
+  checkbox['interface.json'].option = {
+    Features: { type: 'checkbox', default_case: ['On'], cases: [{ name: 'On', option: ['Count'] }] },
+    Count: { type: 'input', inputs: [{ name: 'number', default: '12', pipeline_type: 'int' }] }
+  };
+  const selected = [{ name: 'Features', sub_options: [{ name: 'Count' }] }];
+  const checkboxEdit = input('configuration', { ...document([item({ option: selected })]), OptionStorageVersion: 2 });
+  checkboxEdit.configurationIntents = [intent(checkboxEdit, [{ selector: ['TaskItems', 0, 'option'], expected: selected,
+    value: [{ name: 'Features', sub_options: [{ name: 'Count', data: { number: '42' } }] }] }])];
+  add('v2 edits a child reachable from singular checkbox defaults', checkboxEdit,
+    { configPatches: checkboxEdit.configurationIntents }, undefined, checkbox);
+  const v2 = { ...inherited, OptionStorageVersion: 2, DeletedTaskNames: ['retired default'],
+    MissingTaskSessions: { retired: 'original-session' }, KeepEmptyTaskQueue: false, FutureField: { keep: false } };
+  const inheritV2 = input('configuration', {}, v2);
+  add('v2 materialization preserves inherited queue state and unknown task fields', inheritV2, {
+    configPatches: [intent(inheritV2, Object.entries({
+      TaskItems: v2.TaskItems, CurrentTasks: [key, 'retired<|||>unknown'], DeletedTaskNames: v2.DeletedTaskNames,
+      MissingTaskSessions: v2.MissingTaskSessions, KeepEmptyTaskQueue: false, OptionStorageVersion: 2,
+    }).map(([key, value]) => ({ selector: [key], expected: null, expectedExists: false, value })))]
+  });
+  const catalogue = metadata(), pi = catalogue['interface.json'], towerEntry = '星塔_入口_agent';
+  const loginName = '登录_选择服务器', interactionName = '领取任务奖励_与旅人互动';
+  const tower = { name: '自动爬塔', entry: towerEntry };
+  const vita = { name: '自动爬塔（维塔）', entry: towerEntry };
+  const login = { name: '登录游戏', entry: '登录_登录' };
+  const rewards = { name: '领取任务奖励', entry: '任务_入口' };
+  pi.controller = [{ name: '安卓端', type: 'Adb' }, ...pi.controller];
+  pi.resource = [{ name: '官服' }];
+  pi.task = [tower, vita, { ...login, option: [loginName] }, { ...rewards, option: [interactionName] }];
+  pi.option = {
+    [loginName]: { type: 'select', controller: ['安卓端'], resource: ['官服'], default_case: '官服',
+      cases: [{ name: '官服' }, { name: 'B服' }] },
+    [interactionName]: { type: 'switch', default_case: 'Yes', cases: [{ name: 'Yes' }, { name: 'No' }] },
+  };
+  const savedV2 = { ...v2, TaskItems: [
+    { ...tower, default_check: true }, { ...vita, default_check: true },
+    { ...login, default_check: true, option: [{ name: loginName, future: { keep: 0 } }, ...retained.option] },
+    { ...rewards, default_check: true, option: [{ name: interactionName }] }, retained,
+    { ...tower, name: '新版爬塔', default_check: true },
+  ] };
+  add('same-entry towers bind by their complete identities', input('discover', savedV2), {
+    'tasks.0.title': tower.name, 'tasks.0.titleLocales.en-US': 'Auto Tower', 'tasks.0.retrySafety': 'safe',
+    'tasks.1.title': vita.name, 'tasks.1.titleLocales.en-US': 'Auto Tower (Vita)', 'tasks.1.retrySafety': 'safe',
+    'tasks.5.title': '新版爬塔', 'tasks.5.isSelected': false, 'tasks.5.retrySafety': 'unknown',
+  }, undefined, catalogue);
+  add('v2 already-saved option objects and queue metadata require no patch', input('configuration', savedV2),
+    { configPatches: [] }, undefined, catalogue);
+  const optionsEdit = input('configuration', savedV2);
+  optionsEdit.configurationIntents = [intent(optionsEdit, [
+    { selector: ['TaskItems', 2, 'option'], expected: savedV2.TaskItems[2].option,
+      value: [{ ...savedV2.TaskItems[2].option[0], selected_case: 'B服', index: 1 }, ...retained.option] },
+    { selector: ['TaskItems', 3, 'option'], expected: savedV2.TaskItems[3].option,
+      value: [{ name: interactionName, selected_case: 'No' }] },
+  ])];
+  add('v2 config permits scoped login and interaction changes while preserving other fields', optionsEdit,
+    { configPatches: optionsEdit.configurationIntents }, undefined, catalogue);
+  const wrongController = input('configuration', { ...savedV2, CurrentControllerName: 'Win32' });
+  wrongController.configurationIntents = [intent(wrongController, [optionsEdit.configurationIntents[0].edits[0]])];
+  add('login server option stays scoped to Android', wrongController, {}, 'maas_configuration_edit_not_supported', catalogue);
   const tombstone = input('configuration', { CurrentTasks: [key] }, { TaskItems: [] });
   add('history prevents deleted default revival', tombstone,
     { configPatches: [intent(tombstone, [{ selector: ['TaskItems'], expected: null, expectedExists: false, value: [] }])] });

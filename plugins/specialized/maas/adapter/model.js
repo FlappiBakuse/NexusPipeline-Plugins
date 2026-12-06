@@ -20,11 +20,10 @@ function maasRead(input) {
       if (maasOwn(global, name) && global[name] !== null) return global[name];
     return fallback;
   };
-  const definitions = pi.task ?? [], options = pi.option ?? {}, byKey = {}, byEntry = {};
+  const definitions = pi.task ?? [], options = pi.option ?? {}, byKey = new Map();
   for (const definition of definitions) {
     if (!maasObject(definition) || typeof definition.name !== 'string' || typeof definition.entry !== 'string') throw new Error('maas_task_definition_invalid');
-    byKey[maasKey(definition)] = definition;
-    if (maasOwn(byEntry, definition.entry)) byEntry[definition.entry] = null; else byEntry[definition.entry] = definition;
+    byKey.set(maasKey(definition), definition);
   }
   const controllers = (pi.controller ?? []).filter(item => !/playcover|macos|wlroots/i.test(item.type ?? ''));
   const same = (left, right) => typeof left === 'string' && typeof right === 'string' && left.trim().toLowerCase() === right.trim().toLowerCase();
@@ -40,40 +39,42 @@ function maasRead(input) {
     queuePrefix === undefined ? undefined : global[queuePrefix + key];
   const saved = localTasks || queuePrefix !== undefined ? queueState('TaskItems') : [];
   const currentTasks = queueState('CurrentTasks') ?? [], deleted = queueState('DeletedTaskNames') ?? [];
-  const keepEmpty = queueState('KeepEmptyTaskQueue') ?? false;
+  const keepEmpty = queueState('KeepEmptyTaskQueue');
   if (!localTasks && queuePrefix === undefined && ['CurrentTasks', 'DeletedTaskNames', 'MissingTaskSessions', 'KeepEmptyTaskQueue']
     .some(key => maasOwn(instance, key) || prefixes.some(prefix => maasOwn(global, prefix + key))))
     throw new Error('maas_task_items_invalid');
-  if (!Array.isArray(saved) || !Array.isArray(currentTasks) || !Array.isArray(deleted) || typeof keepEmpty !== 'boolean' ||
+  if (!Array.isArray(saved) || !Array.isArray(currentTasks) || !Array.isArray(deleted) ||
+      keepEmpty !== undefined && typeof keepEmpty !== 'boolean' ||
       saved.length > 4096 || saved.some(item => item !== null && !maasObject(item))) throw new Error('maas_task_items_invalid');
   const rows = saved.flatMap((item, index) => item === null ? [] : [{ item, index }]);
+  const preserveEmpty = !rows.length && (keepEmpty ?? (localTasks || queuePrefix !== undefined));
   const existing = new Set(rows.map(({ item }) => maasKey(item))), presetKey = get('InstancePresetKey', ''),
     preset = pi.preset?.find(item => item.name === presetKey);
   for (const definition of definitions) {
     const key = maasKey(definition);
-    if (keepEmpty && !rows.length || existing.has(key) || currentTasks.includes(key) || deleted.includes(key) ||
+    if (preserveEmpty || existing.has(key) || currentTasks.includes(key) || deleted.includes(key) ||
         deleted.includes(definition.name) || presetKey && !preset?.task?.some(item => item.name === definition.name)) continue;
     const item = { ...definition }; delete item.option;
     rows.push({ item, index: null }); existing.add(key);
   }
   const projected = rows.map(({ item, index }, position) => ({
-    ...maasRow({ item, index, position, id, byKey, byEntry, controller, resource, locale }),
+    ...maasRow({ item, index, position, id, byKey, controller, resource, locale }),
     origin: { Kind: index === null ? 'default' : localTasks ? 'local' : 'inherited' }
   }));
   const requested = settings.DefaultConfig ?? 'Default';
   const globalPath = globalResource.sourcePath ?? globalResource.relativePath;
   const cfg = globalPath === 'config/config.json' ? 'Default' : globalPath?.match(/(?:^|\/)mfa_(.+)\.json$/)?.[1];
   if (typeof cfg !== 'string' || !cfg) throw new Error('maas_global_configuration_unbound');
-  return { main, id, instance, cfg, requested, options, get, controller, resource,
+  return { main, id, instance, cfg, requested, options, get, queueState, currentTasks, controller, resource,
     rows: projected, localTasks, sourceDiagnostics: metadata.diagnostics,
     resourceBindings: input.resources.map(item => ({ resourceId: item.resourceId, sha256: item.sha256, revision: item.revision, relativePath: item.relativePath })) };
 }
 
-function maasRow({ item, index, position, id, byKey, byEntry, controller, resource, locale }) {
+function maasRow({ item, index, position, id, byKey, controller, resource, locale }) {
   if (!maasObject(item) || typeof item.name !== 'string' || typeof item.entry !== 'string' ||
       item.default_check !== undefined && item.default_check !== null && typeof item.default_check !== 'boolean')
     throw new Error('maas_saved_task_invalid');
-  const definition = byKey[maasKey(item)] || byEntry[item.entry], special = maasSpecial.includes(item.entry);
+  const definition = byKey.get(maasKey(item)), special = maasSpecial.includes(item.entry);
   const known = !!definition && MAAS_ENTRIES[definition.name] === definition.entry || special;
   const compatible = known && (!maasArray(definition?.controller).length || maasArray(definition.controller).includes(controller.name)) &&
     (!maasArray(definition?.resource).length || maasArray(definition.resource).includes(resource.name));

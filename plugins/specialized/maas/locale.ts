@@ -8,6 +8,7 @@ export const locales = {
     "tasks": {
       "爬塔（神经网络）": {"title": "Tower (Neural Network)"},
       "自动爬塔（维塔）": {"title": "Auto Tower (Vita)"},
+      "自动爬塔": {"title": "Auto Tower"},
       "bond_gifts": {"title": "Bond gifts"},
       "bounty_trial_quick_battle": {"title": "Bounty trial quick battle"},
       "claim_and_dispatch_commissions": {"title": "Claim and dispatch commissions"},
@@ -55,6 +56,7 @@ export const locales = {
       "maas_missing_profile_default_used": "The profile name differs from the global configuration being read. Check the native settings.",
       "maas_new_defaults_require_native_materialization": "Default tasks are not fully saved in the current instance. Review and save its task list first.",
       "maas_unknown_import_preserved": "Unknown interface imports and their settings are preserved.",
+      "maas_interface_ambiguous_or_missing": "Keep exactly one project interface file in the script directory.",
       "maas_declared_import_unavailable": "Some declared interface files were not found. Check the script directory."
     }
   },
@@ -67,6 +69,7 @@ export const locales = {
     "tasks": {
       "爬塔（神经网络）": {"title": "爬塔（神经网络）"},
       "自动爬塔（维塔）": {"title": "自动爬塔（维塔）"},
+      "自动爬塔": {"title": "自动爬塔"},
       "bond_gifts": {"title": "心链送礼"},
       "bounty_trial_quick_battle": {"title": "悬赏试炼快速战斗"},
       "claim_and_dispatch_commissions": {"title": "领取并重新派遣委托"},
@@ -81,10 +84,10 @@ export const locales = {
       "invitation": {"title": "邀约"},
       "log_in": {"title": "登录游戏"},
       "serious_challenge": {"title": "真格挑战"},
-      "tower_climb": {"title": "新版爬塔"},
+      "tower_climb": {"title": "自动爬塔"},
       "bond_gifts.custom_name": {"title": "心链送礼（“{nickname}”）"},
       "bounty_trial_quick_battle.custom_name": {"title": "悬赏试炼快速战斗（“{nickname}”）"},
-      "tower_climb.custom_name": {"title": "新版爬塔（“{nickname}”）"},
+      "tower_climb.custom_name": {"title": "自动爬塔（“{nickname}”）"},
       "event_quick_battle.custom_name": {"title": "活动快速战斗（“{nickname}”）"},
       "event_challenge_auto_battle.custom_name": {"title": "活动挑战关卡自动战斗（“{nickname}”）"},
       "encircling_hunt.custom_name": {"title": "猎影合围（“{nickname}”）"},
@@ -114,6 +117,7 @@ export const locales = {
       "maas_missing_profile_default_used": "配置档名称与当前读取的全局配置不一致，请检查原生设置。",
       "maas_new_defaults_require_native_materialization": "默认任务尚未完整保存到当前实例，请先核对并保存任务列表。",
       "maas_unknown_import_preserved": "已保留未知的接口导入及原设置。",
+      "maas_interface_ambiguous_or_missing": "请在脚本目录中保留唯一的项目接口文件。",
       "maas_declared_import_unavailable": "部分已声明的接口文件未找到，请检查脚本目录。"
     }
   }

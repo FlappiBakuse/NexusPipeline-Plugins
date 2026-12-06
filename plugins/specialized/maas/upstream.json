@@ -1,13 +1,13 @@
 {
   "schemaVersion": 1,
   "repository": "MaaStellaSora/MaaStellaSora",
-  "tag": "v1.10.0",
-  "commit": "07bb5ed8a4fd85b0dc2f4b0c3947d3324e0844ba",
-  "tree": "ade2be707bcb10747779d805115195d5e8825bb0",
-  "publishedAt": "2026-11-21T14:28:45Z",
+  "tag": "v1.10.2",
+  "commit": "c370b1ca18c23eb5a63b1879cfc93e3336e215db",
+  "tree": "43472bbf44f4841fe1853e3b8e9ac6db44cdee0d",
+  "publishedAt": "2026-12-05T13:08:57Z",
   "draft": false,
   "prerelease": false,
-  "url": "https://github.com/MaaStellaSora/MaaStellaSora/releases/tag/v1.10.0",
+  "url": "https://github.com/MaaStellaSora/MaaStellaSora/releases/tag/v1.10.2",
   "sourceReferences": [
     "assets/interface.json",
     ".github/workflows/install.yml"

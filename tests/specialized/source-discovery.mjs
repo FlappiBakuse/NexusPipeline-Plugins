@@ -314,19 +314,41 @@ test('BetterGI can open its editor before the first profile exists', () => {
   assert.ok(result.editor.scopes.includes('User/OneDragon'));
 });
 test('MaaS independent instances ignore active GUI selection and bind named shared config', () => {
-  const result = discover('maas', { 'MFAAvalonia.exe': '', 'interface.json': '{}',
+  const result = discover('maas', { 'MaaStellaSora.exe': '', 'interface.json': '{}',
     'appsettings.json': '{"DefaultConfig":"saved","Instances.LastActive":"foreign"}', 'config/mfa_saved.json': '{}',
     'config/instances/first.json': '{}', 'config/instances/second.json': '{}' });
   assert.deepEqual(result.candidates.map(row => row.arguments).sort(), [['--instance', 'first'], ['--instance', 'second']]);
   for (const row of result.candidates) {
+    assert.equal(row.executable, 'MaaStellaSora.exe');
     assert.equal(row.runIdentity, 'config/instances/' + row.arguments[1] + '.json');
     assert.deepEqual(row.resources.filter(item => item.resourceId === 'global').map(item => item.path), ['config/mfa_saved.json']);
   }
 });
 test('MaaS unrelated Assets directory is not probed through a lowercase alias', () => {
-  const result = discover('maas', { 'MFAAvalonia.exe': '', 'interface.json': '{}', 'Assets/icon.png': '',
+  const result = discover('maas', { 'MaaStellaSora.exe': '', 'interface.json': '{}', 'Assets/icon.png': '',
     'appsettings.json': '{}', 'config/config.json': '{}', 'config/instances/one.json': '{}' });
   assert.deepEqual(result.candidates.map(row => row.candidateId), ['interface.json:config/instances/one.json']);
+});
+const maasInstallation = { 'interface.json': '{}', 'appsettings.json': '{}',
+  'config/config.json': '{}', 'config/instances/one.json': '{}' };
+test('MaaS native editor and edit candidate use the root executable', () => {
+  const result = discover('maas', { ...maasInstallation, 'MaaStellaSora.exe': '' }, 'edit');
+  assert.deepEqual(result.editor, { executable: 'MaaStellaSora.exe', arguments: [],
+    scopes: ['config', 'appsettings.json'], canCreate: false, exclusiveProgram: true });
+  assert.deepEqual(result.candidates.map(row => [row.executable, row.arguments, row.resources.map(item => item.path)]),
+    [['MaaStellaSora.exe', ['--instance', 'one'], ['config/instances/one.json', 'config/config.json', 'appsettings.json']]]);
+});
+test('MaaS rejects legacy-only executables for run and edit', () => {
+  const files = { ...maasInstallation, 'MFAAvalonia.exe': '' };
+  assert.deepEqual(discover('maas', files).candidates, []);
+  const edit = discover('maas', files, 'edit');
+  assert.deepEqual(edit.candidates, []);
+  assert.equal(edit.editor, undefined);
+});
+test('MaaS discovery requires a unique read-only interface', () => {
+  const result = discover('maas', { ...maasInstallation, 'MaaStellaSora.exe': '', 'assets/interface.json': '{}' });
+  assert.deepEqual(result.candidates, []);
+  assert.deepEqual(result.diagnostics, ['maas_interface_ambiguous_or_missing']);
 });
 test('MaaFramework compiles the named MXU instance from the observed interface and executable', () => {
   const result = discover('maa-framework', { 'Maa.exe': '', 'interface.json': '{}',
