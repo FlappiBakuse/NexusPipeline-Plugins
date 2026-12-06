@@ -14,23 +14,27 @@ internal static class BlueStacksPolicy
             !id.All(character => char.IsAsciiLetterOrDigit(character) || character is '_' or '-' or '.'))
             throw new EmulatorFailure("bluestacks_instance_invalid");
 
-        var statusKey = "bst.instance." + id + ".status.adb_port";
-        int? port = null;
+        var prefix = "bst.instance." + id + ".";
+        var ports = new Dictionary<string, int>(StringComparer.Ordinal);
+        var enabled = true;
         foreach (var line in EmulatorText.Lines(EmulatorText.Decode(configuration.Bytes.Span)))
         {
             if (line.StartsWith('#') || line.StartsWith(';')) continue;
             var equals = line.IndexOf('=');
             if (equals < 1) throw new EmulatorFailure("bluestacks_config_line_invalid");
-            if (!line.AsSpan(0, equals).Trim().SequenceEqual(statusKey)) continue;
-            var value = line[(equals + 1)..].Trim();
-            if (value.Length >= 2 && value[0] == '"' && value[^1] == '"') value = value[1..^1];
-            if (!int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var parsed) || parsed is not (0 or >= 6610 and <= 6619))
+            var key = line[..equals].Trim();
+            if (!key.StartsWith(prefix, StringComparison.Ordinal)) continue;
+            var value = line[(equals + 1)..].Trim().Trim('"');
+            var field = key[prefix.Length..];
+            if (field == "enable_adb_access") enabled = value == "1";
+            if (field is not ("status.adb_port" or "adb_port")) continue;
+            if (!int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var port) || port is < 0 or > 65535)
                 throw new EmulatorFailure("bluestacks_adb_mapping_invalid");
-            if (port.HasValue) throw new EmulatorFailure("bluestacks_mapping_duplicate");
-            port = parsed;
+            if (!ports.TryAdd(field, port)) throw new EmulatorFailure("bluestacks_mapping_duplicate");
         }
-        if (port is null) return new("empty", []);
-        return new("enumerated", [new(id, id, null, null, null, port is > 0 ? [port.Value] : [], [configuration.Id])]);
+        var mapped = ports.GetValueOrDefault("status.adb_port");
+        if (mapped == 0) mapped = ports.GetValueOrDefault("adb_port");
+        return new("enumerated", [new(id, id, null, null, null, enabled && mapped > 0 ? [mapped] : [], [configuration.Id])]);
     }
 }
 
@@ -59,7 +63,7 @@ internal static class LdPlayerPolicy
             var name = string.Join(',', fields[1..^tail]).Trim();
             if (string.IsNullOrWhiteSpace(name) || name.Length > 512) throw new EmulatorFailure("ldplayer_list_invalid");
             int? pid = process > 0 && !starting ? process : null;
-            rows.Add(new(index.ToString(CultureInfo.InvariantCulture), name, null, index, pid, [5555 + index * 2], []));
+            rows.Add(new(index.ToString(CultureInfo.InvariantCulture), name, null, index, pid, [5555 + index * 2], []) { IsRunning = state != "0" });
         }
         return EmulatorText.Result(rows, "ldplayer_list_ambiguous");
     }

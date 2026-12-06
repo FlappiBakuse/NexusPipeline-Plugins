@@ -11,12 +11,11 @@ internal static class EmulatorSelection
         format = "nexus.emulator.instance", version = 1, Vendor = EmulatorVendors.EvidenceCode(installation.Vendor), installation.RootPhysicalId, installation.Id,
         instance.Identity, instance.Index, instance.ControlName });
     internal static EmulatorTarget Select(IReadOnlyList<(EmulatorInstallation Installation, EmulatorEnumeration Enumeration)> sources,
-        string selectedId, string endpoint, bool supportsAndroid)
+        string selectedId, string? endpoint, bool supportsAndroid)
     {
         if (!supportsAndroid) throw new EmulatorFailure("emulator_script_android_unsupported");
         if (sources.Count > 128 || sources.Select(source => source.Installation.Id).Distinct(StringComparer.Ordinal).Count() != sources.Count)
             throw new EmulatorFailure("emulator_installations_ambiguous");
-        endpoint = EmulatorPaths.Endpoint(endpoint); var port = EmulatorPaths.Port(endpoint);
         var matches = new List<(EmulatorInstallation Installation, EmulatorInstance Instance)>();
         foreach (var source in sources)
         {
@@ -28,6 +27,9 @@ internal static class EmulatorSelection
         var chosen = matches[0];
         if (chosen.Installation.Adb is null) throw new EmulatorFailure("emulator_bundled_adb_missing");
         if (chosen.Instance.CandidatePorts.Count == 0) throw new EmulatorFailure("emulator_adb_mapping_missing");
+        if (endpoint is null && chosen.Instance.CandidatePorts.Count != 1) throw new EmulatorFailure("emulator_endpoint_ambiguous");
+        endpoint = EmulatorPaths.Endpoint(endpoint ?? "127.0.0.1:" + chosen.Instance.CandidatePorts[0].ToString(CultureInfo.InvariantCulture));
+        var port = EmulatorPaths.Port(endpoint);
         if (!chosen.Instance.CandidatePorts.Contains(port)) throw new EmulatorFailure("emulator_endpoint_mismatch");
         if (sources.SelectMany(source => source.Enumeration.Instances.Select(instance => (source.Installation, Instance: instance)))
             .Count(row => row.Instance.CandidatePorts.Contains(port)) != 1) throw new EmulatorFailure("emulator_endpoint_ambiguous");
@@ -54,11 +56,12 @@ internal static class EmulatorVendors
 {
     // Captured installation identities include this spelling; saved selections use lowercase.
     internal const string LdPlayer = "LdPlayer";
+    internal const string Mumu = "MuMu";
     internal const string BlueStacks = "BlueStacks";
-    internal static readonly string[] All = [LdPlayer, BlueStacks];
+    internal static readonly string[] All = [LdPlayer, Mumu, BlueStacks];
     internal static int EvidenceCode(string vendor) => vendor switch
     {
-        LdPlayer => 0, BlueStacks => 2,
+        LdPlayer => 0, Mumu => 1, BlueStacks => 2,
         _ => throw new EmulatorFailure("emulator_installation_identity_invalid")
     };
 }
@@ -69,6 +72,12 @@ internal static class EmulatorLayouts
         new(EmulatorVendors.LdPlayer, "雷电模拟器 14", ["ldplayer", "leidian"],
             ["ldconsole.exe"],
             ["adb.exe"], [], [], ["dnplayer.exe", "LdVBoxHeadless.exe"]) { EnumerationArguments = ["list2"] },
+        new(EmulatorVendors.Mumu, "MuMu", ["mumu", "网易模拟器"],
+            ["nx_main/MuMuManager.exe"], ["nx_main/adb.exe"], ["vms"], [], ["MuMuNxDevice.exe", "MuMuNxVMMHeadless.exe", "NemuHeadless.exe"])
+        {
+            ControlParentDirectories = ["nx_main"], EnumerationArguments = ["info", "-v", "all"],
+            InstanceConfigurationPath = "configs/vm_config.json"
+        },
         new(EmulatorVendors.BlueStacks, "BlueStacks Desktop 16", ["BlueStacks_polar"], ["HD-Player.exe"],
             ["HD-Adb.exe"], [], [], ["HD-Player.exe"])
     ];
@@ -103,10 +112,13 @@ internal static class EmulatorTargetPolicy
         var instance = target.Instance;
         if (installation.Vendor == EmulatorVendors.LdPlayer && instance.Index is >= 0)
             return new([new(null, "vms/leidian" + instance.Index.Value)], LdPlayerPolicy.Control(target, true), LdPlayerPolicy.Control(target, false));
+        if (installation.Vendor == EmulatorVendors.Mumu && instance.Index is >= 0 && Version.TryParse(instance.ControlName, out var android))
+            return new([new(null, MuMuPolicy.DirectoryName(android.ToString(), instance.Index.Value))],
+                MuMuPolicy.Control(target, true), MuMuPolicy.Control(target, false));
         if (installation.Vendor == EmulatorVendors.BlueStacks && EmulatorPaths.Selector(instance.Identity))
         {
             var locations = installation.Configurations.Where(config => instance.ConfigIds.Contains(config.Id))
-                .Select(config => new EmulatorInstanceLocation(config.Id, instance.Identity)).ToArray();
+                .Select(config => new EmulatorInstanceLocation(config.Id, config.RelativePath.StartsWith(instance.Identity + "/", StringComparison.OrdinalIgnoreCase) ? "." : instance.Identity)).ToArray();
             return new(locations, null, null);
         }
         throw new EmulatorException("emulator_target_source_unbound");
@@ -170,6 +182,7 @@ internal static class EmulatorValidation
         var control = EmulatorPaths.Name(installation.Control.Path); var adb = installation.Adb is null ? null : EmulatorPaths.Name(installation.Adb.Path);
         var valid = installation.Vendor switch {
             EmulatorVendors.LdPlayer => control == "ldconsole.exe" && (adb is null or "adb.exe"),
+            EmulatorVendors.Mumu => control == "mumumanager.exe" && (adb is null or "adb.exe"),
             EmulatorVendors.BlueStacks => control == "hd-player.exe" && (adb is null or "hd-adb.exe"), _ => false };
         if (!valid || !EmulatorPaths.Within(installation.RootPath, installation.Control.Path) || installation.Adb is not null && !EmulatorPaths.Within(installation.RootPath, installation.Adb.Path))
             throw new EmulatorFailure("emulator_tool_location_invalid");

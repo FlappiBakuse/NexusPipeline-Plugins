@@ -68,7 +68,7 @@ internal static class TargetDescriptionCases
                 ld.Quit!.Arguments.SequenceEqual(new[] { "quit", "--index", "0" }) && ld.Locations.Single().RelativePath == "vms/leidian0");
             var blue = provider.Describe(Target(EmulatorVendors.BlueStacks));
             Assert(blue.Launch is null && blue.Quit is null);
-            Assert(provider.Layouts.Select(value => value.Vendor).SequenceEqual(new[] { EmulatorVendors.LdPlayer, EmulatorVendors.BlueStacks }));
+            Assert(provider.Layouts.Select(value => value.Vendor).SequenceEqual(EmulatorVendors.All));
         });
         run("vendor-instance-directory-is-derived-only-from-selected-configurations", () => {
             var target = Target(EmulatorVendors.BlueStacks);

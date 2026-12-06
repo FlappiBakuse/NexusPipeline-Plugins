@@ -30,7 +30,12 @@ internal static class Fixtures
     { var bytes = Encoding.UTF8.GetBytes(content); return new(id, path, "physical:" + id, Convert.ToHexStringLower(SHA256.HashData(bytes)), 1, bytes); }
     internal static EmulatorInstallation Install(string vendor, string id = "installation", EmulatorConfig[]? configs = null)
     {
-        var names = vendor == EmulatorVendors.LdPlayer ? ("ldconsole.exe", "adb.exe") : ("HD-Player.exe", "HD-Adb.exe");
+        var names = vendor switch
+        {
+            EmulatorVendors.LdPlayer => ("ldconsole.exe", "adb.exe"),
+            EmulatorVendors.Mumu => ("nx_main\\MuMuManager.exe", "nx_main\\adb.exe"),
+            _ => ("HD-Player.exe", "HD-Adb.exe")
+        };
         var root = "C:\\Tools\\" + id; var sha = new string('a', 64);
         return new(id, vendor, root, "physical:" + id, new(id + ":control", root + "\\" + names.Item1, id + ":image", sha, 1),
             new(id + ":adb", root + "\\" + names.Item2, id + ":adb-image", sha, 1), configs ?? []);

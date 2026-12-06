@@ -42,17 +42,17 @@ internal static class ParserCases
         foreach (var content in new[] { "{\"instance.Pie64.adb_port\":5555}", "{\"Pie64\":{\"adbPort\":5555}}", "{\"bst\":{\"instance\":{\"Pie64\":{\"adb_port\":5555}}}}" })
             run("bluestacks-rejects-legacy-json/" + content.Length, () => Reject(() => BlueStacksPolicy.Parse(Config(content))));
         run("bluestacks-ignores-legacy-keys-and-other-guests", () => {
-            Assert(BlueStacksPolicy.Parse(Config("instance.Pie64.adb_port=5555\nbst.instance.Pie64.adbPort=5555\nbst.instance.Other.adb_port=5559")).State == "empty");
+            Assert(BlueStacksPolicy.Parse(Config("instance.Pie64.adb_port=5555\nbst.instance.Pie64.adbPort=5555\nbst.instance.Other.adb_port=5559")).Instances.Single().CandidatePorts.Count == 0);
         });
-        run("bluestacks-requires-the-documented-live-port-field", () => {
-            Assert(BlueStacksPolicy.Parse(Config("bst.instance.Pie64.adb_port=6610")).Instances.Count == 0);
-            Assert(BlueStacksPolicy.Parse(Config("bst.instance.Pie64.adb_port=6610\nbst.instance.Pie64.status.adb_port=0")).Instances.Single().CandidatePorts.Count == 0);
+        run("bluestacks-retains-a-configured-port-while-stopped", () => {
+            Assert(BlueStacksPolicy.Parse(Config("bst.instance.Pie64.adb_port=6610")).Instances.Single().CandidatePorts.Single() == 6610);
+            Assert(BlueStacksPolicy.Parse(Config("bst.instance.Pie64.adb_port=6610\nbst.instance.Pie64.status.adb_port=0")).Instances.Single().CandidatePorts.Single() == 6610);
         });
-        foreach (var invalid in new[] { "bst.instance.Pie64.status.adb_port=5555", "bst.instance.Pie64.status.adb_port=\"65536\"",
+        foreach (var invalid in new[] { "bst.instance.Pie64.status.adb_port=\"65536\"",
             "bst.instance.Pie64.status.adb_port=6610\nbst.instance.Pie64.status.adb_port=6611", "garbage output" })
             run("bluestacks-reject/" + invalid.Length, () => Reject(() => BlueStacksPolicy.Parse(Config(invalid))));
         run("vendor-empty-output-has-explicit-empty-state", () => {
-            Assert(LdPlayerPolicy.Parse("").State == "empty" && BlueStacksPolicy.Parse(Config("# comment only")).State == "empty");
+            Assert(LdPlayerPolicy.Parse("").State == "empty" && BlueStacksPolicy.Parse(Config("# comment only")).Instances.Single().CandidatePorts.Count == 0);
         });
     }
 }

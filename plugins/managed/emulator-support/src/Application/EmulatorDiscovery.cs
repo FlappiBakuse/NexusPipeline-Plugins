@@ -43,13 +43,15 @@ internal sealed class EmulatorDiscovery(IEmulatorInventory host)
         if (installation.Vendor == EmulatorVendors.BlueStacks)
         {
             if (installation.Configurations.Count == 0) throw new EmulatorFailure("bluestacks_config_missing");
-            if (installation.Configurations.Count != 1) throw new EmulatorFailure("bluestacks_instance_ambiguous");
-            return BlueStacksPolicy.Parse(installation.Configurations[0]);
+            return EmulatorText.Result(installation.Configurations.SelectMany(config => BlueStacksPolicy.Parse(config).Instances).ToList(),
+                "bluestacks_instance_ambiguous");
         }
-        var result = await host.EnumerateAsync(installation, LdPlayerPolicy.List(installation), cancellationToken);
+        var mumu = installation.Vendor == EmulatorVendors.Mumu;
+        var command = mumu ? new EmulatorCommand(installation.Control.Id, ["info", "-v", "all"]) : LdPlayerPolicy.List(installation);
+        var result = await host.EnumerateAsync(installation, command, cancellationToken);
         if (result.State == "timeout") throw new EmulatorFailure("emulator_enumeration_timeout");
         if (result.State != "completed" || result.ExitCode != 0) throw new EmulatorFailure("emulator_enumeration_exit");
-        return LdPlayerPolicy.Parse(result.StandardOutput);
+        return mumu ? MuMuPolicy.Parse(installation, result.StandardOutput) : LdPlayerPolicy.Parse(result.StandardOutput);
     }
 }
 
@@ -60,7 +62,7 @@ internal sealed class EmulatorProvider : IEmulatorProvider
     public ValueTask<EmulatorDiscoveryResult> DiscoverAsync(IEmulatorInventory inventory, bool supportsAndroid,
         CancellationToken cancellationToken) => new EmulatorDiscovery(inventory).DiscoverAsync(supportsAndroid, cancellationToken);
 
-    public EmulatorTarget Select(IReadOnlyList<EmulatorSource> sources, string targetId, string endpoint, bool supportsAndroid) =>
+    public EmulatorTarget Select(IReadOnlyList<EmulatorSource> sources, string targetId, string? endpoint, bool supportsAndroid) =>
         EmulatorSelection.Select(sources.Select(item => (item.Installation, item.Enumeration)).ToArray(), targetId, endpoint, supportsAndroid);
 
     public IEmulatorSession Open(IEmulatorHost host, EmulatorTarget target)
