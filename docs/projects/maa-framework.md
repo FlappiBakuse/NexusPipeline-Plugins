@@ -30,6 +30,8 @@
 - **私有编译闭包（`MaaCompilationBundle`）**：将完整 PI 页图、导入 profile（含 `SourceSnapshot`、每行 `Origin`/`Inheritance` 与 `configurationBindings`）、来源读集与语义计划绑定为闭合无孤儿资产图（总计 ≤ 32 MiB，超限拒绝，不截断也不抬高 Jint 限额）；执行 JSON 上限 262,144 字节，以精确 JSON pointer/SHA 引用大 artifact（例如 2,360,901 字节的单文件 `DeliveryJobs` 不直接进入 raw Jint）。`ResourceTrees` 按语义顺序去重声明最多 8 个相对只读资源目录（编译仅观察资源根和 pipeline 的直接成员）。`Compile` 启动前严格核对 `ISelectedSource.Configurations` 实际保存 mount（包括 MFA `appsettings`/全局配置与 CFA `multi_config`），不回退未保存磁盘文件，元数据变化或同字节不同修订均拒绝。业务设置阻断执行时返回 `CanExecute=false` 与 `blockingDiagnostics` 同时保留完整只读资产（源码/身份/预算错误则直接拒绝）。MFA 原生无 ID 的局部 `TaskItems` 使用内部冻结 index 映射（继承/缺失/默认任务须先 materialize 再重发现）。
 - **公开浏览器投影（`PreviewIndex="editor-index"`）**：公开子图仅含 `editor-index` 与可达 `editor-page-<sha>`（每页 ≤ 64 KiB，index ≤ 512 KiB，绝不引用 `Artifact`），保留已知编辑 schema、受支持选项、翻译文本、occurrence 身份与脱敏后的阻断诊断，严格隔离 `SourceSnapshot`、原始 pipeline、Agent/exec 参数、密码默认值与未知敏感扩展。生产绑定表面与脚本表面共用 `MaaEditor`（脚本表面独立授权、不借用绑定也不提供秘密写入），草稿与秘密均经 SDK 草稿作用域管理，丢回执自动核对原操作，普通保存可按冻结预览重试，受保护保存经「完成 Maa 配置保存」显式授权恢复。
 
+- **首次读取绑定项目**：选择发现的来源后，「读取项目」与「只读执行预览」可在保存用户配置前显示任务与编译诊断。此时 Host 只收到可公开的编辑资产，保存与执行继续核对已保存的配置挂载。
+
 ## 独立 Worker、目标控制与受控原生截图
 
 manifest 声明 `worker/NexusPipeline.MaaWorker.exe`、`gracefulStop` 与 `targetControl`。worker 从认证通道取得 Host 核验的资源源根与相对路径，Maa 原生库直接从这些目录加载资源。程序输入仍在加载时校验冻结摘要，源程序变更后需要重新选择并保存项目。可写配置和运行输出位于 Host 私有 workspace。默认运行库来自包内 `runtime/win-x64`（含 `AgentClient` 等 11 个 DLL 与 `runtime-lock` 精确闭合，也可使用 Host 冻结的项目显式运行库）。

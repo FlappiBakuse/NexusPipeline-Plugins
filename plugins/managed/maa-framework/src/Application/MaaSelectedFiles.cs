@@ -12,12 +12,23 @@ internal sealed class MaaSelectedFiles(ISelectedSource source, CancellationToken
     private int entries;
     private long bytes;
     private MaaConfigMounts? configurations;
+    private bool unmountedPreview;
     private readonly HashSet<string> configured = new(StringComparer.Ordinal);
     internal List<string> ResourceTrees { get; } = [];
     internal List<string> ProgramPaths { get; } = [];
-    internal void BindConfigurations(string instance) => configurations = new(source, instance);
+    internal void BindConfigurations(string instance, bool sourcePreview)
+    {
+        configurations = new(source, instance);
+        if (sourcePreview && configurations.Metadata.Count > 0)
+            throw new MaaInputFailure("maa_source_preview_forbidden_with_mounts");
+        unmountedPreview = sourcePreview;
+    }
     internal void RequireConfiguration(string path)
-    { (configurations ?? throw new MaaInputFailure("maa_saved_configuration_required")).Require(path); configured.Add(path); }
+    {
+        if (unmountedPreview) return;
+        (configurations ?? throw new MaaInputFailure("maa_saved_configuration_required")).Require(path);
+        configured.Add(path);
+    }
     internal async ValueTask<SourceDirectory> ListAsync(string path)
     {
         cancellation.ThrowIfCancellationRequested(); configurations?.RequireCurrent(); if (path.Length != 0) MaaSourceSet.Normalize(path);

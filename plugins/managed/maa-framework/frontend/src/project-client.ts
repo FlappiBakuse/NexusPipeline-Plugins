@@ -16,10 +16,20 @@ function sequence(value: unknown, zero: boolean): number {
   return value;
 }
 
+function projectInputError(error: unknown): unknown {
+  if (!(error instanceof Error)) return error;
+  if (error.message === 'project_maa_input_invalid' || error.message === 'request_invalid')
+    return new Error('无法读取项目，请检查所选接口、来源配置和运行文件后重试。', { cause: error });
+  if (error.message === 'project_maa_saved_configuration_required')
+    return new Error('请先为此绑定保存所选来源的配置快照。', { cause: error });
+  return error;
+}
+
 export class MaaProjectClient {
   isDraft = false;
   private revision = 0;
   private choiceRevision = 0;
+  private sourcePreviewAllowed = false;
   private previewId = '';
   private expires = 0;
   private assets = new Map<string, { bytes: number; sha: string }>();
@@ -40,6 +50,7 @@ export class MaaProjectClient {
     if (value.providerId !== 'maa-framework' || value.compilerId !== 'project') throw new Error('maa_editor_provider_unbound');
     this.isDraft = value.isDraft === true;
     this.revision = sequence(this.context.surfaceId === 'automation.script.editor' ? value.scriptRevision : value.bindingRevision, false); this.choiceRevision = sequence(value.selectionRevision, true);
+    this.sourcePreviewAllowed = value.sourcePreviewAllowed === true;
     this.states = (Array.isArray(value.protectedInputs) ? value.protectedInputs : []).map(item => {
       const state = record(item);
       if (typeof state.isConfigured !== 'boolean' || typeof state.isReadable !== 'boolean') throw new Error('maa_editor_secret_state_invalid');
@@ -49,7 +60,9 @@ export class MaaProjectClient {
   }
 
   async discover(selection: Record<string, unknown>, signal: AbortSignal): Promise<Record<string, unknown>> {
-    return record(await this.transport.project(this.context, 'discover', { ...this.revisionInput, selection }, signal));
+    const value = await this.transport.project(this.context, 'discover', { ...this.revisionInput, selection }, signal)
+      .catch(error => { throw projectInputError(error); });
+    return record(value);
   }
 
   async select(selection: Record<string, unknown>, signal: AbortSignal, protectedInputs: readonly MaaProtectedEdit[]): Promise<void> {
@@ -82,7 +95,7 @@ export class MaaProjectClient {
       if (!initial || failure.uncertain || failure.status === 0 || Number(failure.status) >= 500 || failure.code === 'project_secret_publication_pending')
         throw Object.assign(new Error('保存结果待确认，草稿已保留。'), { uncertain: true, cause: error });
       this.pending = undefined;
-      throw error;
+      throw projectInputError(error);
     }
   }
 
@@ -132,8 +145,15 @@ export class MaaProjectClient {
   async open(signal: AbortSignal, selection?: Record<string, unknown>): Promise<Record<string, unknown>> {
     await this.close();
     const input: Record<string, unknown> = { ...this.revisionInput };
-    if (selection) input.selection = structuredClone(selection);
-    const value = record(await this.transport.project(this.context, 'preview', input, signal));
+    if (selection) {
+      const choice = structuredClone(selection);
+      delete choice.SourcePreview;
+      if (this.context.surfaceId === 'automation.binding.editor' && this.choiceRevision === 0 && this.sourcePreviewAllowed)
+        choice.SourcePreview = true;
+      input.selection = choice;
+    }
+    const value = record(await this.transport.project(this.context, 'preview', input, signal)
+      .catch(error => { throw projectInputError(error); }));
     this.previewId = text(value.previewId); this.expires = Date.parse(text(value.expiresAt));
     if (!/^[a-f0-9-]{36}$/.test(this.previewId) || !Number.isFinite(this.expires) || this.expires <= Date.now() || !Array.isArray(value.assets))
       throw new Error('maa_editor_preview_invalid');

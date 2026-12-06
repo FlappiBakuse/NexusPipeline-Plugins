@@ -1,7 +1,8 @@
 import { choose, confirm } from './controls.mjs';
+const bindingSurface = 'automation.binding.editor';
 
-export async function mountProject(page, surface = 'automation.binding.editor') {
-  await page.evaluate(async surface => {
+export async function mountProject(page, surface, fresh, sourcePreviewAllowed = fresh) {
+  await page.evaluate(async ({ surface, fresh, sourcePreviewAllowed }) => {
     const source = { Kind: 'mxu', Path: 'config/mxu.json', InstanceId: 'one' };
     const selection = { InterfacePath: 'assets/interface.json', ClientKind: 'mxu', Language: 'zh_cn', Source: source };
     const id = 'a03b85a1-cd1f-447b-b397-4ab756789012';
@@ -16,7 +17,8 @@ export async function mountProject(page, surface = 'automation.binding.editor') 
           { name: 'normal', label: 'Normal', option: ['Details'] }, { name: 'fast', label: 'Fast' }] },
         Details: { label: 'Details', type: 'input', inputs: [{ name: 'count', default: '3' }] } },
       global_option: ['Login', 'Mode'], preset: [{ name: 'daily-only', label: 'Daily only' }] };
-    const state = { revision: 1, selection, calls: [], attempts: [], commits: 0, mode: '', previews: new Map(), results: new Map() };
+    const state = { revision: fresh ? 0 : 1, selection: fresh ? null : selection,
+      calls: [], attempts: [], commits: 0, mode: '', previews: new Map(), results: new Map() };
     const inline = value => ({ kind: 'inline', value });
     const view = chosen => {
       const profile = { ...structuredClone(imported), ...structuredClone(chosen.Profile ?? {}) };
@@ -34,10 +36,14 @@ export async function mountProject(page, surface = 'automation.binding.editor') 
       async project(_context, action, input, _signal, operationId) {
         state.calls.push({ action, input: structuredClone(input), operationId });
         if (action === 'context') return { providerId: 'maa-framework', compilerId: 'project', ...(surface === 'automation.script.editor' ? { scriptRevision: 1 } : { bindingRevision: 1 }),
-          selectionRevision: state.revision, scriptName: 'Production Maa', selection: structuredClone(state.selection) };
+          selectionRevision: state.revision, sourcePreviewAllowed, scriptName: 'Production Maa', selection: structuredClone(state.selection) };
         if (action === 'discover') return { Interfaces: ['assets/interface.json'], Sources: [
-          { Id: 'mxu-one', Name: 'One', ...source }] };
+          { Id: 'mxu-one', Name: 'one', ...source },
+          ...(fresh ? [{ Id: 'mxu-two', Name: 'two', ...source, InstanceId: 'two' }] : [])] };
         if (action === 'preview') {
+          if (input.selection?.SourcePreview && !sourcePreviewAllowed) throw Error('fixture_mounted_source_preview_forbidden');
+          if (fresh && sourcePreviewAllowed && (!input.selection?.SourcePreview || input.selection.Source?.InstanceId !== 'one' ||
+            input.selection.Runtime?.NativeDirectory !== 'native')) throw Error('fixture_unsaved_source_preview_unbound');
           const bytes = new TextEncoder().encode(JSON.stringify(view(input.selection ?? state.selection)));
           const sha = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map(value => value.toString(16).padStart(2, '0')).join('');
           const previewId = crypto.randomUUID(), asset = { name: 'editor-index', kind: 'index', sizeBytes: bytes.length, sha256: sha };
@@ -92,7 +98,8 @@ export async function mountProject(page, surface = 'automation.binding.editor') 
     window.maaProject = state;
     window.maaTransport = transport;
     await window.testMount('maa-framework', transport, surface, 'zh-CN', true);
-  }, surface);
+  }, { surface, fresh, sourcePreviewAllowed });
+  if (fresh) return;
   if (surface === 'automation.script.editor') await page.getByRole('button', { name: '高级设置', exact: true }).click();
   await page.getByRole('button', { name: '读取项目', exact: true }).click();
   await page.getByRole('textbox', { name: 'Credentials / user', exact: true }).waitFor();
@@ -107,8 +114,36 @@ export async function previewSave(page, mode = '') {
 }
 
 export async function maaProjectCases({ page, test }) {
+  await test('Production Maa editor previews an unsaved choice against mounted configurations', async () => {
+    await mountProject(page, bindingSurface, true, false);
+    const read = page.getByRole('button', { name: '读取项目', exact: true });
+    await page.getByRole('textbox', { name: '原生 DLL 相对目录', exact: true }).fill('native');
+    await read.click();
+    await choose(page.locator('nexus-select[aria-label="来源配置"]'), 'mxu-one');
+    await read.click();
+    await page.locator('.maa-occurrence').filter({ hasText: 'Daily' }).first().waitFor();
+    const preview = await page.evaluate(() => window.maaProject.calls.find(call => call.action === 'preview')?.input.selection);
+    if (preview?.Source?.InstanceId !== 'one' || Object.hasOwn(preview, 'SourcePreview'))
+      throw Error('Mounted configuration preview requires the selected source without the source preview flag');
+  });
+  await test('Production Maa editor reads a discovered source and previews tasks before saving', async () => {
+    await mountProject(page, bindingSurface, true);
+    const read = page.getByRole('button', { name: '读取项目', exact: true });
+    await page.getByRole('textbox', { name: '原生 DLL 相对目录', exact: true }).fill('native');
+    await read.click();
+    await choose(page.locator('nexus-select[aria-label="来源配置"]'), 'mxu-one');
+    await read.click();
+    await page.locator('.maa-occurrence').filter({ hasText: 'Daily' }).first().waitFor();
+    await page.getByRole('button', { name: '载入项目默认勾选任务', exact: true }).click();
+    await page.getByRole('button', { name: '只读执行预览', exact: true }).click();
+    await page.locator('.maa-output').filter({ hasText: '"canExecute": true' }).waitFor();
+    const calls = await page.evaluate(() => window.maaProject.calls.map(call => call.action));
+    if (calls.includes('select') || calls.filter(action => action === 'preview').length !== 2)
+      throw Error('Maa source preview required a saved user configuration');
+  });
+
   await test('Production Maa editor saves the controller and points device selection to NexusPipeline', async () => {
-    await mountProject(page);
+    await mountProject(page, bindingSurface, false);
     const guidance = page.getByText('请在 NexusPipeline 的运行目标配置中选择 PC 窗口或 Android 设备。', { exact: true });
     if (!await guidance.isVisible() || await page.getByText('运行时窗口选择', { exact: true }).count() ||
         await page.getByRole('button', { name: '查找并选择 Win32 窗口', exact: true }).count())
@@ -125,7 +160,7 @@ export async function maaProjectCases({ page, test }) {
   });
 
   await test('Production Maa frontend edits independent tasks and saves its actual projected draft', async () => {
-    await mountProject(page);
+    await mountProject(page, bindingSurface, false);
     if (await page.locator('nexus-select[aria-label="Run mode"] input[role=combobox]').inputValue() !== 'Normal' ||
         await page.getByRole('textbox', { name: 'Details / count', exact: true }).inputValue() !== '3')
       throw Error('Production editor did not display projected defaults and their nested fields');
@@ -191,7 +226,7 @@ export async function maaProjectCases({ page, test }) {
 
   for (const mode of ['committed-unknown', 'missing-unknown'])
     await test('Production Maa frontend resolves the original save operation/' + mode, async () => {
-      await mountProject(page);
+      await mountProject(page, bindingSurface, false);
       await page.getByRole('textbox', { name: 'Credentials / user', exact: true }).fill('frozen-user');
       await previewSave(page, mode);
       if (mode === 'missing-unknown') {
@@ -211,7 +246,7 @@ export async function maaProjectCases({ page, test }) {
     });
 
   await test('Production Maa frontend requires authorization to finish a protected save', async () => {
-    await mountProject(page);
+    await mountProject(page, bindingSurface, false);
     const secret = await page.evaluate(() => crypto.randomUUID());
     await page.getByRole('textbox', { name: 'Credentials / secret', exact: true }).fill(secret);
     await page.getByRole('button', { name: '使用新密钥草稿', exact: true }).click();
@@ -234,7 +269,7 @@ export async function maaProjectCases({ page, test }) {
   });
 
   await test('Production Maa frontend resumes the original read when permission returns', async () => {
-    await mountProject(page);
+    await mountProject(page, bindingSurface, false);
     await page.getByRole('textbox', { name: 'Credentials / user', exact: true }).fill('preserved-user');
     await page.evaluate(() => { window.maaProject.denyResult = true; });
     await previewSave(page, 'committed-unknown');
@@ -252,7 +287,7 @@ export async function maaProjectCases({ page, test }) {
 
 export async function maaScriptCases({ page, test }) {
   await test('Production script editor saves and reopens independent choices without account authority or secret drafts', async () => {
-    await mountProject(page, 'automation.script.editor');
+    await mountProject(page, 'automation.script.editor', false);
     if (await page.locator('input[type=password]').count()) throw Error('Script editor offered account secret writes');
     await page.getByRole('textbox', { name: 'Credentials / user', exact: true }).fill('script-project-user');
     await page.getByRole('button', { name: '只读执行预览', exact: true }).click();

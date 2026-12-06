@@ -73,9 +73,10 @@ internal static class MaaSourceCapture
         if (declaration["languages"] is JsonObject languages && languages[language] is JsonValue value && value.TryGetValue<string>(out var relative))
             await files.ReadAsync(MaaSourceSet.Relative(root, relative), true);
     }
-    internal static async ValueTask<MaaCompilationBundle> CompileAsync(MaaSelectedFiles files, MaaCompilationSelection selection, CancellationToken cancellation)
+    internal static async ValueTask<MaaCompilationBundle> CompileAsync(MaaSelectedFiles files, MaaCompilationSelection selection,
+        bool sourcePreview, CancellationToken cancellation)
     {
-        files.BindConfigurations(selection.Source.InstanceId); files.RequireConfiguration(selection.Source.Path);
+        files.BindConfigurations(selection.Source.InstanceId, sourcePreview); files.RequireConfiguration(selection.Source.Path);
         await CaptureInterfaceSourcesAsync(files, selection.InterfacePath, selection.ClientKind, selection.Language);
         await files.ReadAsync(selection.Source.Path, true);
         if (selection.Source.Kind == "mfa")

@@ -18,7 +18,11 @@ internal static class BundleCases
     }
     internal static void Assert(bool value) { if (!value) throw new InvalidOperationException("bundle_assertion_failed"); }
     internal static void Reject(Action action)
-    { try { action(); } catch (MaaInputFailure) { return; } throw new InvalidOperationException("expected_bundle_rejection"); }
+    {
+        try { action(); }
+        catch (Exception error) when (error is MaaInputFailure or IOException { InnerException: MaaInputFailure }) { return; }
+        throw new InvalidOperationException("expected_bundle_rejection");
+    }
     internal static void Run(Action<string, Action> run)
     {
         run("bundle-binds-full-pi-profile-progress-semantic-and-ordered-duplicate-occurrences", () => {

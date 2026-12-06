@@ -34,6 +34,52 @@ internal static class EditorCases
     }
     internal static void Run(Action<string, Action> run)
     {
+        run("editor-source-preview-rejects-configuration-mounts-before-reading-source", () => {
+            var source = SelectedSourceFixture.Create();
+            var choice = JsonSerializer.SerializeToNode(BundleCases.Selection)!.AsObject();
+            choice["SourcePreview"] = true;
+            try
+            {
+                _ = new MaaProjectCompiler().CompileAsync(source, JsonSerializer.SerializeToElement(choice), default).GetAwaiter().GetResult();
+                throw new InvalidOperationException("Expected source preview with saved mounts to be rejected");
+            }
+            catch (IOException error) when (error.Message == "project_maa_input_invalid")
+            {
+                Assert(error.InnerException is MaaInputFailure { Code: "maa_source_preview_forbidden_with_mounts" });
+                Assert(source.Reads.Count == 0 && source.Lists.Count == 0);
+            }
+        });
+        run("editor-discovers-and-previews-one-before-saving-a-configuration", () => {
+            var source = SelectedSourceFixture.Create();
+            source.Mounts.Clear();
+            var compiler = new MaaProjectCompiler();
+            var discovered = compiler.DiscoverAsync(source, JsonSerializer.SerializeToElement(new { Language = "zh_cn" }), default)
+                .GetAwaiter().GetResult();
+            var selected = discovered.GetProperty("Sources").EnumerateArray().Single(row => row.GetProperty("InstanceId").GetString() == "one");
+            var choice = JsonSerializer.SerializeToElement(new { InterfacePath = discovered.GetProperty("Interfaces")[0].GetString(),
+                ClientKind = selected.GetProperty("Kind").GetString(), Language = "zh_cn", SourcePreview = true,
+                Source = new { Kind = selected.GetProperty("Kind"), Path = selected.GetProperty("Path"), InstanceId = selected.GetProperty("InstanceId") },
+                Runtime = new { NativeDirectory = "native" } });
+            var preview = compiler.CompileAsync(source, choice, default).GetAwaiter().GetResult();
+            var index = MaaJson.Read(preview.Assets.Single(asset => asset.Name == preview.PreviewIndex).Content);
+            Assert(index["profile"]!["Tasks"]!["value"]![0]!["Name"]!.GetValue<string>() == "Daily");
+            Assert(index["compilation"]!["canExecute"]!.GetValue<bool>() && !preview.CanExecute);
+            Assert(index["configurationBindings"]!["value"]!.AsArray().Count == 0 && preview.ResourceTrees?.Count == 0);
+            Assert(preview.ProtectedInputs is null or { Count: 0 } && preview.InitializationOccurrences is null or { Count: 0 });
+            Assert(!preview.ExecutionView.GetProperty("canExecute").GetBoolean());
+            Assert(preview.Assets.All(asset => asset.Kind is CompiledAssetKind.Index or CompiledAssetKind.Page));
+            var normalChoice = JsonNode.Parse(choice.GetRawText())!.AsObject();
+            normalChoice.Remove("SourcePreview");
+            try
+            {
+                _ = compiler.CompileAsync(source, JsonSerializer.SerializeToElement(normalChoice), default).GetAwaiter().GetResult();
+                throw new InvalidOperationException("Expected the execution compiler to require a configuration snapshot");
+            }
+            catch (IOException error) when (error.Message == "project_maa_saved_configuration_required")
+            {
+                Assert(error.InnerException is MaaInputFailure);
+            }
+        });
         run("editor-and-runtime-share-first-case-and-mfa-default-selection-without-saving-an-override", () => {
             var pi = CompilerFixture.Interface(); pi["option"]!["Mode"]!.AsObject().Remove("default_case");
             var config = CompilerFixture.Mxu(); config["instances"]![0]!["tasks"]![0]!["optionValues"] = new JsonObject();
