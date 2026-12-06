@@ -1,6 +1,7 @@
 import { createIdentity } from './transport-invalidations.js';
 
 type Submission<T> = { operationId: string; before: T; value: T };
+type WriteFailure = { status?: number; code?: string; uncertain?: boolean };
 type SettingsPort<T> = {
   signal: AbortSignal;
   read(): Promise<T>;
@@ -11,6 +12,7 @@ const equal = (a: unknown, b: unknown): boolean => a === b || JSON.stringify(a) 
 const copy = <T>(value: T): T => value === undefined ? value : JSON.parse(JSON.stringify(value)) as T;
 const object = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
+const unconfirmed = '未收到本次保存的最终确认，请刷新页面核对当前设置是否已生效。';
 
 export function rebaseSettings<T>(current: T, before: T, after: T): T {
   if (equal(before, after) || equal(current, after)) return copy(current);
@@ -52,7 +54,7 @@ export class SettingsWrites<T extends object> {
   private notify(): void { this.listeners.forEach(listener => listener()); }
   async patch(patch: Partial<T>): Promise<T> {
     this.port.signal.throwIfAborted();
-    if (this.unknown) throw Error('设置结果待确认，请稍后查看。');
+    if (this.unknown) throw Error(unconfirmed);
     this.error = '';
     const before = copy(this.value), value = { ...before, ...copy(patch) };
     if (!equal(before, value)) {
@@ -68,7 +70,7 @@ export class SettingsWrites<T extends object> {
   }
   async settled(): Promise<void> {
     await this.work;
-    if (this.pending) throw Error('设置结果待确认，请稍后查看。');
+    if (this.pending) throw Error(unconfirmed);
   }
   private async drain(): Promise<void> {
     while (this.queued && !this.port.signal.aborted) {
@@ -80,7 +82,8 @@ export class SettingsWrites<T extends object> {
         let saved: T;
         try { saved = await this.port.write(value, before, this.pending.operationId); }
         catch (reason) {
-          if ((reason as { status?: number }).status !== 409 || (reason as { uncertain?: boolean }).uncertain) throw reason;
+          const failure = reason as WriteFailure | undefined;
+          if (failure?.status !== 409 || failure.code !== 'revision_conflict' || failure.uncertain) throw reason;
           before = await this.port.read(); this.confirmed = copy(before);
           value = rebaseSettings(before, change.before, change.value);
           this.pending = { operationId: createIdentity(), before: copy(before), value };
@@ -89,9 +92,15 @@ export class SettingsWrites<T extends object> {
         this.accept(saved);
       } catch (reason) {
         this.queued = undefined;
-        if ((reason as { uncertain?: boolean }).uncertain && this.pending) {
+        const failure = reason as WriteFailure | undefined;
+        if (failure?.uncertain && this.pending) {
           this.unknown = true; this.notify(); await this.inspect();
-        } else { this.pending = undefined; this.error = reason instanceof Error ? reason.message : String(reason); }
+        } else if (failure?.status === 409) {
+          this.pending = undefined; this.error = unconfirmed;
+        } else {
+          this.pending = undefined;
+          this.error = reason instanceof Error ? reason.message : String(reason);
+        }
         this.value = copy(this.confirmed);
         break;
       }
@@ -117,7 +126,7 @@ export class SettingsWrites<T extends object> {
         continue;
       }
     }
-    this.error = '设置结果待确认，请稍后查看。';
+    this.error = unconfirmed;
   }
   async resume(): Promise<void> {
     if (this.work || !this.pending) return;

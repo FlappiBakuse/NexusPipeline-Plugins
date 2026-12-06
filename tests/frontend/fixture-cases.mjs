@@ -1,5 +1,92 @@
 import { choose, confirm, fieldHelp } from './controls.mjs';
 export async function runAdditionalCases({ page, test, reportRoot }) {
+  await test('wallpaper rebases rapid rotation mode changes after a revision conflict', async () => {
+    await page.evaluate(async () => {
+      let state = { revision: 1, enabled: false, effectiveEnabled: false, assets: [], order: [],
+        rotation: { mode: 'off', intervalMinutes: 30, epochUnixMs: 0 },
+        effects: { blurPx: 0, dimPercent: 20, surfaceTransparencyPercent: 0, secondaryTransparency: true } };
+      const writes = [];
+      const firstSave = Promise.withResolvers();
+      const result = window.rotationResult = { writes, release: firstSave.resolve, conflicts: 0, errorToasts: 0 };
+      await window.testMount('custom-wallpaper', {
+        connectionKind: 'local', subscribe: () => () => {},
+        async invoke(operation, input) {
+          if (operation === 'read-state') return state;
+          if (operation !== 'save-settings') throw Error('Unexpected wallpaper operation: ' + operation);
+          const { revision: expectedRevision, patch } = input;
+          writes.push({ revision: expectedRevision, ...patch.rotation });
+          if (writes.length === 1) await firstSave.promise;
+          if (writes.length === 2) {
+            state = { ...state, revision: 3, rotation: { ...state.rotation, epochUnixMs: 300 } };
+          }
+          if (expectedRevision !== state.revision) {
+            result.conflicts++;
+            throw Object.assign(Error('Revision conflict'), { status: 409, code: 'revision_conflict' });
+          }
+          const revision = state.revision + 1;
+          state = { ...state, revision, rotation: { ...patch.rotation, epochUnixMs: revision * 100 } };
+          result.saved = state.rotation;
+          return state;
+        },
+      }, 'settings.panels', 'zh-CN', true);
+      const status = window.fixture.element.querySelector('nexus-toast.plugin-status');
+      new MutationObserver(() => {
+        if (status.classList.contains('plugin-error')) result.errorToasts++;
+      }).observe(status, { attributes: true, attributeFilter: ['class'] });
+    });
+    await page.locator('.wallpaper-settings').getByRole('button').first().click();
+    const mode = page.locator('.wallpaper-rotation nexus-select');
+    try {
+      await choose(mode, 'startup');
+      await page.waitForFunction(() => window.rotationResult.writes.length === 1);
+      await choose(mode, 'timer');
+    } finally {
+      await page.evaluate(() => window.rotationResult.release());
+    }
+    await page.waitForFunction(() => document.querySelector('.wallpaper-intro nexus-badge').tone !== 'info');
+    const result = await page.evaluate(() => {
+      const { writes, conflicts, saved, errorToasts } = window.rotationResult;
+      return { writes, conflicts, saved, errorToasts };
+    });
+    if (result.conflicts !== 1 || result.writes.length !== 3 || result.writes[0].mode !== 'startup' ||
+        result.writes[1].mode !== 'timer' || result.writes[2].revision !== 3 || result.writes[2].epochUnixMs !== 300 ||
+        result.saved?.mode !== 'timer' || result.saved.epochUnixMs !== 400 || result.errorToasts)
+      throw Error('Wallpaper did not rebase the timer selection cleanly: ' + JSON.stringify(result));
+  });
+
+  for (const code of ['resource_unavailable', undefined]) {
+    await test(`wallpaper surfaces a settings conflict without replay/${code ?? 'missing-code'}`, async () => {
+      await page.evaluate(async code => {
+        const calls = [];
+        window.wallpaperSaveCalls = calls;
+        const state = { revision: 1, enabled: false, effectiveEnabled: false, assets: [], order: [],
+          rotation: { mode: 'off', intervalMinutes: 30, epochUnixMs: 0 },
+          effects: { blurPx: 0, dimPercent: 20, surfaceTransparencyPercent: 0, secondaryTransparency: true } };
+        await window.testMount('custom-wallpaper', {
+          connectionKind: 'local', subscribe: () => () => {},
+          async invoke(operation, input, _signal, operationId) {
+            calls.push({ operation, operationId });
+            if (operation === 'read-state') return state;
+            if (operation !== 'save-settings') throw Error('Unexpected wallpaper operation: ' + operation);
+            if (!input.patch.enabled) throw Error('Expected the wallpaper enable patch');
+            const failure = Object.assign(Error('private-fixture-io-detail'), { status: 409, uncertain: false });
+            if (code) failure.code = code;
+            throw failure;
+          },
+        }, 'settings.panels', 'zh-CN', true);
+      }, code);
+      await page.locator('.wallpaper-settings').getByRole('button').first().click();
+      const toggle = page.locator('.wallpaper-switches').getByRole('switch', { name: '启用自定义壁纸' });
+      const start = await page.evaluate(() => window.wallpaperSaveCalls.length);
+      await toggle.click();
+      await page.getByText('未收到本次保存的最终确认，请刷新页面核对当前设置是否已生效。', { exact: true }).first().waitFor();
+      await page.waitForFunction(() => !document.querySelector('.wallpaper-panel [inert]'));
+      const calls = await page.evaluate(start => window.wallpaperSaveCalls.slice(start), start);
+      if (calls.length !== 1 || calls[0].operation !== 'save-settings' || !calls[0].operationId || await toggle.isChecked() ||
+          await page.getByText('private-fixture-io-detail', { exact: true }).count())
+        throw Error('Wallpaper replayed the write, leaked error details, or retained the optimistic setting');
+    });
+  }
   await test('wallpaper appearance mount hide resume and dispose', async () => {
     const result = await page.evaluate(async () => {
       const state = { revision: 1, enabled: true, effectiveEnabled: true,

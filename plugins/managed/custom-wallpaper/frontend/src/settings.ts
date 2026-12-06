@@ -157,7 +157,7 @@ function wallpaperControls(
       const state = current();
       if (state)
         queue({
-          rotation: { ...state.rotation, mode: value as 'timer' | 'startup' | 'off', epochUnixMs: Date.now() }
+          rotation: { ...state.rotation, mode: value as 'timer' | 'startup' | 'off' }
         });
     }
   );

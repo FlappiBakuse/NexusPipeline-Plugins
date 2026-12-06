@@ -1,8 +1,7 @@
 export async function installFixture(page) {
 await page.evaluate(async () => {
-  const ui = await import('/ui.js'); ui.registerElements();
-  const { EditorDraftStore } = await import('/drafts.js');
-  const { saveTrayDraft, restoreTrayDraft } = await import('/tray-drafts.js');
+  const ui = await import('/ui.js'); ui.registerElements(customElements);
+  const { EditorDraftStore, saveTrayDraft, restoreTrayDraft } = await import('/drafts.js');
   window.fixturePng = () => new Blob([Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC'), char => char.charCodeAt(0))], { type: 'image/png' });
   window.testMount = async (name, ports, target, locale = 'zh-CN', production = false, task = {}, reclaimed) => {
     if (name === 'game-checkin') ports = { subscribe: () => () => {}, ...ports };

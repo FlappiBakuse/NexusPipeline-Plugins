@@ -39,7 +39,7 @@ function sourceFiles(directory) {
       sha256:crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex')}];
   });
 }
-const hostUiInputs = ['apps/web/src/ui','apps/web/src/extensions','sdk/frontend/src','apps/web/src/app/editor-drafts.ts','apps/web/src/app/tray-drafts.ts']
+const hostUiInputs = ['apps/web/src/ui','apps/web/src/extensions','sdk/frontend/src','apps/web/src/app/editor-drafts.ts']
   .flatMap(name => sourceFiles(path.join(hostRoot,name)));
 const hostUiTheme = path.join(hostRoot, 'apps/web/src/ui/theme.css');
 if (extension === 'game-checkin') for (const file of ['theme.css', 'workspace.css'])
@@ -55,7 +55,6 @@ for (const [entry, name] of [
   ['apps/web/src/extensions/frontend-registry.ts', 'registry.js'],
   ['sdk/frontend/src/index.ts', 'sdk.js'],
   ['apps/web/src/app/editor-drafts.ts', 'drafts.js'],
-  ['apps/web/src/app/tray-drafts.ts', 'tray-drafts.js'],
 ]) await esbuild.build({ entryPoints: [path.join(hostRoot, entry)],
   outfile: path.join(reportRoot, name), bundle: true, format: 'esm', platform: 'browser', target: 'es2022',
   plugins: [{ name: 'sdk', setup(plugin) {
@@ -76,7 +75,7 @@ const server = http.createServer((request, response) => {
     response.end(fs.readFileSync(hostUiTheme));
     return;
   }
-  const local = ['/ui.js', '/ui.css', '/registry.js', '/sdk.js', '/row-owner.js', '/drafts.js', '/tray-drafts.js'].includes(target.pathname);
+  const local = ['/ui.js', '/ui.css', '/registry.js', '/sdk.js', '/row-owner.js', '/drafts.js'].includes(target.pathname);
   const file = local ? path.join(reportRoot, target.pathname.slice(1))
     : path.join(bundles, target.pathname.slice(1));
   if (!path.resolve(file).startsWith(path.resolve(local ? reportRoot : bundles) + path.sep)
@@ -235,6 +234,64 @@ await test('registry late cleanup and rollback', async () => {
   });
   if (outcome.cleaned !== 1 || outcome.children !== 0 || outcome.active !== 0)
     throw new Error(`Late cleanup failed: ${JSON.stringify(outcome)}`);
+});
+
+await test('wallpaper retries settings after a concurrent upload palette revision', async () => {
+  await page.evaluate(async () => {
+    const writes = [];
+    const fixture = window.wallpaperConflict = { writes, inspected: 0, paletteCommitted: false };
+    let state = { revision: 0, enabled: false, effectiveEnabled: false, assets: [], order: [],
+      rotation: { mode: 'off', intervalMinutes: 30, epochUnixMs: 0 },
+      effects: { blurPx: 0, dimPercent: 20, surfaceTransparencyPercent: 0, secondaryTransparency: true } };
+    await window.testMount('custom-wallpaper', {
+      connectionKind: 'local', subscribe: () => () => {},
+      image: async () => ({ blob: window.fixturePng(), release() {} }),
+      upload: async (_operation, file) => {
+        const id = 'a'.repeat(64);
+        state = { ...state, revision: 1, assets: [{ id, name: file.name, sizeBytes: file.size }],
+          order: [id], selectedId: id, currentId: id };
+        return state;
+      },
+      async invoke(operation, input, signal, operationId) {
+        if (operation === 'read-state') return state;
+        if (operation === 'save-palette') {
+          state = { ...state, revision: 2, assets: [{ ...state.assets[0], palette: input.palette }] };
+          const receipt = state;
+          fixture.paletteCommitted = true;
+          await new Promise(resolve => { fixture.releasePalette = resolve; });
+          return receipt;
+        }
+        if (operation === 'read-settings-result') {
+          fixture.inspected++;
+          return { operationId: input.operationId, committed: false };
+        }
+        if (operation !== 'save-settings') throw Error('Unexpected wallpaper operation: ' + operation);
+        writes.push({ revision: input.revision, enabled: input.patch.enabled, operationId });
+        if (input.revision !== state.revision)
+          throw Object.assign(Error('revision_conflict'), { status: 409, code: 'revision_conflict', uncertain: false });
+        signal.throwIfAborted();
+        state = { ...state, ...input.patch, revision: 3, effectiveEnabled: input.patch.enabled };
+        fixture.saved = state;
+        return state;
+      },
+    }, 'settings.panels', 'zh-CN', true);
+  });
+  await page.locator('.wallpaper-settings').getByRole('button').first().click();
+  await page.locator('nexus-file-picker input[type=file]').setInputFiles({ name: 'Conflict.png', mimeType: 'image/png',
+    buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC', 'base64') });
+  try {
+    await page.waitForFunction(() => window.wallpaperConflict.paletteCommitted);
+    await page.locator('.wallpaper-switches').getByRole('switch', { name: '启用自定义壁纸' }).click();
+    await page.waitForFunction(() => window.wallpaperConflict.saved?.enabled);
+  } finally { await page.evaluate(() => window.wallpaperConflict.releasePalette?.()); }
+  await page.waitForFunction(() => !document.querySelector('nexus-file-picker').disabled);
+  await page.waitForFunction(() => document.querySelector('.wallpaper-intro nexus-badge').label === '已启用');
+  if (!await page.evaluate(() => {
+    const { writes, inspected, saved } = window.wallpaperConflict;
+    return inspected === 0 && writes.length === 2 && writes[0].revision === 1 && writes[1].revision === 2 &&
+      writes.every(write => write.enabled && write.operationId) && writes[0].operationId !== writes[1].operationId &&
+      saved.assets[0].palette['--accent'] && !document.querySelector('.wallpaper-panel [inert]');
+  })) throw Error('Wallpaper retry lost the patch or palette, or left settings locked');
 });
 
 await test('wallpaper settings and appearance', async () => {

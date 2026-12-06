@@ -140,7 +140,7 @@ internal sealed class WallpaperService(ExtensionActivationContext context) : IAs
     private static WallpaperDocument Patch(WallpaperDocument before, long revision, JsonElement input)
     {
         Members(input, "revision", "patch");
-        if (input.GetProperty("revision").GetInt64() != revision) throw new InvalidOperationException("wallpaper_revision_conflict");
+        if (input.GetProperty("revision").GetInt64() != revision) throw new IOException("wallpaper_revision_conflict");
         var patch = input.GetProperty("patch");
         Members(patch, "enabled", "selectedId", "order", "rotation", "effects");
         var result = before;
