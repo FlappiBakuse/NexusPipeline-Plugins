@@ -239,9 +239,9 @@ export async function checkinLayoutCases({ page, test, hostRoot, reportRoot }) {
       ] };
       let state = { revision: 1, configurationRevision: 7, timeZoneId: 'UTC', platforms, notificationTasks: [],
         tasks: ['first', 'second', 'third', 'fourth'].map((id, index) => ({
-          id, name: id, remark: 'A note', enabled: true, games: { cn: ['one', 'two', 'three'] }, schedules: [],
+          id, name: id, remark: index === 0 ? 'A long check-in note '.repeat(20) : 'A note', enabled: true, games: { cn: ['one', 'two', 'three'] }, schedules: [],
           notification: { enabled: false, notificationTaskIds: [] }, isRunning: index === 1,
-          recentRun: index < 2 ? recentRun : null
+          recentRun: index < 2 ? recentRun : index === 3 ? { ...recentRun, results: recentRun.results.slice(0, 2) } : null
         })) };
       window.checkinReorders = [];
       await window.testMount('game-checkin', {
@@ -270,13 +270,45 @@ export async function checkinLayoutCases({ page, test, hostRoot, reportRoot }) {
     if (await task('second').locator('.checkin-status-ring').getAttribute('data-status') !== 'running' ||
         await task('third').locator('.checkin-status-ring').getAttribute('data-status') !== 'idle' ||
         await task('second').locator('.checkin-game-mark').first().textContent() !== '•' ||
-        await task('third').locator('.checkin-game-tile').count() !== 3 ||
+        await task('third').locator('.checkin-game-chip').count() !== 3 ||
         !await task('second').getByRole('button', { name: '立即签到' }).isDisabled())
       throw Error('Running and idle cards must show the current state and configured games');
-    const summary = first.locator('.checkin-records > summary');
-    await summary.press('Enter');
-    await first.locator('.checkin-records').getByText('米游社 · 原神 · 今日已签到', { exact: true }).waitFor();
-    await summary.press('Enter');
+    await task('third').getByText('原神 · 待签到', { exact: true }).waitFor();
+    await task('third').getByText('点击右下角立即运行测试签到', { exact: true }).waitFor();
+    await task('fourth').getByText('原神', { exact: true }).waitFor();
+    if (await task('fourth').locator('.checkin-game-chip').count() !== 2 || await task('fourth').locator('.checkin-game-tile').count())
+      throw Error('A two-game run must render named outcome chips');
+    const remark = first.locator('.checkin-footer-left .checkin-remark');
+    const noteViewport = remark.locator('.checkin-remark-viewport.scrolling');
+    await noteViewport.waitFor();
+    if (await first.locator('.checkin-task-head .checkin-remark').count() ||
+        !await remark.getAttribute('title') || await task('third').locator('.checkin-remark-viewport.scrolling').count())
+      throw Error('Remarks must stay in the footer and only overflowed remarks may scroll');
+    await noteViewport.focus();
+    const track = noteViewport.locator('.checkin-remark-track');
+    if (await track.evaluate(element => getComputedStyle(element).animationPlayState) !== 'paused')
+      throw Error('Keyboard focus must pause the remark');
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const motion = await track.evaluate(element => {
+      const style = getComputedStyle(element);
+      return [style.animationName, style.textOverflow];
+    });
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    if (String(motion) !== 'none,ellipsis') throw Error('Reduced motion must replace the marquee with truncation');
+    const canvas = await page.locator('.checkin-page').evaluate(element => {
+      const style = getComputedStyle(element);
+      const header = element.querySelector('.checkin-heading').getBoundingClientRect();
+      const grid = element.querySelector('.checkin-task-list').getBoundingClientRect();
+      return [style.borderTopWidth, style.paddingTop, style.backgroundColor, style.boxShadow, grid.top - header.bottom];
+    });
+    if (String(canvas) !== '0px,0px,rgba(0, 0, 0, 0),none,24')
+      throw Error('Check-in page must sit on the workspace with a 24px header gap: ' + canvas);
+    await first.getByRole('button', { name: '运行记录', exact: true }).click();
+    const fallback = page.locator('.checkin-records-modal');
+    await fallback.locator('.checkin-record-run[open]').getByText('原神', { exact: true }).waitFor();
+    if (await fallback.locator('.checkin-record-run').count() !== 1) throw Error('Latest-run-only state must display one record');
+    await fallback.locator('.checkin-records-footer').getByRole('button', { name: '关闭', exact: true }).click();
+    await fallback.waitFor({ state: 'detached' });
 
     const handle = first.locator('nexus-drag-handle');
     const from = await handle.boundingBox();
@@ -309,9 +341,14 @@ export async function checkinLayoutCases({ page, test, hostRoot, reportRoot }) {
           responsive: width > 960 ? first.top === second.top && first.right < second.left && third.top > first.bottom
             : first.bottom < second.top && first.left === second.left && first.width === second.width,
           fitsCard: row.scrollWidth <= row.clientWidth,
+          alignedHead: Array.from(head.children).every(child => {
+            const childBox = child.getBoundingClientRect();
+            const headBox = head.getBoundingClientRect();
+            return Math.abs((childBox.top + childBox.bottom - headBox.top - headBox.bottom) / 2) < 0.5;
+          }),
           tiers: head.getBoundingClientRect().bottom < latest.getBoundingClientRect().top &&
             latest.getBoundingClientRect().bottom < footer.getBoundingClientRect().top,
-          squareActions: boxes.length === 3 && boxes.every(box => box.width === box.height && box.top === boxes[0].top),
+          squareActions: boxes.length === 3 && boxes.every(box => Math.abs(box.width - (width <= 600 ? 44 : 34)) < 0.1 && box.width === box.height && box.top === boxes[0].top),
           rightAligned: Math.abs(boxes.at(-1).right - footer.getBoundingClientRect().right) < 1,
           labeledIcons: actions.every(element => {
             const button = element.shadowRoot.querySelector('button');
@@ -323,22 +360,112 @@ export async function checkinLayoutCases({ page, test, hostRoot, reportRoot }) {
     }
     await page.evaluate(() => window.fixture.dispose());
   });
-  await test('checkin records and nested diagnostics share the disclosure chevron', async () => {
+  await test('checkin idle cards show compact pending games, empty setup and live run feedback', async () => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.evaluate(async () => {
-      const run = { id: 'run', status: 'failed', startedAt: '2026-01-01T00:00:00Z', results: [],
-        diagnostics: [{ description: 'Fixture' }] };
-      const task = { id: 'task', name: 'Task', remark: '', enabled: false, games: {}, schedules: [],
-        notification: { enabled: false, notificationTaskIds: [] }, isRunning: false, recentRun: run };
-      const state = { revision: 1, timeZoneId: 'UTC', platforms: [], notificationTasks: [], tasks: [task] };
+      const games = ['原神', '星穹铁道', '绝区零', '崩坏3', '鸣潮'].map((name, index) => ({ id: String(index), name }));
+      const base = { remark: '每日签到', enabled: true, schedules: [], nextRunAt: null, recentRun: null,
+        notification: { enabled: false, notificationTaskIds: [] }, isRunning: false };
+      const state = { revision: 1, timeZoneId: 'UTC', notificationTasks: [],
+        platforms: [{ id: 'cn', name: '测试平台', games }],
+        tasks: [
+          { ...base, id: 'empty', name: 'Empty', games: {} },
+          { ...base, id: 'pending', name: 'Pending', games: { cn: games.map(game => game.id) } }
+        ]
+      };
+      const run = Promise.withResolvers();
+      window.finishCheckinRun = () => run.resolve(state);
+      await window.testMount('game-checkin', { readState: async () => state, runTask: () => run.promise }, 'route');
+    });
+    const empty = page.locator('[data-item-id="empty"].checkin-task');
+    await empty.getByText('暂未配置签到游戏', { exact: true }).waitFor();
+    const pending = page.locator('[data-item-id="pending"].checkin-task');
+    if (await pending.locator('.checkin-game-tile').count() !== 5 || await pending.locator('.checkin-game-chip').count())
+      throw Error('Five pending games must use compact tiles');
+    const footer = pending.locator('.checkin-footer-left');
+    const remark = footer.locator('.checkin-remark[title="每日签到"]');
+    await remark.waitFor();
+    await pending.getByRole('button', { name: '立即签到' }).click();
+    await footer.getByRole('status').getByText('正在提交签到…', { exact: true }).waitFor();
+    if (await footer.locator('.checkin-remark').isVisible()) throw Error('Run feedback must occupy the remark slot');
+    await page.evaluate(() => window.finishCheckinRun());
+    await remark.waitFor();
+  });
+
+  await test('checkin narrow run records show the newest three runs and restore focus', async () => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.evaluate(async () => {
+      const results = [
+        { platform: 'cn', gameCode: 'one', success: true, message: '今日已签到' },
+        { platform: 'cn', gameCode: 'two', success: false, effectState: 'unknown', message: '结果待确认' },
+        { platform: 'cn', gameCode: 'three', success: false, message: '官方请求失败' }
+      ];
+      const runs = ['partial', 'failed', 'success', 'unknown'].map((status, index) => ({
+        id: String(index), status, trigger: index === 0 ? 'manual' : 'scheduled',
+        startedAt: `2026-06-0${4 - index}T03:00:00Z`, results,
+        diagnostics: index === 0 ? [{ code: 'fixture' }] : []
+      }));
+      const task = { id: 'task', name: 'Task', remark: '', enabled: true, games: { cn: ['one', 'two', 'three'] },
+        schedules: [], notification: { enabled: false, notificationTaskIds: [] }, isRunning: false, recentRun: runs[0], runs };
+      const platforms = [{ id: 'cn', name: '米游社', games: [
+        { id: 'one', name: '原神' }, { id: 'two', name: '绝区零' }, { id: 'three', name: '星穹铁道' }
+      ] }];
+      const state = { revision: 1, timeZoneId: 'UTC', platforms, notificationTasks: [], tasks: [task] };
       await window.testMount('game-checkin', { readState: async () => state }, 'route');
     });
-    for (const summary of [page.locator('.checkin-records > summary'), page.locator('[data-run-id="run"] > summary')]) {
-      const arrow = summary.locator('nexus-icon');
-      const state = () => arrow.evaluate(icon => [icon.name, getComputedStyle(icon).rotate]);
-      if (String(await state()) !== 'chevronRight,none') throw Error('Collapsed record must point right');
-      await summary.click();
-      if (String(await state()) !== 'chevronRight,90deg') throw Error('Expanded record must point down');
+    const trigger = page.getByRole('button', { name: '运行记录', exact: true });
+    const card = page.locator('.checkin-task');
+    const modal = page.locator('.checkin-records-modal');
+    const dialog = modal.getByRole('dialog', { name: '运行记录 · Task', exact: true });
+    await trigger.waitFor();
+    const height = (await card.boundingBox()).height;
+    await trigger.press('Enter');
+    await dialog.waitFor();
+    const runs = modal.locator('.checkin-record-run');
+    const summaries = runs.locator(':scope > summary');
+    const open = await runs.evaluateAll(items => items.map(item => item.open));
+    const size = await modal.evaluate(element => element.size);
+    if (String(open) !== 'true,false,false' || size !== 'normal' ||
+        await card.locator('details').count() || (await card.boundingBox()).height !== height)
+      throw Error('Records must use the Host normal size, open the newest of three runs and leave card height unchanged');
+    for (const [index, label] of ['部分成功', '全部失败', '全部成功'].entries()) {
+      await summaries.nth(index).getByText(label, { exact: true }).waitFor();
+      await summaries.nth(index).getByText(index === 0 ? '手动' : '定时', { exact: true }).waitFor();
+    }
+    await summaries.first().getByText('1/3', { exact: true }).waitFor();
+    const games = runs.first().locator('.checkin-record-games');
+    if (String(await games.locator('.checkin-record-mark').allTextContents()) !== '✓,!,✕')
+      throw Error('Record game rows must show individual outcomes');
+    await games.getByText('原神', { exact: true }).waitFor();
+    await games.getByText('今日已签到', { exact: true }).waitFor();
+    const diagnostic = runs.first().locator('.checkin-record-diagnostic');
+    const disclosure = diagnostic.locator('summary');
+    const arrowState = () => disclosure.locator('nexus-icon').evaluate(icon => [icon.name, getComputedStyle(icon).rotate]);
+    if (String(await arrowState()) !== 'chevronRight,none') throw Error('Collapsed diagnostics must point right');
+    await disclosure.press('Enter');
+    if (!await diagnostic.locator('pre').isVisible() || !(await diagnostic.locator('pre').textContent()).includes('"code": "fixture"') ||
+        String(await arrowState()) !== 'chevronRight,90deg') throw Error('Expanded diagnostics must reveal JSON and point down');
+
+    const headerClose = dialog.locator('header button.close');
+    const footerClose = modal.locator('.checkin-records-footer').getByRole('button', { name: '关闭', exact: true });
+    await page.keyboard.press('Escape');
+    if (!await modal.evaluate(element => element.open)) throw Error('Escape bypassed explicit modal dismissal');
+    await page.mouse.click(8, 8);
+    if (!await modal.evaluate(element => element.open)) throw Error('Backdrop bypassed explicit modal dismissal');
+
+    const closePaths = [() => headerClose.click(), () => footerClose.click()];
+    for (let index = 0; index < closePaths.length; index++) {
+      if (index) await trigger.click();
+      if (index === closePaths.length - 1) {
+        await page.setViewportSize({ width: 360, height: 460 });
+        const bounds = await dialog.boundingBox();
+        if (bounds.x < 0 || bounds.x + bounds.width > 360) throw Error('Records modal overflows a narrow viewport');
+      }
+      if (!await headerClose.isEnabled() || !await footerClose.isEnabled()) throw Error('Visible close controls must be enabled');
+      await closePaths[index]();
+      await modal.waitFor({ state: 'detached' });
+      if (!await trigger.evaluate(element => element === document.activeElement))
+        throw Error(`Records dismissal ${index + 1} did not restore focus to the trigger`);
     }
   });
 }

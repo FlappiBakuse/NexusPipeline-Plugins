@@ -16,6 +16,7 @@ export interface CheckInTask {
   isRunning: boolean;
   nextRunAt: string | null;
   recentRun: CheckInRun | null;
+  runs?: readonly CheckInRun[];
 }
 
 export interface CheckInRun {

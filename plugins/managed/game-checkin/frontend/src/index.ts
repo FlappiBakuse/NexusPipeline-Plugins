@@ -45,7 +45,7 @@ function mountPage(surface: ExtensionSurface, t: Translate, locale: string, prov
   bindLocale(t, panel.signal, empty, 'title', () => {
     empty.title = t('正在读取签到任务…');
   });
-  panel.body.append(heading, panel.status, list, empty);
+  panel.body.append(heading, list, empty);
   if (!provided) {
     bindLocale(t, panel.signal, empty, 'title', () => {
       empty.title = t('签到服务尚未接入');

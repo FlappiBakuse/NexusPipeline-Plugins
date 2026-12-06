@@ -1,7 +1,9 @@
 import { bindLocale } from '../../../frontend-ui/src/localize.js';
 import type { UiElement } from '@nexuspipeline/extension-sdk';
 import type { Panel } from '../../../frontend-ui/src/elements.js';
-import type { CheckInRun, CheckInState, CheckInTask } from './ports.js';
+import type { CheckInState, CheckInTask } from './ports.js';
+import { gameNames, gameOutcome, runOutcome, runTime } from './run-outcomes.js';
+import { openRunRecords } from './run-records-modal.js';
 
 type Tone = 'neutral' | 'success' | 'info' | 'danger' | 'warning';
 
@@ -11,38 +13,10 @@ interface TaskRow {
   fingerprint: string;
   synchronize(): void;
 }
-const runStatuses: Record<string, { label: string; tone: Tone; mark: string }> = {
-  success: { label: '全部成功', tone: 'success', mark: '✓' },
-  partial: { label: '部分成功', tone: 'warning', mark: '!' },
-  failed: { label: '全部失败', tone: 'danger', mark: '✕' },
-  running: { label: '运行中', tone: 'info', mark: '•' },
-  cancelled: { label: '已取消', tone: 'neutral', mark: '⊘' },
-  interrupted: { label: '程序关闭时中断', tone: 'warning', mark: 'Ⅱ' },
-  unknown: { label: '结果待确认', tone: 'warning', mark: '?' },
-  idle: { label: '尚未运行', tone: 'neutral', mark: '–' }
-};
-
-function gameNames(state: CheckInState, platformId: string, gameCode: string): [string, string] {
-  const platform = state.platforms.find(({ id }) => id === platformId);
-  return [platform?.name || platformId, platform?.games.find(({ id }) => id === gameCode)?.name || gameCode];
-}
-
-function recordSummary(panel: Panel, title: string): HTMLElement {
-  const summary = document.createElement('summary');
-  const caption = document.createElement('span');
-  bindLocale(panel.t, panel.signal, caption, 'textContent', () => {
-    caption.textContent = panel.t(title);
-  });
-  const arrow = document.createElement('nexus-icon') as UiElement<'nexus-icon'>;
-  arrow.name = 'chevronRight';
-  arrow.setAttribute('aria-hidden', 'true');
-  summary.append(caption, arrow);
-  return summary;
-}
-
 export class TaskRows {
   private readonly rows = new Map<string, TaskRow>();
   private readonly active = new Map<string, string>();
+  private records?: ReturnType<typeof openRunRecords>;
   constructor(
     private readonly panel: Panel,
     private readonly list: HTMLElement,
@@ -67,11 +41,6 @@ export class TaskRows {
       const root = this.list.getRootNode() as Document | ShadowRoot;
       const focused = root.activeElement;
       if (old?.fingerprint !== fingerprint) {
-        const expanded = new Set(
-          Array.from(old?.element.querySelectorAll<HTMLDetailsElement>('details[open]') || []).map(
-            (details) => details.dataset.runId || details.className
-          )
-        );
         const active =
           focused instanceof HTMLElement && old?.element.contains(focused)
             ? { tag: focused.localName, text: focused.textContent, key: focused.dataset.action ?? focused.dataset.game }
@@ -80,9 +49,6 @@ export class TaskRows {
         const row = this.create(task, state, old?.element ?? document.createElement('li'));
         row.fingerprint = fingerprint;
         this.rows.set(task.id, row);
-        row.element.querySelectorAll('details').forEach((details) => {
-          details.open = expanded.has(details.dataset.runId || details.className);
-        });
         if (active)
           Array.from(row.element.querySelectorAll<HTMLElement>(active.tag))
             .find((element) => active.key ? (element.dataset.action ?? element.dataset.game) === active.key : element.textContent === active.text)
@@ -96,6 +62,12 @@ export class TaskRows {
           active.focus({ preventScroll: true });
       }
     });
+    const records = this.records;
+    if (records) {
+      const task = state.tasks.find(item => item.id === records.taskId);
+      if (task) records.update(task, state);
+      else records.close();
+    }
   }
 
   private badge(
@@ -110,29 +82,6 @@ export class TaskRows {
     });
     badge.tone = tone;
     parent.append(badge);
-  }
-
-  private date(value: string): string {
-    const date = new Date(value);
-    if (Number.isNaN(date.getTime())) return value;
-    const locale = this.panel.t.locale?.() ?? this.locale;
-    if (!locale.toLowerCase().startsWith('zh'))
-      return new Intl.DateTimeFormat(locale, {
-        month: '2-digit',
-        day: '2-digit',
-        hour: '2-digit',
-        minute: '2-digit'
-      }).format(date);
-    const parts = new Intl.DateTimeFormat('zh-CN', {
-      month: '2-digit',
-      day: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: true
-    }).formatToParts(date);
-    const part = (kind: Intl.DateTimeFormatPartTypes) =>
-      parts.find((item) => item.type === kind)?.value || '';
-    return `${part('month')}-${part('day')} ${part('dayPeriod')}${part('hour')}:${part('minute')}`;
   }
 
   private create(task: CheckInTask, state: CheckInState, element: HTMLLIElement): TaskRow {
@@ -162,31 +111,19 @@ export class TaskRows {
     const name = document.createElement('h2');
     name.textContent = task.name;
     copy.append(name);
-    if (task.remark) {
-      const note = document.createElement('p');
-      note.className = 'checkin-remark';
-      note.textContent = task.remark;
-      note.title = task.remark;
-      copy.append(note);
-    }
     const meta = document.createElement('div');
     meta.className = 'checkin-meta';
     this.badge(panel, meta, task.enabled ? '已启用' : '已停用', task.enabled ? 'success' : 'neutral');
-    const status = task.isRunning ? 'running' : task.recentRun?.status ?? 'idle';
-    const appearance = runStatuses[status] ?? runStatuses.unknown!;
-    if (status !== 'idle') this.badge(panel, meta, appearance.label, appearance.tone);
-    this.badge(panel, meta, task.notification.enabled ? '通知已开启' : '通知已关闭', 'info');
+    const status = task.isRunning ? 'running' : (task.recentRun ?? task.runs?.[0])?.status ?? 'idle';
+    const appearance = runOutcome(status);
+    this.badge(panel, meta, appearance.label, appearance.tone);
     this.badge(
       panel,
       meta,
       () => `${Object.values(task.games).reduce((count, games) => count + games.length, 0)} ${panel.t('个游戏')}`, 'neutral'
     );
-    this.badge(
-      panel,
-      meta,
-      () => task.nextRunAt ? `${panel.t('下次')} ${this.date(task.nextRunAt)}` : panel.t('未安排下次运行'),
-      'info'
-    );
+    if (task.nextRunAt) this.badge(panel, meta, () =>
+      `${panel.t('下次')} ${runTime(task.nextRunAt!, panel.t.locale?.() ?? this.locale, true)}`, 'info');
     copy.append(meta);
     const feedback = document.createElement('span');
     feedback.setAttribute('role', 'status');
@@ -195,10 +132,18 @@ export class TaskRows {
     bindLocale(panel.t, signal, feedback, 'textContent', feedbackText);
     const actions = document.createElement('div');
     actions.className = 'checkin-task-actions';
-    actions.append(feedback);
+    const left = document.createElement('div');
+    left.className = 'checkin-footer-left';
+    const remark = task.remark.trim() ? taskRemark(task.remark, signal) : undefined;
+    left.append(feedback);
+    if (remark) left.append(remark);
+    const controls = document.createElement('div');
+    controls.className = 'checkin-footer-controls';
+    actions.append(left, controls);
     const synchronize = () => {
       feedbackText();
-      actions.querySelectorAll<UiElement<'nexus-icon-button'>>('nexus-icon-button').forEach(control => {
+      if (remark) remark.hidden = this.active.get(task.id) === 'run';
+      controls.querySelectorAll<UiElement<'nexus-icon-button'>>('nexus-icon-button').forEach(control => {
         control.disabled = this.active.has(task.id) || (task.isRunning && control.dataset.action !== 'delete');
       });
     };
@@ -222,17 +167,17 @@ export class TaskRows {
           this.rows.get(task.id)?.synchronize();
         }
       }); }, { signal });
-      actions.append(control);
+      controls.append(control);
     }
     head.append(handle, avatar, copy);
-    body.append(head, this.latest(panel, task, state, status, appearance), actions);
+    body.append(head, this.latest(panel, task, state, status, appearance, element), actions);
     element.append(body);
     synchronize();
     return { element, owner, fingerprint: '', synchronize };
   }
 
   private latest(
-    panel: Panel, task: CheckInTask, state: CheckInState, status: string, appearance: { label: string; tone: Tone; mark: string }
+    panel: Panel, task: CheckInTask, state: CheckInState, status: string, appearance: ReturnType<typeof runOutcome>, row: HTMLElement
   ): HTMLElement {
     const latest = document.createElement('div');
     latest.className = 'checkin-latest';
@@ -252,127 +197,153 @@ export class TaskRows {
 
     const content = document.createElement('div');
     content.className = 'checkin-outcomes';
-    const tiles = document.createElement('div');
-    tiles.className = 'checkin-game-strip';
-    const run = task.isRunning && task.recentRun?.status !== 'running' ? null : task.recentRun;
+    const games = document.createElement('div');
+    games.className = 'checkin-game-strip';
+    const configured = Object.entries(task.games).flatMap(([platform, codes]) =>
+      codes.map(code => ({ platform, code })));
+    const latestRun = task.recentRun ?? task.runs?.[0];
+    const run = task.isRunning && latestRun?.status !== 'running' ? undefined : latestRun;
+    const named = run ? run.results.length < 3 : configured.length <= 4;
     const counts = { success: 0, warning: 0, danger: 0 };
     if (run) {
       for (const result of run.results) {
-        const names = gameNames(state, result.platform, result.gameCode);
+        const { label, tone, mark } = gameOutcome(result);
+        if (tone === 'success' || tone === 'warning' || tone === 'danger') counts[tone]++;
         const key = `${result.platform}:${result.gameCode}`;
-        if (result.code === 'running' || result.code === 'pending') {
-          tiles.append(this.gameTile(panel, key, names, 'info', '•', result.code === 'pending' ? '等待签到' : '运行中'));
-          continue;
-        }
-        const uncertain = result.effectState === 'unknown' || result.code === 'cancelled' || result.code === 'not_executed';
-        const [tone, mark] = result.success ? ['success', '✓'] as const
-          : uncertain ? ['warning', '!'] as const : ['danger', '✕'] as const;
-        counts[tone]++;
-        tiles.append(this.gameTile(panel, key, names, tone, mark, result.message));
+        const names = gameNames(state, result.platform, result.gameCode);
+        games.append(this.gameChip(panel, key, names, tone, mark, label, named));
       }
     } else {
-      for (const [platform, games] of Object.entries(task.games))
-        for (const code of games)
-          tiles.append(this.gameTile(panel, `${platform}:${code}`, gameNames(state, platform, code), appearance.tone, appearance.mark, appearance.label));
+      for (const { platform, code } of configured) {
+        games.append(this.gameChip(panel, `${platform}:${code}`, gameNames(state, platform, code),
+          appearance.tone, appearance.mark, status === 'idle' ? '待签到' : appearance.label, named, status === 'idle'));
+      }
     }
-    if (tiles.childElementCount) content.append(tiles);
+    if (games.childElementCount) content.append(games);
+    const stats = document.createElement('div');
+    stats.className = 'checkin-outcome-stats';
     if (status === 'idle') {
-      const caption = document.createElement('span');
-      caption.className = 'checkin-outcome-stats';
-      bindLocale(panel.t, panel.signal, caption, 'textContent', () => {
-        caption.textContent = panel.t(appearance.label);
+      const label = configured.length ? '点击右下角立即运行测试签到' : '暂未配置签到游戏';
+      bindLocale(panel.t, panel.signal, stats, 'textContent', () => {
+        stats.textContent = panel.t(label);
       });
-      content.append(caption);
     }
     if (run) {
-      const stats = document.createElement('div');
-      stats.className = 'checkin-outcome-stats';
-      if (Object.values(counts).some(Boolean)) {
-        const bar = document.createElement('div');
-        bar.className = 'checkin-outcome-bar';
-        bar.setAttribute('role', 'img');
-        bindLocale(panel.t, panel.signal, bar, 'title', () => {
-          bar.title = `${panel.t('成功')} ${counts.success} · ${panel.t('警告')} ${counts.warning} · ${panel.t('失败')} ${counts.danger}`;
-          bar.setAttribute('aria-label', bar.title);
-        });
-        for (const [tone, count] of Object.entries(counts)) {
-          if (!count) continue;
-          const segment = document.createElement('span');
-          segment.dataset.tone = tone;
-          segment.style.flex = `${count} 1 0px`;
-          bar.append(segment);
-        }
-        stats.append(bar);
+      const bar = document.createElement('div');
+      bar.className = 'checkin-outcome-bar';
+      bar.setAttribute('role', 'img');
+      bindLocale(panel.t, panel.signal, bar, 'title', () => {
+        bar.title = `${panel.t('成功')} ${counts.success} · ${panel.t('警告')} ${counts.warning} · ${panel.t('失败')} ${counts.danger}`;
+        bar.setAttribute('aria-label', bar.title);
+      });
+      for (const [tone, count] of Object.entries(counts)) {
+        if (!count) continue;
+        const segment = document.createElement('span');
+        segment.dataset.tone = tone;
+        segment.style.flex = `${count} 1 0px`;
+        bar.append(segment);
       }
+      const total = document.createElement('span');
       const time = document.createElement('time');
       time.dateTime = run.completedAt || run.startedAt;
       bindLocale(panel.t, panel.signal, time, 'textContent', () => {
-        time.textContent = this.date(time.dateTime);
+        time.textContent = runTime(time.dateTime, panel.t.locale?.() ?? this.locale, true);
       });
-      stats.append(time);
-      content.append(stats);
+      total.append(`${counts.success}/${run.results.length} · `, time);
+      stats.append(bar, total);
     }
-    if (task.recentRun) content.append(this.record(panel, task.recentRun, state));
+    if (latestRun) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'checkin-records-button';
+      button.dataset.action = 'records';
+      button.setAttribute('aria-haspopup', 'dialog');
+      bindLocale(panel.t, panel.signal, button, 'textContent', () => {
+        button.textContent = `${panel.t('运行记录')} ▸`;
+        button.setAttribute('aria-label', panel.t('运行记录'));
+      });
+      button.addEventListener('click', () => {
+        this.records ??= openRunRecords(this.panel, task, state, button, row, () => {
+          this.records = undefined;
+        });
+      }, { signal: panel.signal });
+      stats.append(button);
+    }
+    if (status === 'idle' || stats.childElementCount) content.append(stats);
     latest.append(ring, content);
     return latest;
   }
 
-  private gameTile(panel: Panel, key: string, [platform, game]: [string, string], tone: Tone, mark: string, message: string): HTMLElement {
-    const tile = document.createElement('span');
-    tile.className = 'checkin-game-tile';
-    tile.dataset.game = key;
-    tile.dataset.tone = tone;
-    tile.tabIndex = 0;
-    tile.setAttribute('role', 'img');
-    tile.setAttribute('aria-label', game);
-    const initial = document.createElement('span');
-    initial.textContent = Array.from(game.trim())[0] || '–';
+  private gameChip(
+    panel: Panel, key: string, [platform, game]: [string, string], tone: Tone, mark: string,
+    message: string, named: boolean, idle?: boolean
+  ): HTMLElement {
+    const chip = document.createElement('span');
+    chip.className = named ? 'checkin-game-chip' : 'checkin-game-tile';
+    chip.dataset.game = key;
+    chip.dataset.tone = tone;
+    chip.tabIndex = 0;
+    chip.setAttribute('role', 'img');
+    chip.setAttribute('aria-label', game);
+    const name = document.createElement('span');
     const outcome = document.createElement('span');
     outcome.className = 'checkin-game-mark';
     outcome.textContent = mark;
+    if (named && !idle) chip.append(outcome);
+    chip.append(name);
+    if (!named && !idle) chip.append(outcome);
     const tooltip = document.createElement('nexus-tooltip') as UiElement<'nexus-tooltip'>;
-    tooltip.anchor = tile;
-    tile.append(initial, outcome, tooltip);
+    tooltip.anchor = chip;
+    chip.append(tooltip);
     bindLocale(panel.t, panel.signal, tooltip, 'content', () => {
+      name.textContent = named ? (idle ? `${game} · ${panel.t(message)}` : game) : Array.from(game.trim())[0] || '–';
       tooltip.content = `${platform} · ${game} · ${panel.t(message)}`;
     });
-    return tile;
-  }
-
-  private record(panel: Panel, run: CheckInRun, state: CheckInState): HTMLDetailsElement {
-    const details = document.createElement('details');
-    details.className = 'checkin-records';
-    details.append(recordSummary(panel, '运行记录'));
-    const item = document.createElement('div'), heading = document.createElement('div');
-    item.className = 'checkin-run';
-    heading.className = 'checkin-run-heading';
-    const time = document.createElement('time');
-    time.dateTime = run.completedAt || run.startedAt;
-    bindLocale(panel.t, panel.signal, time, 'textContent', () => {
-      time.textContent = this.date(time.dateTime);
-    });
-    heading.append(time);
-    const status = runStatuses[run.status] ?? runStatuses.unknown!;
-    this.badge(panel, heading, status.label, status.tone);
-    item.append(heading);
-    for (const result of run.results) {
-      const text = document.createElement('p');
-      text.textContent = [...gameNames(state, result.platform, result.gameCode), result.message].join(' · ');
-      item.append(text);
-    }
-    if (run.diagnostics?.length) {
-      const diagnostic = document.createElement('details'), raw = document.createElement('pre');
-      diagnostic.dataset.runId = run.id || run.startedAt;
-      raw.textContent = JSON.stringify(run.diagnostics, null, 2);
-      diagnostic.append(recordSummary(panel, '本次脱敏诊断'), raw);
-      item.append(diagnostic);
-    }
-    details.append(item);
-    return details;
+    return chip;
   }
 
   dispose(): void {
     for (const row of this.rows.values()) row.owner.abort();
     this.rows.clear();
   }
+}
+
+function taskRemark(text: string, signal: AbortSignal): HTMLElement {
+  const remark = document.createElement('div');
+  remark.className = 'checkin-remark';
+  remark.title = text;
+
+  const namespace = 'http://www.w3.org/2000/svg';
+  const icon = document.createElementNS(namespace, 'svg');
+  icon.setAttribute('viewBox', '0 0 16 16');
+  icon.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS(namespace, 'path');
+  path.setAttribute('d', 'M4.5 2.5h4.75l2.25 2.25v8.75h-7zM9 2.5V5h2.5M6.25 7.5h3.5m-3.5 2.25h3.5');
+  icon.append(path);
+
+  const viewport = document.createElement('div');
+  viewport.className = 'checkin-remark-viewport';
+  const track = document.createElement('span');
+  track.className = 'checkin-remark-track';
+  const original = document.createElement('span');
+  original.textContent = text;
+  const duplicate = document.createElement('span');
+  duplicate.className = 'checkin-remark-duplicate';
+  duplicate.textContent = text;
+  duplicate.setAttribute('aria-hidden', 'true');
+  track.append(original, duplicate);
+  viewport.append(track);
+  remark.append(icon, viewport);
+
+  const observer = new ResizeObserver(() => {
+    const width = viewport.clientWidth;
+    const overflowing = width > 0 && original.scrollWidth > width;
+    viewport.classList.toggle('scrolling', overflowing);
+    if (overflowing) viewport.tabIndex = 0;
+    else viewport.removeAttribute('tabindex');
+  });
+  observer.observe(viewport);
+  observer.observe(original);
+  signal.addEventListener('abort', () => observer.disconnect(), { once: true });
+  return remark;
 }

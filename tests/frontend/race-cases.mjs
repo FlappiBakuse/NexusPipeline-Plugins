@@ -37,9 +37,14 @@ async function mountCheckin(page, delayed = false, withTasks = false, deferredSm
       fields: { tajiduo: { configured: false, fieldGeneration: generation } } });
     const state = {revision:1,timeZoneId:'UTC',notificationTasks:[],tasks:[],
       platforms:[{id:'tajiduo',name:'塔吉多',games:[],browserLogin:{ready:true,status:'ready'}}]};
-    if(withTasks)state.tasks=['one','two'].map(id=>({id,name:id,remark:'',enabled:true,games:{},schedules:[],
-      notification:{enabled:false,notificationTaskIds:[]},isRunning:false,nextRunAt:null,
-      recentRun:{status:'completed',startedAt:'2026-10-24T00:00:00Z',results:[],diagnostics:[{code:'fixture'}]}}));
+    if (withTasks) {
+      const recentRun = { id: 'latest', status: 'failed', startedAt: '2026-10-24T00:00:00Z', results: [] };
+      const previousRun = { status: 'success', startedAt: '2026-10-23T00:00:00Z', results: [],
+        diagnostics: [{ code: 'fixture' }] };
+      state.tasks = ['one', 'two'].map(id => ({ id, name: id, remark: '', enabled: true, games: {}, schedules: [],
+        notification: { enabled: false, notificationTaskIds: [] }, isRunning: false, nextRunAt: null,
+        recentRun, runs: [recentRun, previousRun] }));
+    }
     window.checkinState=state;
     const ports = {
       readState:async()=>window.checkinState,
@@ -233,35 +238,85 @@ export async function runRaceCases({page,test}) {
     if(await page.locator('.checkin-editor').count()||!await page.evaluate(()=>window.closedSessions.includes('editor-a')
       &&window.loginSignal.aborted&&window.loginInput.value===''))throw Error('Parent close kept its login owner or secret');
   });
-  await test('checkin state updates preserve row focus and expansion',async()=>{
-    await mountCheckin(page,false,true);
-    await page.locator('li[data-item-id="one"]').waitFor();
-    await page.evaluate(()=>{
-      const row=document.querySelector('li[data-item-id="one"]');
-      row.querySelector('details').open=true;
-      row.querySelector('nexus-icon-button[data-action=edit]').focus();
-      window.rowState=()=>{
-        const current=document.querySelector('li[data-item-id="one"]');
-        const edit=current.querySelector('nexus-icon-button[data-action=edit]');
-        return current.querySelector('details').open&&document.activeElement===edit;
-      };
-    });
-    await page.evaluate(() => window.publishCheckinState());
-    if(!await page.evaluate(()=>window.rowState()))throw Error('Unchanged state reset the row');
-    await page.evaluate(()=>{
-      window.checkinState={...window.checkinState,revision:2,tasks:window.checkinState.tasks.map(task=>task.id==='two'?{...task,name:'changed-two'}:task)};
+  await test('checkin state updates preserve row focus and run records expansion', async () => {
+    await mountCheckin(page, false, true);
+    const row = page.locator('li[data-item-id="one"]');
+    const edit = row.locator('nexus-icon-button[data-action="edit"]');
+    const publish = (revision, id, changes) => page.evaluate(({ revision, id, changes }) => {
+      if (id) window.checkinState = { ...window.checkinState, revision,
+        tasks: changes === null ? window.checkinState.tasks.filter(task => task.id !== id)
+          : window.checkinState.tasks.map(task => task.id === id ? { ...task, ...changes } : task) };
       window.publishCheckinState();
-    });
-    await page.getByText(/changed-two/).waitFor();
-    if(!await page.evaluate(()=>window.rowState()))throw Error('Another row update reset selection');
-    await page.evaluate(()=>{
-      document.querySelector('li[data-item-id="one"]').dispatchEvent(new Event('dragstart',{bubbles:true}));
-      window.checkinState={...window.checkinState,revision:3,tasks:window.checkinState.tasks.map(task=>task.id==='one'?{...task,name:'changed-one'}:task)};
-      window.publishCheckinState();
-    });
-    if(await page.getByText(/changed-one/).count())throw Error('State update replaced an active drag row');
-    await page.evaluate(()=>document.querySelector('li[data-item-id="one"]').dispatchEvent(new Event('dragend',{bubbles:true})));
-    await page.getByText(/changed-one/).waitFor();
-    if(!await page.evaluate(()=>window.rowState()))throw Error('Changed row lost focus or expansion');
+    }, { revision, id, changes });
+    const editFocused = () => edit.evaluate(element => element.matches(':focus-within'));
+
+    await edit.focus();
+    await publish(1);
+    if (!await editFocused()) throw Error('Unchanged state reset row focus');
+    await publish(2, 'two', { name: 'changed-two' });
+    await page.getByText('changed-two', { exact: true }).waitFor();
+    if (!await editFocused()) throw Error('Another row update reset row focus');
+
+    await row.dispatchEvent('dragstart');
+    await publish(3, 'one', { name: 'changed-one' });
+    if (await row.getByText('changed-one', { exact: true }).count()) throw Error('State update replaced an active drag row');
+    await row.dispatchEvent('dragend');
+    await row.getByText('changed-one', { exact: true }).waitFor();
+    if (!await editFocused()) throw Error('Changed row lost focus after the drag');
+
+    const startedAt = '2026-10-24T00:00:00Z';
+    const running = { id: 'latest', status: 'running', startedAt, results: [] };
+    const earlier = { status: 'success', startedAt: '2026-10-23T00:00:00Z', results: [],
+      diagnostics: [{ code: 'fixture' }] };
+    await publish(4, 'one', { isRunning: true, recentRun: running, runs: [running, earlier] });
+    await row.locator('.checkin-status-ring[data-status="running"]').waitFor();
+    const trigger = row.getByRole('button', { name: '运行记录', exact: true });
+    await trigger.click();
+    const modal = page.locator('.checkin-records-modal');
+    const dialog = modal.getByRole('dialog');
+    await dialog.waitFor();
+    const runs = modal.locator('.checkin-record-run');
+    const latest = runs.first().locator(':scope > summary');
+    const previous = runs.nth(1).locator(':scope > summary');
+    await latest.press('Enter');
+    await previous.press('Enter');
+    const expansion = () => runs.evaluateAll(items => items.map(item => item.open).join(','));
+    if (await expansion() !== 'false,true') throw Error('Previous run did not open');
+
+    const diagnostics = runs.nth(1).locator('.checkin-record-diagnostic > summary');
+    await diagnostics.press('Enter');
+    const before = await diagnostics.elementHandle();
+    await latest.getByText('运行中', { exact: true }).waitFor();
+
+    const finished = { ...running, status: 'failed', completedAt: '2026-10-24T00:01:00Z',
+      results: [{ platform: 'tajiduo', gameCode: 'fixture-game', success: false, message: 'fixture failure' }] };
+    const refreshedEarlier = { ...earlier, diagnostics: [{ code: 'updated-fixture' }] };
+    await publish(5, 'one', { name: 'refreshed-one', isRunning: false, recentRun: finished,
+      runs: [finished, refreshedEarlier] });
+    await row.getByText('refreshed-one', { exact: true }).waitFor();
+    if (await modal.evaluate(element => element.title) !== '运行记录 · refreshed-one' ||
+        !await latest.getByText('全部失败', { exact: true }).isVisible())
+      throw Error('The open records dialog kept the old task title or run outcome');
+    await latest.getByText('0/1', { exact: true }).waitFor();
+    if (!await dialog.isVisible() || await expansion() !== 'false,true' ||
+        !await before.evaluate(element => element.parentElement.open && document.activeElement === element) ||
+        !(await runs.nth(1).locator('pre').textContent()).includes('updated-fixture'))
+      throw Error('Refreshing the task reset the expanded run, diagnostic disclosure or keyboard focus');
+
+    await modal.locator('.checkin-records-footer').getByRole('button', { name: '关闭', exact: true }).click();
+    await modal.waitFor({ state: 'detached' });
+    if (!await trigger.evaluate(element => document.activeElement === element))
+      throw Error('Closing records did not restore focus to the refreshed row trigger');
+
+    await trigger.click();
+    await dialog.waitFor();
+    await publish(6, 'one', null);
+    await row.waitFor({ state: 'detached' });
+    await modal.waitFor({ state: 'detached' });
+    const otherTrigger = page.locator('li[data-item-id="two"]').getByRole('button', { name: '运行记录', exact: true });
+    await otherTrigger.click();
+    await modal.getByRole('dialog', { name: '运行记录 · changed-two' }).waitFor();
+    await modal.locator('.checkin-records-footer').getByRole('button', { name: '关闭', exact: true }).click();
+    await modal.waitFor({ state: 'detached' });
   });
 }

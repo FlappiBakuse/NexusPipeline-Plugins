@@ -1,0 +1,161 @@
+.checkin-records-modal {
+  --nx-modal-title-size: 16px;
+  --nx-action-height: 34px;
+}
+.checkin-records-body {
+  display: grid;
+  gap: 10px;
+}
+.checkin-record-run {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--nx-color-border);
+  border-radius: var(--nx-radius-md);
+  background: var(--content-card);
+}
+.checkin-record-run summary {
+  cursor: pointer;
+}
+.checkin-record-run > summary,
+.checkin-record-diagnostic > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  list-style: none;
+}
+.checkin-record-run summary::-webkit-details-marker {
+  display: none;
+}
+.checkin-record-run > summary {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding: 11px 13px;
+  background: var(--muted-soft);
+}
+.checkin-record-run summary:focus-visible {
+  outline: 2px solid var(--nx-color-accent);
+  outline-offset: -2px;
+}
+.checkin-record-left,
+.checkin-record-right,
+.checkin-record-game {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.checkin-record-left {
+  gap: 8px;
+}
+.checkin-record-right {
+  margin-inline-start: auto;
+}
+.checkin-record-left time {
+  font-size: 13px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.checkin-record-index,
+.checkin-record-mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  border-radius: 50%;
+}
+.checkin-record-index {
+  width: 20px;
+  height: 20px;
+  background: var(--accent-soft);
+  color: var(--nx-color-accent);
+  font-size: 11px;
+  font-weight: 700;
+}
+.checkin-record-badge {
+  display: inline-flex;
+  align-items: center;
+  min-height: 20px;
+  padding: 0 7px;
+  border: 1px solid var(--nx-color-border);
+  border-radius: var(--nx-radius-pill);
+  background: var(--checkin-fill, color-mix(in srgb, var(--checkin-tone) 12%, var(--content-card)));
+  color: var(--checkin-tone);
+  font-size: 11px;
+  font-weight: 600;
+}
+.checkin-record-badge:not([data-tone='neutral']) {
+  border-color: transparent;
+}
+.checkin-record-right > nexus-icon,
+.checkin-record-diagnostic > summary > nexus-icon {
+  flex: none;
+  color: var(--nx-color-accent);
+}
+.checkin-record-run[open] > summary .checkin-record-right > nexus-icon,
+.checkin-record-diagnostic[open] > summary > nexus-icon {
+  rotate: 90deg;
+}
+.checkin-record-games {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  border-block-start: 1px solid var(--nx-color-border);
+  list-style: none;
+}
+.checkin-record-games > li {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+  padding: 9px 13px;
+  overflow-wrap: anywhere;
+}
+.checkin-record-games > li + li {
+  border-block-start: 1px solid var(--nx-color-border);
+}
+.checkin-record-mark {
+  width: 18px;
+  height: 18px;
+  margin-block-start: 1px;
+  background: var(--checkin-fill, color-mix(in srgb, var(--checkin-tone) 12%, var(--content-card)));
+  color: var(--checkin-tone);
+  font-size: 10px;
+  font-weight: 800;
+}
+.checkin-record-game {
+  font-size: 13px;
+}
+.checkin-record-games p {
+  margin: 2px 0 0;
+  color: var(--nx-color-muted);
+  font-size: 12px;
+}
+.checkin-record-diagnostic {
+  padding: 8px 13px;
+  border-block-start: 1px dashed var(--nx-color-border);
+  background: var(--muted-soft);
+  color: var(--nx-color-accent);
+  font-size: 12px;
+  font-weight: 600;
+}
+.checkin-record-diagnostic pre {
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  overflow: auto;
+  border: 1px solid var(--nx-color-border);
+  border-radius: var(--nx-radius-sm);
+  background: var(--content-card);
+  color: var(--nx-color-text);
+  font: 400 11px/1.5 monospace;
+}
+.checkin-records-footer[slot='footer'] {
+  flex: 1;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  color: var(--nx-color-muted);
+  font-size: 11px;
+}
+.checkin-records-footer[slot='footer'] > nexus-button {
+  margin-inline-start: auto;
+  min-width: 0;
+}
