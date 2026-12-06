@@ -34,11 +34,11 @@ function discover(extension, files, purpose) {
   return discoveryRunner(extension)(files, purpose);
 }
 
-function discoveryRunner(extension, observeList = () => {}) {
+function discoveryRunner(extension, observeList, observeRead) {
   let entries, files;
   const context = vm.createContext({
     nexusListSource(relative) {
-      observeList(relative);
+      observeList?.(relative);
       let parent = '';
       for (const name of relative ? relative.split('/') : []) {
         assert.equal(entries.get(parent)?.get(name), 'directory', 'Only observed exact directory names may be listed');
@@ -47,6 +47,7 @@ function discoveryRunner(extension, observeList = () => {}) {
       return JSON.stringify([...(entries.get(relative) || [])].map(([name, kind]) => ({ name, kind })));
     },
     nexusReadSource(relative) {
+      observeRead?.(relative);
       assert.ok(Object.hasOwn(files, relative));
       const file = files[relative];
       return Buffer.isBuffer(file) ? new TextDecoder('utf-8', { fatal: true }).decode(file) : file;
@@ -143,26 +144,51 @@ for (const [extension, app, task, version, origin, sourcePaths] of [
   ['okww', 'ok-ww', 'DailyTask', 'v3.8.14', 'ok-oldking/ok-ww-update2.git',
     ['requirements.txt', 'config.py', 'src/task/DailyTask.py']]
 ]) {
-  test(extension + ' binds installed working directory and single account task', () => {
-    const directory = 'data/apps/' + app + '/working/configs/';
-    const bindings = { main: directory + task + '.json', devices: directory + 'devices.json' };
-    if (extension === 'oknte') bindings['routine-configs'] = directory + 'DailyRoutineTaskConfigs.json';
-    const files = Object.fromEntries(Object.values(bindings).map(file => [file, '{}']));
-    files[app + '.exe'] = '';
-    const layout = 'data/apps/' + app + '/';
-    const appJson = { installed: true, current_version: version, current_profile: 'China',
-      profiles: [{ name: 'China', main_script: 'main.py', git_url: 'https://cnb.cool/' + origin }] };
-    files[layout + 'app.json'] = JSON.stringify(appJson);
-    for (const path of sourcePaths) for (const directory of ['working/', 'repo/']) files[layout + directory + path] = 'verified assignment';
-    if (extension === 'oknte') files[directory + 'CoffeeTask.json'] = '{}';
-    const result = discover(extension, files); assert.equal(result.candidates.length, 1);
+  const layout = 'data/apps/' + app + '/';
+  const directory = layout + 'working/configs/';
+  const bindings = { main: directory + task + '.json', devices: directory + 'devices.json' };
+  if (extension === 'oknte') bindings['routine-configs'] = directory + 'DailyRoutineTaskConfigs.json';
+  const files = Object.fromEntries(Object.values(bindings).map(file => [file, '{}']));
+  files[app + '.exe'] = '';
+  const appJson = { installed: true, current_version: version, current_profile: 'China',
+    profiles: [{ name: 'China', main_script: 'main.py', git_url: 'https://cnb.cool/' + origin }] };
+  files[layout + 'app.json'] = JSON.stringify(appJson);
+  for (const path of sourcePaths) for (const directory of ['working/', 'repo/']) files[layout + directory + path] = 'verified assignment';
+  if (extension === 'oknte') files[directory + 'CoffeeTask.json'] = '{}';
+
+  test(extension + ' discovers the daily candidate with one listing per required directory', () => {
+    const lists = [];
+    const run = discoveryRunner(extension, path => lists.push(path));
+    const result = run(files); assert.equal(result.candidates.length, 1);
     const [candidate] = result.candidates;
+    assert.equal(candidate.candidateId, 'daily');
+    assert.equal(candidate.title, '单账号日常');
+    assert.equal(candidate.executable, app + '.exe');
     assert.deepEqual(candidate.arguments, ['-u', 'manual', '-t', task, '-e']);
-    assert.deepEqual(discover(extension, { ...files, [layout + 'app.json']: JSON.stringify({ ...appJson, current_version: 'v99.0' }) }).candidates, []);
+    assert.deepEqual(candidate.logPaths, [layout + 'working/logs/ok-script.log']);
+    assert.deepEqual(resourcePaths(candidate), Object.entries(bindings).sort());
+    assert.ok(candidate.resources.every(resource => resource.syntax === 'json'));
+    const branches = extension === 'oknte' ? ['src', 'src/tasks', 'src/tasks/daily'] : ['src', 'src/task'];
+    assert.deepEqual(lists.splice(0).sort(), ['', 'data', 'data/apps', layout.slice(0, -1),
+      ...['repo', 'working'].flatMap(branch => [layout + branch, ...branches.map(dir => layout + branch + '/' + dir)]),
+      directory.slice(0, -1)].sort());
+    const outdated = run({ ...files, [layout + 'app.json']: JSON.stringify({ ...appJson, current_version: 'v99.0' }) });
+    assert.deepEqual(outdated.candidates, []);
+    assert.deepEqual(outdated.diagnostics, [extension + '_runtime_profile_unverified']);
+    assert.deepEqual(lists, ['', 'data', 'data/apps', layout.slice(0, -1)]);
+    const reads = [];
+    const incompleteRuntime = { ...files };
+    delete incompleteRuntime[layout + 'repo/' + sourcePaths.at(-1)];
+    const incomplete = discoveryRunner(extension, undefined, path => reads.push(path))(incompleteRuntime);
+    assert.deepEqual(incomplete.candidates, []);
+    assert.deepEqual(incomplete.diagnostics, [extension + '_runtime_working_source_unverified']);
+    assert.deepEqual(reads, [layout + 'app.json']);
+  });
+
+  test(extension + ' rejects altered code and missing required configuration', () => {
     const changed = discover(extension, { ...files, [layout + 'working/' + sourcePaths[1]]: 'different code' });
     assert.deepEqual(changed.candidates, []);
     assert.deepEqual(changed.diagnostics, [extension + '_runtime_working_source_unverified']);
-    assert.deepEqual(resourcePaths(candidate), Object.entries(bindings).sort());
     for (const file of Object.values(bindings)) {
       const incomplete = { ...files };
       delete incomplete[file];

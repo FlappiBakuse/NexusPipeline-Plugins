@@ -9,10 +9,12 @@ function okScriptInstallation(directory, extensionId, version, origins, inputs) 
   if (app.installed !== true || app.current_version !== version || profiles.length !== 1 ||
       !Object.prototype.hasOwnProperty.call(origins, profile?.name) || profile.git_url !== origins[profile.name] || profile.main_script !== 'main.py')
     return extensionId + '_runtime_profile_unverified';
-  for (const input of inputs) {
-    const working = directory + '/working/' + input, repository = directory + '/repo/' + input;
-    if (!sourceExists(working, 'file') || !sourceExists(repository, 'file') || nexusReadSource(working) !== nexusReadSource(repository))
+  const pairs = inputs.map(input => [directory + '/working/' + input, directory + '/repo/' + input]);
+  for (const [working, repository] of pairs)
+    if (!sourceExists(working, 'file') || !sourceExists(repository, 'file'))
       return extensionId + '_runtime_working_source_unverified';
-  }
+  for (const [working, repository] of pairs)
+    if (nexusReadSource(working) !== nexusReadSource(repository))
+      return extensionId + '_runtime_working_source_unverified';
   return null;
 }
