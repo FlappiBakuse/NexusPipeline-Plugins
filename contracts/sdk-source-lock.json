@@ -1,13 +1,13 @@
 {
   "sdkVersion": "0.1.0",
-  "contractFingerprint": "296d8371fe8c9d2578ed0780d086a11d1f7407166ca410222f7f446159aacb0b",
+  "contractFingerprint": "ec774e87eb2f7cd11dae3f061155b2fea6cf970a6ddbca6994c0632f77101a5d",
   "sourceMode": "local-uncommitted",
   "sourceCommit": null,
   "sourceTree": null,
-  "sourceSnapshotHash": "e75ca50c54456194a670b56c9de41551871ead5c7ca338f6b13b0dec717f7a76",
-  "sourceManifestSha256": "e75ca50c54456194a670b56c9de41551871ead5c7ca338f6b13b0dec717f7a76",
+  "sourceSnapshotHash": "8390e896dbd6807733291fc1a7e20d2e1cd73087bc3ea7c136511f969d5b6bdf",
+  "sourceManifestSha256": "8390e896dbd6807733291fc1a7e20d2e1cd73087bc3ea7c136511f969d5b6bdf",
   "sourceManifestAlgorithm": "nexus-source-manifest-sha256-v1-lf",
-  "dotnetPackageSha256": "fe68a02f2fbbfc30a6c28a72c4d705a2066a41670ea637e5b6273687cdc4236d",
-  "consumerReceiptSha256": "23d8228381e51b5501e7c4bd89f84b7196f765191d0b19a8a98b825bcc6a5d2c",
+  "dotnetPackageSha256": "56aad416d6efc93b0f29d8141b3dd3e1f8d3d7b56ac47ddf81d71685a52322e4",
+  "consumerReceiptSha256": "e6bf77b9aace56723fd19e068a3e532d22968e4fb473e0bff621e1e3e6c1c1e2",
   "publication": "local-only-unpublished"
 }
