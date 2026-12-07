@@ -16,14 +16,10 @@ internal static class EmulatorSelection
         if (!supportsAndroid) throw new EmulatorFailure("emulator_script_android_unsupported");
         if (sources.Count > 128 || sources.Select(source => source.Installation.Id).Distinct(StringComparer.Ordinal).Count() != sources.Count)
             throw new EmulatorFailure("emulator_installations_ambiguous");
-        var matches = new List<(EmulatorInstallation Installation, EmulatorInstance Instance)>();
-        foreach (var source in sources)
-        {
-            source.Installation.Validate();
-            foreach (var instance in source.Enumeration.Instances)
-                if (Identity(source.Installation, instance) == selectedId) matches.Add((source.Installation, instance));
-        }
-        if (matches.Count != 1) throw new EmulatorFailure(matches.Count == 0 ? "emulator_instance_deleted" : "emulator_instance_ambiguous");
+        var instances = sources.SelectMany(source => source.Enumeration.Instances.Select(instance =>
+            (source.Installation, Instance: instance))).ToArray();
+        var matches = instances.Where(row => Identity(row.Installation, row.Instance) == selectedId).ToArray();
+        if (matches.Length != 1) throw new EmulatorFailure(matches.Length == 0 ? "emulator_instance_deleted" : "emulator_instance_ambiguous");
         var chosen = matches[0];
         if (chosen.Installation.Adb is null) throw new EmulatorFailure("emulator_bundled_adb_missing");
         if (chosen.Instance.CandidatePorts.Count == 0) throw new EmulatorFailure("emulator_adb_mapping_missing");
@@ -31,14 +27,12 @@ internal static class EmulatorSelection
         endpoint = EmulatorPaths.Endpoint(endpoint ?? "127.0.0.1:" + chosen.Instance.CandidatePorts[0].ToString(CultureInfo.InvariantCulture));
         var port = EmulatorPaths.Port(endpoint);
         if (!chosen.Instance.CandidatePorts.Contains(port)) throw new EmulatorFailure("emulator_endpoint_mismatch");
-        if (sources.SelectMany(source => source.Enumeration.Instances.Select(instance => (source.Installation, Instance: instance)))
-            .Count(row => row.Instance.CandidatePorts.Contains(port)) != 1) throw new EmulatorFailure("emulator_endpoint_ambiguous");
+        if (instances.Count(row => row.Instance.CandidatePorts.Contains(port)) != 1) throw new EmulatorFailure("emulator_endpoint_ambiguous");
         var proof = Fingerprint(chosen.Installation, chosen.Instance, endpoint);
         return new(selectedId, chosen.Installation, chosen.Instance, endpoint, proof);
     }
     internal static string Fingerprint(EmulatorInstallation installation, EmulatorInstance instance, string endpoint)
     {
-        installation.Validate();
         return Hash(new { format = "nexus.emulator.target", version = 1, installation.Id, Vendor = EmulatorVendors.EvidenceCode(installation.Vendor), installation.RootPath, installation.RootPhysicalId,
             installation.Control, installation.Adb, Configurations = installation.Configurations.OrderBy(config => config.Id, StringComparer.Ordinal)
                 .Select(config => new { config.Id, config.RelativePath, config.PhysicalId, config.Sha256, config.Revision }),

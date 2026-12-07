@@ -24,7 +24,7 @@ internal sealed class EmulatorSession(IEmulatorHost host, EmulatorTarget target)
                     throw new EmulatorFailure("emulator_launch_failed");
             }
             cancellationToken.ThrowIfCancellationRequested();
-            adb = await host.ConnectAsync(target, cancellationToken); Validate(adb);
+            adb = await host.ConnectAsync(target, cancellationToken);
             await ProbeAsync(cancellationToken); return adb;
         }
         finally { gate.Release(); }
