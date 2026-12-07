@@ -1,7 +1,7 @@
 namespace NexusPipeline.Extensions.GameActivities;
 
 internal sealed record ActivityDocument(long Revision, ReadOnlyMemory<byte> Json);
-internal sealed record ActivityDocumentCommit(Guid OperationId, long Revision, string Sha256, bool IsNew);
+internal sealed record ActivityDocumentCommit(long Revision, bool IsNew);
 internal interface IActivityDocuments
 {
     ValueTask<ActivityDocument?> ReadAsync(string name, CancellationToken cancellationToken);
@@ -22,19 +22,14 @@ internal sealed record ActivityRefreshControl
     public ActivityManualRequest[] Requests { get; init; } = [];
 }
 
-internal sealed class ActivityRefreshOperation(Guid id, long generation)
+internal sealed class ActivityRefreshOperation
 {
-    internal Guid Id { get; } = id;
-    internal long Generation { get; } = generation;
-    internal string Status { get; set; } = "queued";
+    internal string Status { get; set; } = "running";
     internal int Checked { get; set; }
     internal int Changed { get; set; }
     internal int Failed { get; set; }
-    internal DateTimeOffset CreatedAt { get; init; }
-    internal Task? Worker { get; set; }
     internal Queue<ActivitySource> Pending { get; } = new();
     internal HashSet<string> FeedIds { get; } = new(StringComparer.Ordinal);
-    internal bool Accepting { get; set; } = true;
 }
 
 internal sealed class ActivityCachedSource(ActivitySource source)
@@ -42,6 +37,7 @@ internal sealed class ActivityCachedSource(ActivitySource source)
     internal ActivitySource Source { get; } = source;
     internal long Revision { get; set; }
     internal ActivityCache Cache { get; set; } = new() { FeedId = source.Id };
+    internal bool Loaded { get; set; }
     internal bool Unsupported { get; set; }
     internal DateTimeOffset RetryAt { get; set; }
 }

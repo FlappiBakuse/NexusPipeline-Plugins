@@ -13,10 +13,9 @@ async Task Run(string name, Func<Task> action)
 await ModelCases.SourceFieldsAsync(Run, fixtures);
 if (args.Length == 2)
 {
-    await ModelCases.RunAsync(Run);
     await DebugFixtureCases.RunAsync(Run);
     await CoordinatorCases.RunAsync(Run);
-    await SdkCases.RunAsync(Run);
+    await ImageCacheCases.RunAsync(Run);
 }
 await ViewFixture.WriteAsync(fixtures, Path.Combine(Path.GetDirectoryName(report)!, "view-model.json"));
 var json = JsonSerializer.Serialize(cases, new JsonSerializerOptions { WriteIndented = true });

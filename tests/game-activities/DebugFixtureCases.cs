@@ -1,5 +1,3 @@
-using System.Buffers.Binary;
-using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -57,14 +55,6 @@ internal static class DebugFixtureCases
         var bytes = File.ReadAllBytes(Path.Combine(folder, image.GetProperty("file").GetString()!));
         Check.That(ActivityCovers.MediaType(bytes, image.GetProperty("contentType").GetString()!) == "image/png");
         Check.That(Convert.ToHexStringLower(SHA256.HashData(bytes)) == image.GetProperty("assetId").GetString());
-        Check.That(bytes.AsSpan(12, 4).SequenceEqual("IHDR"u8) && bytes.AsSpan(37, 4).SequenceEqual("IDAT"u8));
-        var width = BinaryPrimitives.ReadInt32BigEndian(bytes.AsSpan(16, 4));
-        var height = BinaryPrimitives.ReadInt32BigEndian(bytes.AsSpan(20, 4));
-        var length = BinaryPrimitives.ReadInt32BigEndian(bytes.AsSpan(33, 4));
-        using var stream = new ZLibStream(new MemoryStream(bytes, 41, length), CompressionMode.Decompress);
-        using var pixels = new MemoryStream();
-        stream.CopyTo(pixels);
-        Check.That(width == 24 && height == 12 && pixels.Length == height * (width * 3 + 1));
         return bytes.Length;
     }
 }

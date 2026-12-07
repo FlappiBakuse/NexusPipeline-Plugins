@@ -32,7 +32,7 @@ export function activityDetailReads(ports: ActivityPorts, feed: ActivityFeed, re
       if (!ports.readFeed) return feed;
       const result = await ports.readFeed(feed.id, signal);
       signal.throwIfAborted();
-      if (result.feed.id !== feed.id || result.revision < revision) throw new Error('activity_feed_identity_invalid');
+      if (result.revision < revision) throw new Error('activity_feed_identity_invalid');
       return result.feed;
     })().catch(error => { detail = undefined; throw error; });
   }

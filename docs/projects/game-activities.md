@@ -27,4 +27,4 @@
 ## 验证入口
 
 - **后端组件**：`tests/game-activities/verify.py`（接收 SDK 回执、共享缓存与仓外输出，可选 `--source-fields` 校验仓外官方 JSON），实编产品源码与真实 SDK 包，以受控 Host ports 覆盖源字段、时间、配置、缓存、并发、图片、DTO 派发与 scope 清理。
-- **前端浏览器**：`tests/game-activities/browser.mjs` 组合公共控件、SDK `ExtensionScope`、生产 `createFrontend` 与真实后端 DTO（受控传输夹具），验证订阅 CAS/取消、未订阅进度恢复、未知时间、无公告外链、图片 release、360 px 窄屏与隐藏停轮询。
+- **前端浏览器**使用 `tests/frontend/fixture.mjs --extension game-activities` 验证轮播、详情、订阅设置和封面布局。

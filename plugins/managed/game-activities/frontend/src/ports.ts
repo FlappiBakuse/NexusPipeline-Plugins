@@ -1,6 +1,5 @@
 import type { FrontendTransport } from '@nexuspipeline/extension-sdk';
-import { createIdentity } from '../../../frontend-ui/src/transport-invalidations.js';
-import { transportInvalidations } from '../../../frontend-ui/src/transport-invalidations.js';
+import { createIdentity, subscribeState, transportInvalidations } from '../../../frontend-ui/src/transport-invalidations.js';
 
 export interface TimePoint {
   readonly instantUtc: string | null;
@@ -83,39 +82,29 @@ export interface ActivityPorts {
 
 export function transportPorts(transport: FrontendTransport): ActivityPorts {
   const invalidations = transportInvalidations(transport);
-  const decode = (input: unknown): ActivityState => {
-    const state = input as ActivityState;
-    if (!state || !Number.isSafeInteger(state.revision) || !Number.isSafeInteger(state.settingsRevision) ||
-      !Array.isArray(state.feeds) || !Array.isArray(state.selectedFeedIds) ||
-      state.gameOrder !== undefined && !Array.isArray(state.gameOrder) || state.feeds.some(feed =>
-        !feed || typeof feed.id !== 'string' || typeof feed.game !== 'string' || typeof feed.server !== 'string' ||
-        typeof feed.enabled !== 'boolean' || typeof feed.overview?.title !== 'string' ||
-        feed.events != null && !Array.isArray(feed.events))) throw new Error('activity_state_invalid');
-    return { ...state, feeds: state.feeds.map(feed => ({ ...feed, events: feed.events ?? [] })) };
+  const decode = (state: ActivityState): ActivityState =>
+    ({ ...state, feeds: state.feeds.map(feed => ({ ...feed, events: feed.events ?? [] })) });
+  const readImage = async (operation: string, id: string, signal: AbortSignal): Promise<Blob> => {
+    const image = await transport.image(operation, id, signal);
+    try { return image.blob.slice(0, image.blob.size, image.blob.type); }
+    finally { image.release(); }
   };
   const readState = async (signal: AbortSignal): Promise<ActivityState> => {
     const value = await transport.invoke('read-state', {}, signal);
-    signal.throwIfAborted(); return decode(value);
+    signal.throwIfAborted(); return decode(value as ActivityState);
   };
 
   return {
     readState,
     async readSettingsResult(operationId, signal) {
       const result = await transport.invoke('read-settings-result', { operationId }, signal) as { operationId: string; committed: boolean };
-      if (result.operationId !== operationId || typeof result.committed !== 'boolean') throw Error('activity_result_unbound');
       return result.committed;
     },
     async readFeed(feedId, signal) {
       const result = await transport.invoke('read-feed', { feedId }, signal) as { revision: number; feed: ActivityFeed };
-      if (!Number.isSafeInteger(result?.revision) || result.feed?.id !== feedId || !result.feed.enabled ||
-        result.feed.events != null && !Array.isArray(result.feed.events)) throw new Error('activity_feed_identity_invalid');
       return { revision: result.revision, feed: { ...result.feed, events: result.feed.events ?? [] } };
     },
-    async readCachedCover(id, signal) {
-      const image = await transport.image('read-cached-cover', id, signal);
-      try { return image.blob.slice(0, image.blob.size, image.blob.type); }
-      finally { image.release(); }
-    },
+    readCachedCover: (id, signal) => readImage('read-cached-cover', id, signal),
     async saveSettings(state, signal, id?: string) {
       if (id === undefined) id = createIdentity();
       if (!Number.isSafeInteger(state.settingsRevision)) throw new Error('activity_settings_revision_required');
@@ -128,49 +117,15 @@ export function transportPorts(transport: FrontendTransport): ActivityPorts {
         formatVersion: 1, selectedGames: selected, gameOrder: state.gameOrder,
         progressions: state.progressions, rotationSeconds: state.rotationSeconds, pauseOnInteraction: true
       } }, signal, id);
-      try { signal.throwIfAborted(); return decode(result); }
+      try { signal.throwIfAborted(); return decode(result as ActivityState); }
       catch (error) { throw Object.assign(error instanceof Error ? error : new Error('activity_save_outcome_unknown'), { uncertain: true }); }
     },
     refreshAll: signal => invalidations.useReply(async () => {
       const value = await transport.invoke('refresh-all', {}, signal, createIdentity());
       signal.throwIfAborted();
-      return decode(value);
+      return decode(value as ActivityState);
     }),
-    async readCover(id, signal) {
-      const image = await transport.image('read-cover', id, signal);
-      try { return image.blob.slice(0, image.blob.size, image.blob.type); }
-      finally { image.release(); }
-    },
-    subscribe(listener, readFailed) {
-      const controller = new AbortController();
-      let reading = false, again = false, stale = false;
-      let publishedRevision: number | undefined;
-      const refresh = async () => {
-        if (controller.signal.aborted) return;
-        if (reading) { again = true; return; }
-        reading = true;
-        try {
-          const state = await readState(controller.signal);
-          if (controller.signal.aborted) return;
-          if (stale || state.revision !== publishedRevision) {
-            listener(state);
-            publishedRevision = state.revision;
-            stale = false;
-          }
-        } catch {
-          if (!controller.signal.aborted && !stale) {
-            stale = true;
-            try { readFailed(); }
-            catch { console.warn('activity_state_failure_listener_failed'); }
-          }
-        }
-        finally {
-          reading = false;
-          if (again) { again = false; void refresh(); }
-        }
-      };
-      const unsubscribe = invalidations.subscribe(() => void refresh());
-      return () => { controller.abort(); void unsubscribe(); };
-    }
+    readCover: (id, signal) => readImage('read-cover', id, signal),
+    subscribe: (listener, readFailed) => subscribeState(invalidations.subscribe, readState, listener, readFailed)
   };
 }
