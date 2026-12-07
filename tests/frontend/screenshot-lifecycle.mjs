@@ -1,14 +1,21 @@
 export async function screenshotLifecycle({ page, test }) {
   await test('production screenshot samples without overlap and isolates concurrent and late attempts', async () => {
     const result = await page.evaluate(async () => {
-      const interval = window.setInterval, clear = window.clearInterval;
+      const timer = window.setTimeout, clear = window.clearTimeout;
       const callbacks = new Map(), fixtures = [], held = [];
-      let reads = 0, releases = 0, slow = false;
-      window.setInterval = (callback, delay, ...args) => {
-        if (delay !== 5000) return interval(callback, delay, ...args);
-        const id = interval(() => {}, 3600000); callbacks.set(id, callback); return id;
+      let reads = 0, releases = 0, slow = false, nextTimer = -1;
+      window.setTimeout = (callback, delay, ...args) => {
+        if (delay !== 5000) return timer(callback, delay, ...args);
+        const id = nextTimer--;
+        callbacks.set(id, () => callback(...args));
+        return id;
       };
-      window.clearInterval = id => { callbacks.delete(id); clear(id); };
+      window.clearTimeout = id => { if (!callbacks.delete(id) && id >= 0) clear(id); };
+      const consumeTimers = () => {
+        const due = [...callbacks.values()];
+        callbacks.clear();
+        return due;
+      };
       const settle = () => new Promise(resolve => setTimeout(resolve, 70));
       const frames = new Map();
       const transport = {
@@ -33,15 +40,15 @@ export async function screenshotLifecycle({ page, test }) {
         const distinct = fixtures[0].element.querySelector('img').hidden &&
           !fixtures[1].element.querySelector('img').hidden && callbacks.size === 2 && reads === 2;
         frames.set('one/a', () => ready('2026-10-30T01:11:00Z'));
-        for (const callback of callbacks.values()) callback();
+        for (const callback of consumeTimers()) callback();
         await settle();
         const visibleFrames = fixtures.every(item => {
           const image = item.element.querySelector('img');
           return !image.hidden && image.naturalWidth === 1 && image.naturalHeight === 1;
         });
         slow = true;
-        for (const callback of callbacks.values()) callback();
-        for (const callback of callbacks.values()) callback();
+        const due = consumeTimers();
+        for (const callback of due) { callback(); callback(); }
         await settle();
         const noOverlap = held.length === 2 && reads === 6;
         fixtures[0].hide(); fixtures[1].dispose();
@@ -61,7 +68,7 @@ export async function screenshotLifecycle({ page, test }) {
         return { distinct, visibleFrames, noOverlap, stopped, late, restored, released: callbacks.size === 0 && releases === 6 };
       } finally {
         for (const fixture of fixtures) fixture.dispose();
-        window.setInterval = interval; window.clearInterval = clear;
+        window.setTimeout = timer; window.clearTimeout = clear;
       }
     });
     if (Object.values(result).some(value => !value)) throw Error(JSON.stringify(result));

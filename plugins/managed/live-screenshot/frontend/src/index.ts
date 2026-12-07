@@ -50,12 +50,11 @@ function mountPreview(surface: ExtensionSurface, t: Translate, locale: string, p
   });
   footer.append(updated, frequency);
   panel.body.append(heading, stage, footer);
-  let visible = surface.visible && !document.hidden;
-  let timer: ReturnType<typeof setInterval> | undefined;
+  let visible = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
   let request: AbortController | undefined;
   let displayed: PreviewImage | undefined;
   let releaseFrame: (() => void) | undefined;
-  let serial = 0;
   const clearImage = () => {
     image.removeAttribute('src');
     image.hidden = true;
@@ -104,7 +103,6 @@ function mountPreview(surface: ExtensionSurface, t: Translate, locale: string, p
   };
   const poll = async () => {
     if (!ports || !visible || request || !panel.alive()) return;
-    const own = ++serial;
     const nextRequest = new AbortController();
     request = nextRequest;
     let acquired: ScreenshotFrame | undefined;
@@ -112,16 +110,16 @@ function mountPreview(surface: ExtensionSurface, t: Translate, locale: string, p
     try {
       const frame = await ports.readFrame(surface.context, nextRequest.signal);
       acquired = frame;
-      if (!panel.alive() || !visible || own !== serial) return;
+      if (!panel.alive() || !visible || nextRequest.signal.aborted) return;
       if (frame.state === 'ready') {
         if (!frame.blob) throw new Error('media_preview_frame_missing');
         decoded = await decodePreview(frame.blob, nextRequest.signal);
       }
-      if (panel.alive() && visible && own === serial) {
+      if (panel.alive() && visible && !nextRequest.signal.aborted) {
         show(frame, decoded); acquired = undefined; decoded = undefined;
       }
     } catch {
-      if (panel.alive() && visible && own === serial && !nextRequest.signal.aborted) {
+      if (panel.alive() && visible && !nextRequest.signal.aborted) {
         clearImage();
         source.tone = 'neutral';
         message.hidden = false;
@@ -132,24 +130,19 @@ function mountPreview(surface: ExtensionSurface, t: Translate, locale: string, p
     } finally {
       decoded?.release();
       acquired?.release?.();
-      if (request === nextRequest) request = undefined;
+      request = undefined;
+      // Capture has no push events. Keep at most one request outstanding while visible.
+      if (visible && panel.alive()) timer = setTimeout(() => void poll(), nextRequest.signal.aborted ? 0 : 5000);
 
     }
   };
   const syncVisibility = () => {
     const next = surface.visible && !document.hidden;
-    if (next === visible && timer !== undefined) return;
+    if (next === visible) return;
     visible = next;
-    if (timer !== undefined) clearInterval(timer);
-    timer = undefined;
-    serial += 1;
-    request?.abort();
-    if (!next) clearImage();
-    else if (ports && panel.alive()) {
-      // lint-allow: PERF_NO_FRONTEND_POLLING - capture has no frame push, and sampling stops when the card or document hides or unmounts
-      timer = setInterval(() => { void poll(); }, 5000);
-      void poll();
-    }
+    clearTimeout(timer);
+    if (next) void poll();
+    else { request?.abort(); clearImage(); }
   };
   const visibility = surface.onVisibilityChanged(syncVisibility);
   document.addEventListener('visibilitychange', syncVisibility, { signal: panel.signal });
@@ -158,8 +151,8 @@ function mountPreview(surface: ExtensionSurface, t: Translate, locale: string, p
     message.textContent = t('实时截图服务尚未接入');
   });
   return () => {
-    serial += 1;
-    if (timer !== undefined) clearInterval(timer);
+    visible = false;
+    clearTimeout(timer);
     request?.abort();
     visibility();
     clearImage();

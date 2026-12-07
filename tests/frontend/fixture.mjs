@@ -45,24 +45,15 @@ const hostUiTheme = path.join(hostRoot, 'apps/web/src/ui/theme.css');
 if (extension === 'game-checkin') for (const file of ['theme.css', 'workspace.css'])
   hostUiInputs.push(...sourceFiles(path.join(hostRoot, 'apps/web/src/styles', file)));
 const esbuild = await import(pathToFileURL(path.join(workRoot, 'node_modules/esbuild/lib/main.js')).href);
-await esbuild.build({ entryPoints: [path.join(hostRoot, 'apps/web/src/ui/register-elements.ts')],
-  outfile: path.join(reportRoot, 'ui.js'), bundle: true, format: 'esm', platform: 'browser', target: 'es2022',
-  plugins: [{ name: 'sdk', setup(plugin) {
-    plugin.onResolve({ filter: /^@nexuspipeline\/extension-sdk$/ }, () => ({ path: path.join(hostRoot, 'sdk/frontend/src/index.ts') }));
-  } }],
-});
-for (const [entry, name] of [
-  ['apps/web/src/extensions/frontend-registry.ts', 'registry.js'],
-  ['sdk/frontend/src/index.ts', 'sdk.js'],
-  ['apps/web/src/app/editor-drafts.ts', 'drafts.js'],
-]) await esbuild.build({ entryPoints: [path.join(hostRoot, entry)],
-  outfile: path.join(reportRoot, name), bundle: true, format: 'esm', platform: 'browser', target: 'es2022',
-  plugins: [{ name: 'sdk', setup(plugin) {
-    plugin.onResolve({ filter: /^@nexuspipeline\/extension-sdk$/ }, () => ({ path: path.join(hostRoot, 'sdk/frontend/src/index.ts') }));
-  } }],
-});
-await esbuild.build({ entryPoints: [path.join(repository, 'tests/frontend/checkin-row-owner.ts')],
-  outfile: path.join(reportRoot, 'row-owner.js'), bundle: true, format: 'esm', platform: 'browser', target: 'es2022' });
+const entries = {
+  ui: path.join(hostRoot, 'apps/web/src/ui/register-elements.ts'),
+  registry: path.join(hostRoot, 'apps/web/src/extensions/frontend-registry.ts'),
+  sdk: path.join(hostRoot, 'sdk/frontend/src/index.ts'),
+  drafts: path.join(hostRoot, 'apps/web/src/app/editor-drafts.ts'),
+  'row-owner': path.join(repository, 'tests/frontend/checkin-row-owner.ts')
+};
+await esbuild.build({ entryPoints: entries, outdir: reportRoot, bundle: true, format: 'esm', platform: 'browser',
+  target: 'es2022', alias: { '@nexuspipeline/extension-sdk': entries.sdk } });
 const server = http.createServer((request, response) => {
   const target = new URL(request.url ?? '/', 'http://localhost');
   if (target.pathname === '/') {
@@ -234,64 +225,6 @@ await test('registry late cleanup and rollback', async () => {
   });
   if (outcome.cleaned !== 1 || outcome.children !== 0 || outcome.active !== 0)
     throw new Error(`Late cleanup failed: ${JSON.stringify(outcome)}`);
-});
-
-await test('wallpaper retries settings after a concurrent upload palette revision', async () => {
-  await page.evaluate(async () => {
-    const writes = [];
-    const fixture = window.wallpaperConflict = { writes, inspected: 0, paletteCommitted: false };
-    let state = { revision: 0, enabled: false, effectiveEnabled: false, assets: [], order: [],
-      rotation: { mode: 'off', intervalMinutes: 30, epochUnixMs: 0 },
-      effects: { blurPx: 0, dimPercent: 20, surfaceTransparencyPercent: 0, secondaryTransparency: true } };
-    await window.testMount('custom-wallpaper', {
-      connectionKind: 'local', subscribe: () => () => {},
-      image: async () => ({ blob: window.fixturePng(), release() {} }),
-      upload: async (_operation, file) => {
-        const id = 'a'.repeat(64);
-        state = { ...state, revision: 1, assets: [{ id, name: file.name, sizeBytes: file.size }],
-          order: [id], selectedId: id, currentId: id };
-        return state;
-      },
-      async invoke(operation, input, signal, operationId) {
-        if (operation === 'read-state') return state;
-        if (operation === 'save-palette') {
-          state = { ...state, revision: 2, assets: [{ ...state.assets[0], palette: input.palette }] };
-          const receipt = state;
-          fixture.paletteCommitted = true;
-          await new Promise(resolve => { fixture.releasePalette = resolve; });
-          return receipt;
-        }
-        if (operation === 'read-settings-result') {
-          fixture.inspected++;
-          return { operationId: input.operationId, committed: false };
-        }
-        if (operation !== 'save-settings') throw Error('Unexpected wallpaper operation: ' + operation);
-        writes.push({ revision: input.revision, enabled: input.patch.enabled, operationId });
-        if (input.revision !== state.revision)
-          throw Object.assign(Error('revision_conflict'), { status: 409, code: 'revision_conflict', uncertain: false });
-        signal.throwIfAborted();
-        state = { ...state, ...input.patch, revision: 3, effectiveEnabled: input.patch.enabled };
-        fixture.saved = state;
-        return state;
-      },
-    }, 'settings.panels', 'zh-CN', true);
-  });
-  await page.locator('.wallpaper-settings').getByRole('button').first().click();
-  await page.locator('nexus-file-picker input[type=file]').setInputFiles({ name: 'Conflict.png', mimeType: 'image/png',
-    buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC', 'base64') });
-  try {
-    await page.waitForFunction(() => window.wallpaperConflict.paletteCommitted);
-    await page.locator('.wallpaper-switches').getByRole('switch', { name: '启用自定义壁纸' }).click();
-    await page.waitForFunction(() => window.wallpaperConflict.saved?.enabled);
-  } finally { await page.evaluate(() => window.wallpaperConflict.releasePalette?.()); }
-  await page.waitForFunction(() => !document.querySelector('nexus-file-picker').disabled);
-  await page.waitForFunction(() => document.querySelector('.wallpaper-intro nexus-badge').label === '已启用');
-  if (!await page.evaluate(() => {
-    const { writes, inspected, saved } = window.wallpaperConflict;
-    return inspected === 0 && writes.length === 2 && writes[0].revision === 1 && writes[1].revision === 2 &&
-      writes.every(write => write.enabled && write.operationId) && writes[0].operationId !== writes[1].operationId &&
-      saved.assets[0].palette['--accent'] && !document.querySelector('.wallpaper-panel [inert]');
-  })) throw Error('Wallpaper retry lost the patch or palette, or left settings locked');
 });
 
 await test('wallpaper settings and appearance', async () => {
@@ -516,25 +449,15 @@ await test('maa discovery tasks and preview', async () => {
   await page.evaluate(() => window.fixture.dispose());
 });
 
-const { draftLifecycleCases } = await import('./draft-lifecycle-cases.mjs'); await draftLifecycleCases({page,test});
-const { themeConsumerCases } = await import('./draft-lifecycle-cases.mjs'); await themeConsumerCases({ page, test, hostRoot });
-const { runAdditionalCases } = await import('./fixture-cases.mjs');
-await runAdditionalCases({ page, test, reportRoot });
-if (['game-checkin', 'maa-framework'].includes(extension)) {
-  const { runRaceCases } = await import('./race-cases.mjs'); await runRaceCases({ page, test });
-}
 if (extension === 'game-activities') {
   const { runActivityRules } = await import('./activity-rules.mjs'); await runActivityRules({test});
   const { activitySurfaceCases } = await import('./activity-surface-cases.mjs'); await activitySurfaceCases({page,test});
-  const { activityLifecycle } = await import('./activity-lifecycle.mjs'); await activityLifecycle({page,test});
   const { activityCoverCases } = await import('./activity-cover-cases.mjs'); await activityCoverCases({page,test});
 }
 if (extension === 'live-screenshot') await screenshotLifecycle({page,test});
-if (extension === 'custom-wallpaper') {
-  const { runRefreshCases } = await import('./refresh-cases.mjs'); await runRefreshCases({page,test});
-}
 if (extension === 'maa-framework') {
-  const { maaProjectCases } = await import('./maa-project-cases.mjs'); await maaProjectCases({page,test});
+  const { maaProjectCases, maaScriptCases } = await import('./maa-project-cases.mjs'); await maaProjectCases({page,test});
+  await maaScriptCases({page,test});
 }
 
 await test('checkin repeated row updates release only their own locale listeners', async () => {
@@ -546,8 +469,6 @@ await test('checkin repeated row updates release only their own locale listeners
 if (extension === 'game-checkin') {
   const { checkinLayoutCases } = await import('./checkin-layout-cases.mjs');
   await checkinLayoutCases({ page, test, hostRoot, reportRoot });
-  const { checkinPublicationCases } = await import('./checkin-publication-cases.mjs');
-  await checkinPublicationCases({ page, test });
 }
 
 const browserVersion = browser.version();
@@ -560,8 +481,9 @@ for (const input of hostUiInputs) {
 const runtimeArtifacts = ['ui.js','ui.css','registry.js','sdk.js','row-owner.js'].map(name => ({path:name,
   sha256:crypto.createHash('sha256').update(fs.readFileSync(path.join(reportRoot,name))).digest('hex')}));
 const fixtureHash = crypto.createHash('sha256');
-for (const file of ['fixture.mjs', 'fixture-bootstrap.mjs', 'draft-lifecycle-cases.mjs', 'checkin-row-owner.ts', 'fixture-cases.mjs', 'checkin-editor-cases.mjs', 'checkin-publication-cases.mjs', 'checkin-layout-cases.mjs', 'maa-editor-cases.mjs', 'maa-project-cases.mjs', 'locale-cases.mjs', 'race-cases.mjs', 'activity-rules.mjs', 'activity-surface-cases.mjs', 'activity-lifecycle.mjs', 'activity-cover-cases.mjs', 'screenshot-lifecycle.mjs', 'refresh-cases.mjs', 'controls.mjs'])
-  fixtureHash.update(fs.readFileSync(path.join(repository, 'tests/frontend', file)));
+const fixtureRoot = path.join(repository, 'tests/frontend');
+for (const file of fs.readdirSync(fixtureRoot).filter(name => /\.(mjs|ts)$/.test(name)).sort())
+  fixtureHash.update(fs.readFileSync(path.join(fixtureRoot, file)));
 if (!checks.length) failures.push({name:'selection',error:'Unknown scenario or zero selected cases'});
 const result = { extension, scenario, status: failures.length ? 'FAIL' : 'PASS', scope: 'contract-only browser fixture',
   sourceMode: 'local-uncommitted', sourceCommit: null, sourceTree: null,

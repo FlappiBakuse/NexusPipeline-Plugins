@@ -49,3 +49,36 @@ export function createIdentity(): string {
   const hex = [...bytes].map(value => value.toString(16).padStart(2, '0')).join('');
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
+
+export function subscribeState<T>(
+  subscribe: (refresh: () => void) => () => void,
+  read: (signal: AbortSignal) => Promise<T>,
+  receive: (value: T) => void,
+  failed: () => void
+): () => void {
+  const scope = new AbortController();
+  let pending = false, changed = false, stale = false;
+  const refresh = async () => {
+    changed = true;
+    if (pending) return;
+    pending = true;
+    while (changed && !scope.signal.aborted) {
+      changed = false;
+      try {
+        const value = await read(scope.signal);
+        if (scope.signal.aborted) break;
+        receive(value);
+        stale = false;
+      } catch {
+        if (!scope.signal.aborted && !stale) {
+          stale = true;
+          try { failed(); }
+          catch { console.warn('plugin_state_failure_listener_failed'); }
+        }
+      }
+    }
+    pending = false;
+  };
+  const stop = subscribe(() => void refresh());
+  return () => { scope.abort(); stop(); };
+}
