@@ -1,5 +1,7 @@
 'use strict';
 
+const MaaInterfacePaths = ['interface.json', 'interface.jsonc', 'assets/interface.json', 'assets/interface.jsonc'];
+
 function maaDataSame(left, right) {
   if (left === right) return true;
   if (left === null || right === null || typeof left !== 'object' || typeof right !== 'object') return false;
@@ -20,8 +22,7 @@ function maaDataResource(input, id, prefix) {
 
 function maaDataMetadata(prefix, project, imports) {
   if (typeof nexusReadSource !== 'function') throw new Error(prefix + '_readonly_source_required');
-  const entries = ['interface.json', 'interface.jsonc', 'assets/interface.json', 'assets/interface.jsonc'];
-  const found = entries.map(path => ({ path, text: nexusReadSource(path) })).filter(item => item.text !== 'null');
+  const found = MaaInterfacePaths.map(path => ({ path, text: nexusReadSource(path) })).filter(item => item.text !== 'null');
   if (found.length !== 1) throw new Error(prefix + '_interface_ambiguous_or_missing');
   const root = found[0].path.startsWith('assets/') ? 'assets/' : '';
   const pi = JSON.parse(found[0].text), diagnostics = [], visited = new Set();

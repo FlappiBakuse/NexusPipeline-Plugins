@@ -34,17 +34,8 @@ function march7thTasks(config) {
     workflowRole: row.role, dependencies: row.parent ? ['march7th:' + row.parent] : [],
     retryPrerequisites: row.parent === 'reward_enable' ? ['march7th:reward_enable'] : [],
     ...(row.known && typeof config.document[row.key] === 'boolean' ? {
-      projection: { resourceId: config.main.resourceId, relativePath: config.main.relativePath ?? '', selector: [row.key] }
+      projection: taskProjection(config.main, [row.key])
     } : {}) }));
-}
-
-function march7thFreeze(input, tasks) {
-  if (!Array.isArray(input.tasks) || input.tasks.length !== tasks.length || input.tasks.some((task, index) =>
-    ['taskId', 'title', 'isSelected', 'isEnabled', 'retrySafety', 'workflowRole'].some(key => task[key] !== tasks[index][key]) ||
-    JSON.stringify(task.dependencies) !== JSON.stringify(tasks[index].dependencies) ||
-    !nexusTitleEquals(task.titleLocales, tasks[index].titleLocales) ||
-    JSON.stringify(task.projection ?? null) !== JSON.stringify(tasks[index].projection ?? null) ||
-    JSON.stringify(task.retryPrerequisites ?? []) !== JSON.stringify(tasks[index].retryPrerequisites ?? []))) throw new Error('march7th_frozen_tasks_changed');
 }
 
 function march7thFailurePatterns(config) {

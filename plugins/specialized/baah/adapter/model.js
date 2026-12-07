@@ -66,12 +66,3 @@ function baahClass(task) {
   if (task.taskId === 'baah:automatic-cleanup') return 'PostAllTask';
   return BAAH_CLASSES[task.title];
 }
-
-function baahFreeze(input, tasks) {
-  if (!Array.isArray(input.tasks) || input.tasks.length !== tasks.length || input.tasks.some((task, index) =>
-    ['taskId', 'title', 'isSelected', 'isEnabled', 'retrySafety', 'workflowRole'].some(key => task[key] !== tasks[index][key]) ||
-    JSON.stringify(task.dependencies) !== JSON.stringify(tasks[index].dependencies) ||
-    !nexusTitleEquals(task.titleLocales, tasks[index].titleLocales) ||
-    JSON.stringify(task.projection ?? null) !== JSON.stringify(tasks[index].projection ?? null) ||
-    JSON.stringify(task.retryPrerequisites ?? []) !== JSON.stringify(tasks[index].retryPrerequisites ?? []))) throw new Error('baah_frozen_tasks_changed');
-}

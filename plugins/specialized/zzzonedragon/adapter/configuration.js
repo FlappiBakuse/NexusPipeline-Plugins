@@ -1,19 +1,5 @@
 'use strict';
 
-function zzzResolve(value, selector) {
-  for (const step of selector) {
-    if (typeof step === 'string' || Number.isInteger(step)) {
-      if (value === null || value === undefined || !zzzOwn(value, step)) throw new Error('zzzonedragon_selector_missing');
-      value = value[step];
-    } else if (Array.isArray(value) && zzzObject(step?.match)) {
-      const matches = value.filter(item => item?.[step.match.property] === step.match.value);
-      if (matches.length !== 1) throw new Error('zzzonedragon_selector_ambiguous');
-      value = matches[0];
-    } else throw new Error('zzzonedragon_selector_invalid');
-  }
-  return value;
-}
-
 function zzzAllowed(config, resourceId, selector, value) {
   if (!Array.isArray(selector)) return false;
   if (resourceId === 'account:' + config.id) return selector.length === 1 && selector[0] === 'game_path' && typeof value === 'string' && !!value.trim() && value.length <= 4096;
@@ -33,24 +19,11 @@ function zzzAllowed(config, resourceId, selector, value) {
 }
 
 function zzzIntents(input, config) {
-  const patches = input.configurationIntents ?? [], seenResources = new Set();
-  if (!Array.isArray(patches) || patches.length > 3) throw new Error('zzzonedragon_configuration_intent_identity');
-  for (const patch of patches) {
-    const resource = input.resources.find(item => item.resourceId === patch.resourceId), seen = [];
-    if (!resource || seenResources.has(resource.resourceId) || patch.format !== 'nexus.config.patch' || patch.version !== 1 || patch.operationId !== input.operationId ||
-        !Number.isSafeInteger(resource.revision) || resource.revision < 1 || patch.expectedRevision !== resource.revision || patch.sourceSha256 !== resource.sha256 ||
-        !Array.isArray(patch.edits) || !patch.edits.length || patch.edits.length > 256) throw new Error('zzzonedragon_configuration_intent_unbound');
-    seenResources.add(resource.resourceId);
-    for (const edit of patch.edits) {
-      if (!zzzAllowed(config, resource.resourceId, edit.selector, edit.value) || seen.some(selector =>
-        selector.length <= edit.selector.length && selector.every((part, index) => JSON.stringify(part) === JSON.stringify(edit.selector[index])) ||
-        edit.selector.length <= selector.length && edit.selector.every((part, index) => JSON.stringify(part) === JSON.stringify(selector[index]))))
-        throw new Error('zzzonedragon_configuration_edit_not_supported');
-      if (JSON.stringify(zzzResolve(config.documents[resource.resourceId], edit.selector)) !== JSON.stringify(edit.expected)) throw new Error('zzzonedragon_configuration_edit_conflict');
-      seen.push(edit.selector);
-    }
-  }
-  return patches;
+  return visitConfigPatches(input, 'zzzonedragon', 3, (patch, resource) =>
+    visitConfigEdits(patch, 'zzzonedragon', (selector, value) => zzzAllowed(config, resource.resourceId, selector, value), edit => {
+      const previous = resolveConfigSelector(config.documents[resource.resourceId], edit.selector, 'zzzonedragon');
+      if (JSON.stringify(previous) !== JSON.stringify(edit.expected)) throw new Error('zzzonedragon_configuration_edit_conflict');
+    }, JSON.stringify));
 }
 
 function zzzConfiguration(input, config) {
@@ -80,8 +53,7 @@ function zzzConfiguration(input, config) {
       if (typeof global.after_done === 'string') edits.push({ selector: ['after_done'], expected: global.after_done, value: '无' });
     }
     const resource = input.resources.find(item => item.resourceId === 'global');
-    if (edits.length && Number.isSafeInteger(resource.revision) && resource.revision > 0) patches.push({ format: 'nexus.config.patch', version: 1,
-      operationId: input.operationId, resourceId: 'global', sourceSha256: resource.sha256, expectedRevision: resource.revision, edits });
+    if (edits.length && Number.isSafeInteger(resource.revision) && resource.revision > 0) patches.push(configPatch(input, resource, edits));
   }
   const intents = zzzIntents(input, config);
   return { diagnostics, configPatches: intents.length ? intents : patches };

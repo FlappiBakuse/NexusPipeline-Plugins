@@ -66,11 +66,3 @@ function maaendTasks(config) {
     return task;
   });
 }
-
-function maaendFreeze(input, tasks) {
-  if (!Array.isArray(input.tasks) || input.tasks.length !== tasks.length || input.tasks.some((task, index) =>
-    ['taskId', 'executionTaskId', 'title', 'isSelected', 'isEnabled', 'retrySafety', 'workflowRole'].some(key => task[key] !== tasks[index][key]) ||
-    !nexusTitleEquals(task.titleLocales, tasks[index].titleLocales) ||
-    ['dependencies', 'projection', 'retryPrerequisites'].some(key => JSON.stringify(task[key] ?? null) !== JSON.stringify(tasks[index][key] ?? null))))
-    throw new Error('maaend_frozen_tasks_changed');
-}

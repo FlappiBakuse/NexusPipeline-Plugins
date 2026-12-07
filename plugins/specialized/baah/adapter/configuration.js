@@ -35,20 +35,10 @@ function baahEditAllowed(config, resourceId, selector, value) {
 }
 
 function baahIntents(input, config) {
-  const intents = input.configurationIntents ?? [], resources = input.resources.map(item => ({ ...item }));
-  if (!Array.isArray(intents) || new Set(intents.map(item => item.resourceId)).size !== intents.length)
-    throw new Error('baah_configuration_intent_duplicate_resource');
-  for (const patch of intents) {
-    const resource = resources.find(item => item.resourceId === patch.resourceId);
-    if (!resource || patch.format !== 'nexus.config.patch' || patch.version !== 1 || patch.operationId !== input.operationId ||
-        !Number.isSafeInteger(resource.revision) || resource.revision < 1 || patch.expectedRevision !== resource.revision ||
-        patch.sourceSha256 !== resource.sha256 || !Array.isArray(patch.edits) || !patch.edits.length)
-      throw new Error('baah_configuration_intent_unbound');
-    const document = strictConfigurationJson(resource.content, 'baah'), seen = [];
-    for (const edit of patch.edits) {
-      if (!baahEditAllowed(config, resource.resourceId, edit.selector, edit.value) || seen.some(selector =>
-        selector.every((part, index) => part === edit.selector[index]) || edit.selector.every((part, index) => part === selector[index])))
-        throw new Error('baah_configuration_edit_not_supported');
+  const resources = input.resources.map(item => ({ ...item }));
+  const intents = visitConfigPatches(input, 'baah', Infinity, (patch, resource) => {
+    const document = strictConfigurationJson(resource.content, 'baah');
+    visitConfigEdits(patch, 'baah', (selector, value) => baahEditAllowed(config, resource.resourceId, selector, value), edit => {
       let parent = document;
       for (const part of edit.selector.slice(0, -1)) {
         if (parent === null || !baahOwn(parent, part)) throw new Error('baah_configuration_selector_missing');
@@ -57,10 +47,10 @@ function baahIntents(input, config) {
       const key = edit.selector[edit.selector.length - 1];
       if (!parent || !baahOwn(parent, key) || JSON.stringify(parent[key]) !== JSON.stringify(edit.expected))
         throw new Error('baah_configuration_edit_conflict');
-      parent[key] = edit.value; seen.push(edit.selector);
-    }
-    resource.content = JSON.stringify(document);
-  }
+      parent[key] = edit.value;
+    });
+    resources.find(item => item.resourceId === resource.resourceId).content = JSON.stringify(document);
+  }, { duplicateError: 'intent_duplicate_resource', maximumEdits: Infinity });
   if (intents.length) baahRead({ resources });
   return intents;
 }
@@ -70,8 +60,7 @@ function baahConfiguration(input, config) {
   const add = (code, resourceId, severity) => diagnostics.push({ code, resourceId, severity });
   const propose = (resource, selector, expected, value) => {
     if (input.configurationIntents?.length || !Number.isSafeInteger(resource?.revision) || resource.revision < 1) return;
-    automatic.push({ format: 'nexus.config.patch', version: 1, operationId: input.operationId, resourceId: resource.resourceId,
-      sourceSha256: resource.sha256, expectedRevision: resource.revision, edits: [{ selector, expected, value }] });
+    automatic.push(configPatch(input, resource, [{ selector, expected, value }]));
   };
   if (config.pipeline.TASK_PIPELINE.some(name => !baahOwn(BAAH_CLASSES, name))) add('baah_unknown_pipeline_task', 'main', 'warning');
   if (!config.software) add('baah_software_configuration_required', 'main', 'blocking');

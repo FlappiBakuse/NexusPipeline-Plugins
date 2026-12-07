@@ -47,9 +47,12 @@ function sourceEditor(input, executable, scopes, canCreate, exclusiveProgram) {
 
 function sourceConfiguration(input, path, code, diagnostics, parse) {
   const content = nexusReadSource(path);
-  if (input.purpose !== 'edit') return parse(content);
   try { return parse(content); }
-  catch { diagnostics.push(code); return null; }
+  catch (error) {
+    if (input.purpose !== 'edit') throw error instanceof SyntaxError ? new Error(code) : error;
+    diagnostics.push(code);
+    return null;
+  }
 }
 
 function sourceResult(input, candidates, diagnostics, editor) {

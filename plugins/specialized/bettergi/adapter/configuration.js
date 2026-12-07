@@ -80,9 +80,7 @@ function bgiConfiguration(input, config) {
     add('bettergi_completion_action_requires_host_policy', 'warning', 'one-dragon');
     const resource = config.resource;
     if (!input.configurationIntents?.length && Number.isSafeInteger(resource.revision) && resource.revision >= 1)
-      configPatches.push({ format: 'nexus.config.patch', version: 1, operationId: input.operationId,
-        resourceId: resource.resourceId, sourceSha256: resource.sha256, expectedRevision: resource.revision,
-        edits: [{ selector: ['CompletionAction'], expected: action, value: '无' }] });
+      configPatches.push(configPatch(input, resource, [{ selector: ['CompletionAction'], expected: action, value: '无' }]));
   }
   const intents = bgiConfigurationIntents(input, config);
   return { diagnostics, configPatches: intents.length ? intents : configPatches };
@@ -109,23 +107,11 @@ function bgiEditAllowed(config, resourceId, selector, value) {
 }
 
 function bgiConfigurationIntents(input, config) {
-  const intents = input.configurationIntents ?? [];
-  if (!Array.isArray(intents) || intents.length > 2 || new Set(intents.map(item => item.resourceId)).size !== intents.length)
-    throw new Error('bettergi_configuration_intent_duplicate_resource');
   const resources = input.resources.map(resource => ({ ...resource }));
-  for (const intent of intents) {
-    const resource = input.resources.find(item => item.resourceId === intent.resourceId);
-    if (!resource || intent.format !== 'nexus.config.patch' || intent.version !== 1 || intent.operationId !== input.operationId ||
-        !Number.isSafeInteger(resource.revision) || resource.revision < 1 || intent.expectedRevision !== resource.revision ||
-        intent.sourceSha256 !== resource.sha256 || !Array.isArray(intent.edits) || !intent.edits.length || intent.edits.length > 256)
-      throw new Error('bettergi_configuration_intent_unbound');
-    const document = strictConfigurationJson(resource.content, 'bettergi'), paths = [];
-    for (const edit of intent.edits) {
+  const intents = visitConfigPatches(input, 'bettergi', 2, (patch, resource) => {
+    const document = strictConfigurationJson(resource.content, 'bettergi');
+    visitConfigEdits(patch, 'bettergi', (selector, value) => bgiEditAllowed(config, resource.resourceId, selector, value), edit => {
       const selector = edit.selector;
-      if (!bgiEditAllowed(config, resource.resourceId, selector, edit.value) ||
-          paths.some(path => path.length <= selector.length && path.every((step, index) => selector[index] === step) ||
-            selector.length <= path.length && selector.every((step, index) => path[index] === step)))
-        throw new Error('bettergi_configuration_edit_not_supported');
       let parent = document;
       for (const step of selector.slice(0, -1)) {
         if (!bgiObject(parent) || !bgiOwn(parent, step)) throw new Error('bettergi_configuration_edit_missing');
@@ -135,10 +121,9 @@ function bgiConfigurationIntents(input, config) {
       if (!bgiObject(parent) || !bgiOwn(parent, last) || JSON.stringify(parent[last]) !== JSON.stringify(edit.expected))
         throw new Error('bettergi_configuration_edit_conflict');
       parent[last] = edit.value;
-      paths.push(selector);
-    }
-    resources.find(item => item.resourceId === intent.resourceId).content = JSON.stringify(document);
-  }
+    });
+    resources.find(item => item.resourceId === resource.resourceId).content = JSON.stringify(document);
+  }, { duplicateError: 'intent_duplicate_resource' });
   if (intents.length) readConfiguration({ resources });
   return intents;
 }

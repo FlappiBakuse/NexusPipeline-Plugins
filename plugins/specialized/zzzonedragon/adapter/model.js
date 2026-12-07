@@ -68,11 +68,3 @@ function zzzTasks(config) {
   }
   return tasks;
 }
-
-function zzzFreeze(input, tasks) {
-  if (!Array.isArray(input.tasks) || input.tasks.length !== tasks.length || input.tasks.some((task, index) =>
-    ['taskId', 'title', 'isSelected', 'isEnabled', 'retrySafety', 'workflowRole'].some(key => task[key] !== tasks[index][key]) ||
-    JSON.stringify(task.dependencies) !== JSON.stringify(tasks[index].dependencies) ||
-    !nexusTitleEquals(task.titleLocales, tasks[index].titleLocales) ||
-    JSON.stringify(task.nativeResumeScope ?? []) !== JSON.stringify(tasks[index].nativeResumeScope ?? []))) throw new Error('zzzonedragon_frozen_tasks_changed');
-}

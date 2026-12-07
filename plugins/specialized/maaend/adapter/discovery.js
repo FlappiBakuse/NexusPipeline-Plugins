@@ -2,7 +2,7 @@
 
 globalThis.nexusDiscoverScript = discoverFromSource(input => {
   const candidates = [], diagnostics = [], edit = input.purpose === 'edit';
-  const interfaces = ['interface.json', 'interface.jsonc', 'assets/interface.json', 'assets/interface.jsonc'].filter(path => sourceExists(path, 'file'));
+  const interfaces = MaaInterfacePaths.filter(path => sourceExists(path, 'file'));
   for (const path of sourceFiles('config', /^mxu-.+\.json$/)) {
     const document = sourceConfiguration(input, path, 'maaend_configuration_incomplete', diagnostics,
       content => strictConfigurationJson(content, 'maaend'));

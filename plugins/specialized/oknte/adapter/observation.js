@@ -1,10 +1,5 @@
 'use strict';
 
-function oknteLog(text) {
-  const match = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2},\d{3} (DEBUG|INFO|WARNING|ERROR|CRITICAL) (\S+) ([A-Za-z_][A-Za-z_0-9]*):(.*)$/.exec(text);
-  return match ? { level: match[1], thread: match[2], owner: match[3], message: match[4] } : null;
-}
-
 function oknteSet(state, id, outcome, reasonCode, completionKind) {
   if (state.results[id]?.state === 'failed') return;
   state.results[id] = { state: outcome, reasonCode, completionKind };
@@ -74,8 +69,7 @@ function oknteObserve(input, config, tasks) {
         state.visited.length > 8 || state.notExecuted.length > 8) throw new Error('oknte_checkpoint_unbound');
   }
   for (const event of input.logEvents ?? []) {
-    if (event.sourceId !== 'file:0') continue;
-    if (!Number.isSafeInteger(event.sequence) || event.sequence < 1 || typeof event.text !== 'string') throw new Error('oknte_log_event_invalid');
+    if (!isLogEvent(event, 'file:0', 'oknte')) continue;
     if (state.epoch !== event.epoch || event.sequence > state.sequence + 1) {
       const finished = state.ended || state.aborted;
       const results = Object.fromEntries(Object.entries(state.results).filter(([, item]) => item.state === 'failed' || finished && item.state === 'succeeded'));
@@ -85,7 +79,7 @@ function oknteObserve(input, config, tasks) {
     }
     if (event.sequence <= state.sequence) continue;
     state.sequence = event.sequence;
-    const log = oknteLog(event.text);
+    const log = okScriptLog(event.text);
     if (log?.thread === 'TaskExecutor') oknteRoutineLine(state, selected, log);
   }
   const observations = tasks.map(task => {

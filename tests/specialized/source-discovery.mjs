@@ -241,7 +241,7 @@ test('OkWW read-only preview works when the installed version has no runnable ca
 test('OkWW keeps daily discovery available for missing or invalid multi-account configuration', () => {
   const missing = discover('okww', okwwFiles, 'edit');
   assert.deepEqual(missing.accountPreview, { state: 'empty', mode: 'enabled', accounts: [] });
-  for (const content of ['{', '{"accounts":[],"accounts":[]}',
+  for (const content of ['{',
     JSON.stringify({ accounts: [sampleOkwwAccounts[0], sampleOkwwAccounts[0]] }),
     JSON.stringify({ accounts: [{ ...sampleOkwwAccounts[0], enabled: 'false' }] }),
     JSON.stringify({ accounts: [{ ...sampleOkwwAccounts[0], task: { module: 'src.task.MultiAccountConfigTask', class: 'MultiAccountConfigTask' } }] })

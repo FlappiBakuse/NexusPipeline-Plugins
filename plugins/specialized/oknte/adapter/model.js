@@ -53,14 +53,5 @@ function oknteTasks(config) {
     ...(row.known ? { titleLocales: nexusTaskLocales(row.id) } : {}),
     isEnabled: config.complete && row.known ? config.document['Routine Items'][row.savedIndex].enabled : row.enabled,
     isSelected: row.enabled && row.known, retrySafety: row.known && config.complete && !unknownEnabled ? 'safe' : 'unknown', workflowRole: 'business', dependencies: [],
-    ...(row.known && config.complete ? { projection: { resourceId: config.main.resourceId,
-      relativePath: config.main.relativePath ?? '', selector: ['Routine Items', { match: { property: 'id', value: row.id } }, 'enabled'] } } : {}) }));
-}
-
-function oknteFreeze(input, tasks) {
-  if (!Array.isArray(input.tasks) || input.tasks.length !== tasks.length || input.tasks.some((task, index) =>
-    ['taskId', 'title', 'isSelected', 'isEnabled', 'retrySafety', 'workflowRole'].some(key => task[key] !== tasks[index][key]) ||
-    JSON.stringify(task.dependencies) !== JSON.stringify(tasks[index].dependencies) ||
-    !nexusTitleEquals(task.titleLocales, tasks[index].titleLocales) ||
-    JSON.stringify(task.projection ?? null) !== JSON.stringify(tasks[index].projection ?? null))) throw new Error('oknte_frozen_tasks_changed');
+    ...(row.known && config.complete ? { projection: taskProjection(config.main, ['Routine Items', { match: { property: 'id', value: row.id } }, 'enabled']) } : {}) }));
 }

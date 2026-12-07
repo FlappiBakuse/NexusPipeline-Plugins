@@ -112,49 +112,21 @@ function maaendAllowedEdit(config, selector, value) {
   return false;
 }
 
-function maaendResolve(document, selector) {
-  let value = document;
-  for (const step of selector) {
-    if (typeof step === 'string' || Number.isInteger(step)) {
-      if (value === null || !maaendOwn(value, step)) throw new Error('maaend_selector_missing');
-      value = value[step];
-    } else if (maaendObject(step?.match) && Array.isArray(value)) {
-      const matches = value.filter(item => item?.[step.match.property] === step.match.value);
-      if (matches.length !== 1) throw new Error('maaend_selector_ambiguous');
-      value = matches[0];
-    } else throw new Error('maaend_selector_invalid');
-  }
-  return value;
-}
-
 function maaendIntents(input, config) {
-  const intents = input.configurationIntents ?? [];
-  if (!Array.isArray(intents) || intents.length > 1) throw new Error('maaend_configuration_intent_identity');
-  if (!intents.length) return [];
-  const patch = intents[0], resource = config.main;
-  if (patch.format !== 'nexus.config.patch' || patch.version !== 1 || patch.operationId !== input.operationId || patch.resourceId !== resource.resourceId ||
-      !Number.isSafeInteger(resource.revision) || resource.revision < 1 || patch.expectedRevision !== resource.revision ||
-      patch.sourceSha256 !== resource.sha256 || !Array.isArray(patch.edits) || !patch.edits.length || patch.edits.length > 256)
-    throw new Error('maaend_configuration_intent_unbound');
-  const document = JSON.parse(JSON.stringify(config.document)), seen = [], changedSelection = new Set();
-  for (const edit of patch.edits) {
-    if (!maaendAllowedEdit(config, edit.selector, edit.value) || seen.some(selector =>
-      selector.length <= edit.selector.length && selector.every((part, index) => JSON.stringify(part) === JSON.stringify(edit.selector[index])) ||
-      edit.selector.length <= selector.length && edit.selector.every((part, index) => JSON.stringify(part) === JSON.stringify(selector[index]))))
-      throw new Error('maaend_configuration_edit_not_supported');
-    const previous = maaendResolve(document, edit.selector);
-    if (JSON.stringify(previous) !== JSON.stringify(edit.expected)) throw new Error('maaend_configuration_edit_conflict');
-    const parent = maaendResolve(document, edit.selector.slice(0, -1));
-    parent[edit.selector[edit.selector.length - 1]] = edit.value;
-    seen.push(edit.selector);
-    if (['enabled', 'enabledByController'].includes(edit.selector[4])) changedSelection.add(edit.selector[3].match.value);
-  }
-  const instance = document.instances.find(item => item.id === config.instance.id);
-  for (const task of instance.tasks.filter(item => changedSelection.has(item.id))) {
-    const cached = task.enabledByController?.[config.controller.name];
-    if (typeof cached === 'boolean' && cached !== task.enabled) throw new Error('maaend_controller_cache_requires_same_selection');
-  }
-  return intents;
+  return visitConfigPatches(input, 'maaend', 1, patch => {
+    const document = JSON.parse(JSON.stringify(config.document)), changedSelection = new Set();
+    visitConfigEdits(patch, 'maaend', (selector, value) => maaendAllowedEdit(config, selector, value), edit => {
+      const previous = resolveConfigSelector(document, edit.selector, 'maaend');
+      if (JSON.stringify(previous) !== JSON.stringify(edit.expected)) throw new Error('maaend_configuration_edit_conflict');
+      resolveConfigSelector(document, edit.selector.slice(0, -1), 'maaend')[edit.selector.at(-1)] = edit.value;
+      if (['enabled', 'enabledByController'].includes(edit.selector[4])) changedSelection.add(edit.selector[3].match.value);
+    }, JSON.stringify);
+    const instance = document.instances.find(item => item.id === config.instance.id);
+    for (const task of instance.tasks.filter(item => changedSelection.has(item.id))) {
+      const cached = task.enabledByController?.[config.controller.name];
+      if (typeof cached === 'boolean' && cached !== task.enabled) throw new Error('maaend_controller_cache_requires_same_selection');
+    }
+  }, { resource: config.main });
 }
 
 function maaendConfiguration(input, config) {
@@ -175,8 +147,7 @@ function maaendConfiguration(input, config) {
   if (edits.length) {
     add('maaend_power_action_requires_host_policy', 'blocking');
     if (!input.configurationIntents?.length && Number.isSafeInteger(config.main.revision) && config.main.revision >= 1)
-      configPatches.push({ format: 'nexus.config.patch', version: 1, operationId: input.operationId, resourceId: config.main.resourceId,
-        sourceSha256: config.main.sha256, expectedRevision: config.main.revision, edits });
+      configPatches.push(configPatch(input, config.main, edits));
   }
   if (config.controller.type === 'Win32') {
     const launch = config.rows.filter(row => row.saved.taskName === '__MXU_PRETASK__LaunchGamePC' && row.saved.enabled && row.compatible);

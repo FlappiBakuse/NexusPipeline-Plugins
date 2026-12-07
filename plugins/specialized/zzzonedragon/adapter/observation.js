@@ -173,8 +173,7 @@ function zzzObserve(input, config, tasks) {
         !Number.isInteger(state.index) || state.index < 0 || state.index > config.runtime.length) throw new Error('zzzonedragon_checkpoint_unbound');
   }
   for (const event of input.logEvents ?? []) {
-    if (event.sourceId !== 'file:0') continue;
-    if (!Number.isSafeInteger(event.sequence) || event.sequence < 1 || typeof event.text !== 'string') throw new Error('zzzonedragon_log_event_invalid');
+    if (!isLogEvent(event, 'file:0', 'zzzonedragon')) continue;
     if (state.epoch !== event.epoch || event.sequence > state.sequence + 1) {
       const results = Object.fromEntries(Object.entries(state.results).filter(([, item]) => ['failed', 'partial'].includes(item.state) || state.rootEnded));
       const previous = state;

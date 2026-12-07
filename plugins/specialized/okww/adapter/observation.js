@@ -52,11 +52,6 @@ function okwwClose(state, config) {
       row.id === 'nightmare' && !state.markers.nightmare ? 'inapplicable' : row.id === 'stamina' && !state.markers.stamina ? 'satisfied' : 'completed');
 }
 
-function okwwLog(text) {
-  const match = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2},\d{3} (DEBUG|INFO|WARNING|ERROR|CRITICAL) (\S+) ([A-Za-z_][A-Za-z_0-9]*):(.*)$/.exec(text);
-  return match ? { level: match[1], thread: match[2], owner: match[3], message: match[4] } : null;
-}
-
 function okwwObserve(input, config, tasks) {
   const binding = JSON.stringify([input.runId, input.attemptId, input.planDigest]), fresh = () => ({ binding, epoch: null, sequence: 0,
     active: false, started: false, completed: false, aborted: false, broken: false, results: {}, markers: {} });
@@ -67,8 +62,7 @@ function okwwObserve(input, config, tasks) {
         typeof state.active !== 'boolean' || typeof state.completed !== 'boolean' || typeof state.broken !== 'boolean') throw new Error('okww_checkpoint_unbound');
   }
   for (const event of input.logEvents ?? []) {
-    if (event.sourceId !== 'file:0') continue;
-    if (!Number.isSafeInteger(event.sequence) || event.sequence < 1 || typeof event.text !== 'string') throw new Error('okww_log_event_invalid');
+    if (!isLogEvent(event, 'file:0', 'okww')) continue;
     if (state.epoch !== event.epoch || event.sequence > state.sequence + 1) {
       const previous = state, results = Object.fromEntries(Object.entries(state.results).filter(([, item]) => item.state === 'failed' || state.completed));
       state = { ...fresh(), epoch: event.epoch, results, broken: state.started && !state.completed && !state.aborted,
@@ -76,7 +70,7 @@ function okwwObserve(input, config, tasks) {
     }
     if (event.sequence <= state.sequence) continue;
     state.sequence = event.sequence;
-    const log = okwwLog(event.text);
+    const log = okScriptLog(event.text);
     if (!log || log.thread !== 'TaskExecutor') continue;
     if (log.owner === 'DailyTask' && log.level === 'INFO' && log.message === 'open_daily') {
       if (state.started) state.broken = true;

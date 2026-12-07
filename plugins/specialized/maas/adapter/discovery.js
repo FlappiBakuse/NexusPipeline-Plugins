@@ -14,7 +14,7 @@ globalThis.nexusDiscoverScript = discoverFromSource(input => {
     return sourceResult(input, [], ['maas_source_global_invalid'], editor);
   let globalPath = name === 'Default' ? 'config/config.json' : 'config/mfa_' + name + '.json';
   if (!sourceExists(globalPath, 'file')) globalPath = 'config/config.json';
-  const interfaces = ['interface.json', 'interface.jsonc', 'assets/interface.json', 'assets/interface.jsonc'].filter(path => sourceExists(path, 'file'));
+  const interfaces = MaaInterfacePaths.filter(path => sourceExists(path, 'file'));
   if (interfaces.length !== 1) return sourceResult(input, [], ['maas_interface_ambiguous_or_missing'], editor);
   const [pi] = interfaces;
   for (const path of sourceFiles('config/instances', /\.json$/)) {

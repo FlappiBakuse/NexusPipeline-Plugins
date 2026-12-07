@@ -136,15 +136,6 @@ function maasOverlayPlan(config) {
     reads: Object.keys(values).map(read), values };
 }
 
-function maasResolve(value, selector) {
-  for (const key of selector) {
-    if (!(typeof key === 'string' || Number.isInteger(key)) || value === null || value === undefined || !maasOwn(value, key))
-      throw new Error('maas_selector_missing');
-    value = value[key];
-  }
-  return value;
-}
-
 function maasAllowed(config, selector, value) {
   if (!Array.isArray(selector)) return false;
   if (selector.length === 1) {
@@ -174,32 +165,18 @@ function maasAllowed(config, selector, value) {
 }
 
 function maasIntents(input, config) {
-  const intents = input.configurationIntents ?? [];
-  if (!Array.isArray(intents) || intents.length > 1) throw new Error('maas_configuration_intent_identity');
-  if (!intents.length) return [];
-  const patch = intents[0], resource = config.main, seen = [];
-  if (patch.format !== 'nexus.config.patch' || patch.version !== 1 || patch.operationId !== input.operationId ||
-      patch.resourceId !== resource.resourceId || patch.expectedRevision !== resource.revision || !Number.isSafeInteger(resource.revision) ||
-      resource.revision < 1 || patch.sourceSha256 !== resource.sha256 || !Array.isArray(patch.edits) || !patch.edits.length || patch.edits.length > 256)
-    throw new Error('maas_configuration_intent_unbound');
-  for (const edit of patch.edits) {
-    if (!maasAllowed(config, edit.selector, edit.value) || seen.some(selector =>
-      selector.length <= edit.selector.length && selector.every((part, index) => part === edit.selector[index]) ||
-      edit.selector.length <= selector.length && edit.selector.every((part, index) => part === selector[index])))
-      throw new Error('maas_configuration_edit_not_supported');
-    const missing = edit.expectedExists === false;
-    if (missing) {
-      const allowedMissing = edit.selector.length === 1 ? MAAS_OVERLAY_FIELDS.includes(edit.selector[0]) || edit.selector[0] === 'AfterTask' :
-        edit.selector[2] === 'option';
-      const parent = maasResolve(config.instance, edit.selector.slice(0, -1));
-      if (!allowedMissing || edit.expected !== null || maasOwn(parent, edit.selector[edit.selector.length - 1]))
+  return visitConfigPatches(input, 'maas', 1, patch =>
+    visitConfigEdits(patch, 'maas', (selector, value) => maasAllowed(config, selector, value), edit => {
+      if (edit.expectedExists === false) {
+        const allowed = edit.selector.length === 1 ? MAAS_OVERLAY_FIELDS.includes(edit.selector[0]) || edit.selector[0] === 'AfterTask'
+          : edit.selector[2] === 'option';
+        const parent = resolveConfigSelector(config.instance, edit.selector.slice(0, -1), 'maas');
+        if (!allowed || edit.expected !== null || maasOwn(parent, edit.selector.at(-1)))
+          throw new Error('maas_configuration_edit_conflict');
+      } else if (!maaDataSame(resolveConfigSelector(config.instance, edit.selector, 'maas'), edit.expected)) {
         throw new Error('maas_configuration_edit_conflict');
-    }
-    const previous = missing ? null : maasResolve(config.instance, edit.selector);
-    if (!maaDataSame(previous, edit.expected)) throw new Error('maas_configuration_edit_conflict');
-    seen.push(edit.selector);
-  }
-  return intents;
+      }
+    }), { resource: config.main });
 }
 
 function maasConfiguration(input, config) {
@@ -228,8 +205,6 @@ function maasConfiguration(input, config) {
     if (!before.exists || !maaDataSame(before.before, overlay.values[key])) edits.push({ selector: [key],
       expected: before.exists ? before.before : null, ...(before.exists ? {} : { expectedExists: false }), value: overlay.values[key] });
   }
-  const configPatches = intents.length ? intents : edits.length && Number.isSafeInteger(config.main.revision) && config.main.revision > 0 ? [{
-    format: 'nexus.config.patch', version: 1, operationId: input.operationId, resourceId: config.main.resourceId,
-    sourceSha256: config.main.sha256, expectedRevision: config.main.revision, edits }] : [];
+  const configPatches = intents.length ? intents : edits.length && Number.isSafeInteger(config.main.revision) && config.main.revision > 0 ? [configPatch(input, config.main, edits)] : [];
   return { diagnostics, configPatches };
 }

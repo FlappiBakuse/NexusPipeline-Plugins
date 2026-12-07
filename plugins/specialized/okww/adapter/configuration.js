@@ -31,22 +31,15 @@ function okwwAllowed(config, resourceId, key, value) {
 }
 
 function okwwIntents(input, config) {
-  const patches = input.configurationIntents ?? [], seenResources = new Set(), after = JSON.parse(JSON.stringify(config.documents));
-  if (!Array.isArray(patches) || patches.length > 4) throw new Error('okww_configuration_intent_identity');
-  for (const patch of patches) {
-    const resource = input.resources.find(item => item.resourceId === patch.resourceId), seenKeys = new Set();
-    if (!resource || seenResources.has(resource.resourceId) || patch.format !== 'nexus.config.patch' || patch.version !== 1 || patch.operationId !== input.operationId ||
-        !Number.isSafeInteger(resource.revision) || resource.revision < 1 || patch.expectedRevision !== resource.revision || patch.sourceSha256 !== resource.sha256 ||
-        !Array.isArray(patch.edits) || !patch.edits.length || patch.edits.length > 256) throw new Error('okww_configuration_intent_unbound');
-    seenResources.add(resource.resourceId);
-    for (const edit of patch.edits) {
-      if (!Array.isArray(edit.selector) || edit.selector.length !== 1 || !okwwAllowed(config, resource.resourceId, edit.selector[0], edit.value) || seenKeys.has(edit.selector[0]))
-        throw new Error('okww_configuration_edit_not_supported');
+  const after = JSON.parse(JSON.stringify(config.documents));
+  const patches = visitConfigPatches(input, 'okww', 4, (patch, resource) =>
+    visitConfigEdits(patch, 'okww', (selector, value) => Array.isArray(selector) && selector.length === 1 &&
+      okwwAllowed(config, resource.resourceId, selector[0], value), edit => {
       const key = edit.selector[0], document = after[resource.resourceId];
-      if (!document || !okwwOwn(document, key) || JSON.stringify(document[key]) !== JSON.stringify(edit.expected)) throw new Error('okww_configuration_edit_conflict');
-      document[key] = edit.value; seenKeys.add(key);
-    }
-  }
+      if (!document || !okwwOwn(document, key) || JSON.stringify(document[key]) !== JSON.stringify(edit.expected))
+        throw new Error('okww_configuration_edit_conflict');
+      document[key] = edit.value;
+    }));
   const extras = after.main['Additional Tasks to Run After Daily Task'] ?? ['Check Weekly Garden'];
   if (patches.length && extras.includes('Teleport and Farm 4C Echo') && (!['Weekly Challenge', 'Boss Challenge'].includes(after['farm-4c']?.['Teleport to Boss']) ||
       !Number.isSafeInteger(after['farm-4c']?.['Repeat Farm Count']) || after['farm-4c']['Repeat Farm Count'] < 1 || after['farm-4c']['Repeat Farm Count'] > 1000000))
