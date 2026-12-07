@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tooling'))
 import build_managed_slice
 from package_extension import archive
 from package_inputs import inputs
-from slice_cache import artifact_records, reusable_build, save_result
+from slice_inputs import artifact_records, reusable_build, save_result
 from slice_inputs import managed_inputs
 from source_snapshot import snapshot, sha, encode
 

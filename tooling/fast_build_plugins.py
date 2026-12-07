@@ -176,8 +176,13 @@ def member_records(directory, files, prior):
     return result
 
 
+def stamp(path):
+    info = ordinary_path(path).stat()
+    return [info.st_mtime_ns, info.st_size]
+
+
 def signature(root, paths):
-    return sha(encode([(path.relative_to(root).as_posix(), sha(ordinary_path(path).read_bytes())) for path in sorted(set(paths))]))
+    return sha(encode([(path.relative_to(root).as_posix(), stamp(path)) for path in sorted(set(paths))]))
 
 
 def run(command, cwd, log):
@@ -195,7 +200,7 @@ def managed(root, plugin, value, context, prior):
     targets = context.output / "fast-sdk.targets"
     inputs = [*plugin.rglob("*.cs"), *plugin.rglob("*.csproj"), *root.glob("global.json"),
               *root.glob("NuGet.Config"), *root.glob("Directory.Build.*"), *plugin.glob("build.json")]
-    key = sha(encode([signature(root, inputs), context.sdk_hash, sha(targets.read_bytes()), context.dotnet]))
+    key = sha(encode([signature(root, inputs), context.sdk_stamp, stamp(targets), context.dotnet]))
     binary = folder / ("worker" if worker else "entry")
     built = key != prior.get("managed") or not (binary / value["managed"]["entryAssembly"]).is_file()
     if built:
@@ -251,7 +256,8 @@ def frontends(context, selected, previous):
     shared = [*host.joinpath("sdk/frontend/src").rglob("*.ts"),
               *host.joinpath("sdk/frontend/src").rglob("*.css")]
     common = [*root.joinpath("plugins/managed/frontend-ui/src").rglob("*")]
-    shared_identity = [signature(host, shared), signature(root, [path for path in common if path.is_file()]), "esbuild@0.25.12"]
+    shared_identity = [signature(host, shared), signature(root, [path for path in common if path.is_file()]),
+                       "esbuild@0.25.12", stamp(Path(__file__)), stamp(Path(context.node))]
     keys = {}
     for name in selected:
         sources = root / "plugins/managed" / name / "frontend/src"
@@ -333,7 +339,7 @@ def build(context):
     if len(declared) != 14 or len(front) != 5 or sum(item["kind"] == "managed" for item in declared.values()) != 6:
         raise ValueError("Fast plugin inventory must contain 6 managed, 8 specialized and 5 frontends")
     owned = payload_ownership(context.payload, declared, identity)
-    context.sdk_hash = sha(ordinary_path(context.sdk).read_bytes())
+    context.sdk_stamp = stamp(context.sdk)
     publish(context.output / "fast-sdk.targets", b"""<Project>
   <ItemGroup>
     <PackageReference Remove="NexusPipeline.Extensibility" />

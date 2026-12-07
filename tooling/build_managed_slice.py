@@ -9,7 +9,7 @@ import time
 from source_snapshot import snapshot, sha, encode, external_directory
 from sdk_inputs import verified_sdk
 from slice_inputs import managed_inputs
-from slice_cache import reusable_build, artifact_records, save_result
+from slice_inputs import reusable_build, artifact_records, save_result
 from localization import project_metadata
 from generate_adapter import assemble_adapter
 
