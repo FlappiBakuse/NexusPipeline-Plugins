@@ -1,18 +1,20 @@
 """Combine the finite handwritten sources declared by one specialized plugin."""
 import json
 from pathlib import PurePosixPath
-from source_snapshot import sha
+from source_snapshot import ordinary_path, sha
 from localization import adapter_titles
 
 
 def assemble_adapter(plugin):
+    plugin = plugin.absolute()
     manifest = plugin / "adapter/sources.json"
-    names = json.loads(manifest.read_bytes())
+    declared = ordinary_path(manifest).read_bytes()
+    names = json.loads(declared)
     if not isinstance(names, list) or not 1 <= len(names) <= 32 or any(not isinstance(name, str) for name in names):
         raise ValueError("Adapter source list must contain one to 32 paths")
     if len({name.casefold() for name in names}) != len(names):
         raise ValueError("Adapter source list repeats a path")
-    records = [{"path": "adapter/sources.json", "sha256": sha(manifest.read_bytes())}]
+    records = [{"path": "adapter/sources.json", "sha256": sha(declared)}]
     localized, locale_records = adapter_titles(plugin, json.loads((plugin / 'extension.json').read_bytes()))
     parts = [localized] if localized else []
     records.extend(locale_records)
@@ -23,13 +25,7 @@ def assemble_adapter(plugin):
                 not (name.startswith("adapter/") or shared) or relative.suffix != ".js":
             raise ValueError("Adapter source is not a portable handwritten JavaScript path")
         owner = plugin.parents[2] if shared else plugin
-        path = owner / name
-        for candidate in (path, *path.parents):
-            if candidate == owner:
-                break
-            if candidate.is_symlink() or candidate.is_junction():
-                raise ValueError("Adapter source cannot pass through a link")
-        data = path.read_bytes()
+        data = ordinary_path(owner / name).read_bytes()
         text = data.decode("utf-8")
         if not text or "\r" in text or "\0" in text or text.startswith("\ufeff") or not text.endswith("\n"):
             raise ValueError("Adapter source must be nonempty UTF-8 with LF and no BOM or NUL")

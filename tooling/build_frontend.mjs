@@ -24,9 +24,12 @@ let workRoot = values.get('--work-root');
 let output = values.get('--output');
 if (![sdkRoot, workRoot, output].every(value => value && path.isAbsolute(value)))
   throw new Error('Pass absolute --sdk-root, --work-root and --output paths');
+const requestedRoots = [sdkRoot, workRoot, output];
 sdkRoot = ordinaryPath(sdkRoot);
 workRoot = externalDirectory(repository, workRoot);
 output = externalDirectory(repository, output);
+if ([sdkRoot, workRoot, output].some((resolved, index) => path.relative(requestedRoots[index], resolved)))
+  throw new Error('Paths cannot traverse a link or reparse point');
 externalDirectory(sdkRoot, workRoot);
 externalDirectory(sdkRoot, output);
 disjointDirectories(workRoot, output);

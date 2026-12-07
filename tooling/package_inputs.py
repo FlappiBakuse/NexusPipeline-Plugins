@@ -8,9 +8,6 @@ from localization import project_metadata, read_locales, locale_members
 
 def read_identity(value):
     path = ordinary_path(value["path"]).resolve(strict=True)
-    for ancestor in [path, *path.parents]:
-        if ancestor.is_symlink() or ancestor.is_junction():
-            raise ValueError("Package inputs cannot pass through links")
     data = path.read_bytes()
     if sha(data) != value["sha256"]:
         raise ValueError("Package input differs from its compiler receipt: " + str(path))
