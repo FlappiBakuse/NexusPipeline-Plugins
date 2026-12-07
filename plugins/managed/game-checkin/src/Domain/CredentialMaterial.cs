@@ -1,105 +1,99 @@
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace NexusPipeline.Extensions.GameCheckIn;
 
-[JsonConverter(typeof(SensitiveCaptureConverter<CredentialWebSession>))]
-internal sealed record CredentialWebSession(string Platform, string? DeviceId, string? DistinctId)
+internal sealed record CredentialWebSession(string Platform, [property: JsonIgnore] string? DeviceId, [property: JsonIgnore] string? DistinctId)
 {
+    internal static bool Header(string? value, int maximum) => value is { Length: > 0 } && value.Length <= maximum
+        && value.All(character => character is >= '!' and <= '~');
+
     internal void Validate()
     {
         if (Platform == "skland" && Header(DeviceId, 16384) && DistinctId is null) return;
         if (Platform == "kuro" && DeviceId is null && (DistinctId is null || Header(DistinctId, 256))) return;
         throw new CheckInFailure("credential_web_context_invalid");
     }
-    internal static bool Header(string? value, int maximum) => value is { Length: > 0 } && value.Length <= maximum && value.All(character => character is >= '!' and <= '~');
+
     public override string ToString() => "[credential web context]";
 }
+
 internal delegate void CredentialReader(ReadOnlySpan<char> value);
 
-[JsonConverter(typeof(CredentialMaterialConverter))]
 internal sealed class CredentialMaterial : IDisposable
 {
     private char[]? characters;
     internal string Source { get; }
     internal string? MaskedAccount { get; }
     internal CredentialWebSession? Web { get; }
+
     internal CredentialMaterial(ReadOnlySpan<char> value, string source, string? maskedAccount, CredentialWebSession? web)
     {
-        if (source is not ("manual" or "browser") || value.IsWhiteSpace() || Encoding.UTF8.GetByteCount(value) > 16384 ||
-            value.Contains('\r') || value.Contains('\n') || maskedAccount?.Length > 128 || source == "manual" && web is not null)
+        if (value.IsWhiteSpace() || Encoding.UTF8.GetByteCount(value) > 16384 || value.Contains('\r') || value.Contains('\n'))
             throw new CheckInFailure("credential_value_invalid");
-        web?.Validate(); characters = value.ToArray(); Source = source; MaskedAccount = maskedAccount; Web = web;
+        web?.Validate();
+        characters = value.ToArray();
+        Source = source;
+        MaskedAccount = maskedAccount;
+        Web = web;
     }
+
     internal void Use(CredentialReader reader)
     {
-        lock (this) { ObjectDisposedException.ThrowIf(characters is null, this); reader(characters); }
+        lock (this)
+        {
+            ObjectDisposedException.ThrowIf(characters is null, this);
+            reader(characters);
+        }
     }
+
     internal CredentialMaterial Copy()
     {
-        CredentialMaterial? copy = null; Use(value => copy = new(value, Source, MaskedAccount, Web)); return copy!;
+        lock (this)
+        {
+            ObjectDisposedException.ThrowIf(characters is null, this);
+            return new(characters, Source, MaskedAccount, Web);
+        }
     }
+
     internal byte[] Encode()
     {
-        using var stream = new MemoryStream(); using var writer = new Utf8JsonWriter(stream);
-        writer.WriteStartObject(); writer.WriteNumber("formatVersion", 1); writer.WriteString("source", Source);
-        Use(value => writer.WriteString("value", value));
-        if (MaskedAccount is not null) writer.WriteString("maskedAccount", MaskedAccount);
-        if (Web is not null)
-        {
-            writer.WriteStartObject("web"); writer.WriteString("platform", Web.Platform);
-            if (Web.DeviceId is not null) writer.WriteString("deviceId", Web.DeviceId);
-            if (Web.DistinctId is not null) writer.WriteString("distinctId", Web.DistinctId);
-            writer.WriteEndObject();
-        }
-        writer.WriteEndObject(); writer.Flush(); var encoded = stream.ToArray(); Array.Clear(stream.GetBuffer()); return encoded;
+        byte[]? encoded = null;
+        var web = Web is { } context ? new StoredWeb(context.Platform, context.DeviceId, context.DistinctId) : null;
+        Use(value => encoded = JsonSerializer.SerializeToUtf8Bytes(new StoredCredential(1, Source, new string(value), MaskedAccount, web),
+            CheckInJson.Options));
+        return encoded!;
     }
+
     internal static CredentialMaterial Decode(ReadOnlyMemory<byte> bytes)
     {
-        using var document = CheckInJson.Parse(bytes, 65536); var root = document.RootElement;
-        if (CheckInJson.Property(root, "formatVersion", JsonValueKind.Number).GetInt32() != 1 ||
-            root.EnumerateObject().Any(property => property.Name is not ("formatVersion" or "source" or "value" or "maskedAccount" or "web")))
+        var saved = JsonSerializer.Deserialize<StoredCredential>(bytes.Span, CheckInJson.Options);
+        if (saved is not { FormatVersion: 1, Source: "manual" or "browser", Value: not null })
             throw new CheckInFailure("credential_format_unsupported");
-        CredentialWebSession? web = null;
-        if (root.TryGetProperty("web", out var context))
-        {
-            if (context.ValueKind != JsonValueKind.Object || context.EnumerateObject().Any(property => property.Name is not ("platform" or "deviceId" or "distinctId")))
-                throw new CheckInFailure("credential_web_context_invalid");
-            web = new(CheckInJson.Property(context, "platform", JsonValueKind.String).GetString()!,
-                context.TryGetProperty("deviceId", out var device) ? device.GetString() : null,
-                context.TryGetProperty("distinctId", out var distinct) ? distinct.GetString() : null);
-        }
-        return new(CheckInJson.Property(root, "value", JsonValueKind.String).GetString(), CheckInJson.Property(root, "source", JsonValueKind.String).GetString()!,
-            root.TryGetProperty("maskedAccount", out var masked) ? masked.GetString() : null, web);
+        return new(saved.Value, saved.Source, saved.MaskedAccount, saved.Web is { } web ? new(web.Platform, web.DeviceId, web.DistinctId) : null);
     }
-    public void Dispose() { lock (this) { if (characters is null) return; Array.Clear(characters); characters = null; } }
-    public override string ToString() => "[credential material]";
-}
-internal sealed class CredentialMaterialConverter : JsonConverter<CredentialMaterial>
-{
-    public CredentialMaterialConverter() { }
-    public override CredentialMaterial Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
-        throw new NotSupportedException("credential_requires_encrypted_secret_owner");
-    public override void Write(Utf8JsonWriter writer, CredentialMaterial value, JsonSerializerOptions options) =>
-        throw new NotSupportedException("credential_requires_encrypted_secret_owner");
-}
-internal sealed class SensitiveCaptureConverter<T> : JsonConverter<T>
-{
-    public SensitiveCaptureConverter() { }
-    public override T Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
-        throw new NotSupportedException("credential_capture_requires_memory_owner");
-    public override void Write(Utf8JsonWriter writer, T value, JsonSerializerOptions options) =>
-        throw new NotSupportedException("credential_capture_requires_memory_owner");
-}
 
-internal static class CredentialCharacters
-{
-    internal static bool Cookie(ReadOnlySpan<char> value)
+    internal static CredentialMaterial Decode(ReadOnlySpan<char> value)
     {
-        if (value.IsEmpty) return false;
-        foreach (var character in value)
-            if (character is < '!' or > '~' or '"' or '\\' or ',' or ';') return false;
-        return true;
+        var bytes = new byte[Encoding.UTF8.GetByteCount(value)];
+        Encoding.UTF8.GetBytes(value, bytes);
+        try { return Decode(bytes.AsMemory()); }
+        finally { Array.Clear(bytes); }
     }
+
+    public void Dispose()
+    {
+        lock (this)
+        {
+            if (characters is not null) Array.Clear(characters);
+            characters = null;
+        }
+    }
+
+    public override string ToString() => "[credential material]";
+
+    private sealed record StoredCredential(int FormatVersion, string Source, string Value, string? MaskedAccount, StoredWeb? Web);
+    private sealed record StoredWeb(string Platform, string? DeviceId, string? DistinctId);
 }

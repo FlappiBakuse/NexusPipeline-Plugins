@@ -10,7 +10,10 @@ internal sealed class SdkCheckInPersistence(IExtensionDocuments documents, IExte
     public async ValueTask<CheckInTaskSnapshot> ReadTasksAsync(CancellationToken cancellationToken)
     {
         var document = await documents.ReadAsync("tasks", cancellationToken);
-        return document is null ? new(0, new()) : new(document.Revision, CheckInJson.Read<CheckInTaskStore>(document.Json).Validate());
+        if (document is null) return new(0, new());
+        var store = CheckInJson.Read<CheckInTaskStore>(document.Json);
+        if (store.FormatVersion != 1) throw new CheckInFailure("checkin_store_unsupported");
+        return new(document.Revision, store);
     }
     public async ValueTask<CheckInCredentialRead> ReadCredentialAsync(Guid taskId, string platform, CancellationToken cancellationToken)
     {
@@ -22,16 +25,14 @@ internal sealed class SdkCheckInPersistence(IExtensionDocuments documents, IExte
         CredentialMaterial? material = null; string? error = null;
         draft.Use(value =>
         {
-            var bytes = new byte[Encoding.UTF8.GetByteCount(value)]; Encoding.UTF8.GetBytes(value, bytes);
             try
             {
-                material = CredentialMaterial.Decode(bytes);
+                material = CredentialMaterial.Decode(value);
                 if (material.Web is not null && material.Web.Platform != platform)
                 { material.Dispose(); material = null; error = "credential_format_unsupported"; }
             }
             catch (Exception failure) when (failure is CheckInFailure or JsonException or InvalidOperationException)
             { error = "credential_format_unsupported"; }
-            finally { Array.Clear(bytes); }
         });
         return new(revision, true, material, error);
     }
@@ -51,8 +52,15 @@ internal sealed class SdkCheckInPersistence(IExtensionDocuments documents, IExte
             }
         }
         catch { foreach (var edit in edits) edit.Change.Dispose(); throw; }
-        var committed = await atomic.WriteAsync(operationId, "tasks", expectedDocumentRevision, document, edits, cancellationToken);
-        return new(committed.OperationId, committed.Revision, committed.IsNew, committed.Sha256);
+        try
+        {
+            var committed = await atomic.WriteAsync(operationId, "tasks", expectedDocumentRevision, document, edits, cancellationToken);
+            return new(committed.OperationId, committed.Revision, committed.IsNew, committed.Sha256);
+        }
+        catch (InvalidOperationException error) when (error.Message == "secret_revision_conflict")
+        { throw new CheckInFailure("credential_saved_conflict"); }
+        catch (InvalidOperationException error) when (error.Message == "extension_document_revision_conflict")
+        { throw new CheckInFailure("checkin_configuration_conflict"); }
     }
     public async ValueTask<CheckInPublication?> ReadPublicationAsync(Guid operationId, CancellationToken cancellationToken)
     {
@@ -70,27 +78,8 @@ internal sealed class SdkCheckInPersistence(IExtensionDocuments documents, IExte
     {
         var document = new CheckInRunDocument { Run = run }.Validate();
         var bytes = JsonSerializer.SerializeToUtf8Bytes(document, CheckInJson.Options);
-        var sha256 = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes));
-        DocumentCommit? committed;
-        Exception? publicationFailure = null;
-        try { committed = await documents.WriteAsync(operationId, RunName(taskId), expectedRevision, bytes, cancellationToken); }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
-        catch (Exception error) when (error is not OutOfMemoryException)
-        {
-            publicationFailure = error;
-            try { committed = await documents.ReadCommitAsync(operationId, cancellationToken); }
-            catch (Exception lookupFailure) when (lookupFailure is not OutOfMemoryException)
-            {
-                CheckInDiagnostics.Failure(error, "run-publication", operationId, lookupFailure);
-                throw;
-            }
-        }
-        if (committed?.OperationId != operationId || committed.Revision != expectedRevision + 1 || committed.Sha256 != sha256)
-        {
-            if (publicationFailure is not null) CheckInDiagnostics.Failure(publicationFailure, "run-publication", operationId, secondary: null);
-            throw new CheckInFailure("checkin_run_publication_unknown");
-        }
-        return committed.Revision;
+        var commit = await documents.WriteAsync(operationId, RunName(taskId), expectedRevision, bytes, cancellationToken);
+        return commit.Revision;
     }
     private static SecretChange ConvertChange(CredentialMutation mutation)
     {
@@ -114,7 +103,7 @@ internal static class SdkCheckInIdentity
         try
         {
             before.Use(value => previous = value.ToArray());
-            after.Use(value => allowed = CredentialRotation.CanRotate(field, previous!, value));
+            after.Use(value => allowed = CredentialIdentity.CanRotate(field, previous!, value));
             return allowed;
         }
         finally { if (previous is not null) Array.Clear(previous); }

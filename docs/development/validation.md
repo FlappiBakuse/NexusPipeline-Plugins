@@ -67,7 +67,7 @@ node tests/frontend/fixture.mjs --host-root <同源Host根> --work-root <含play
 
 - **游戏活动最小组件入口**：
   `python -B tests/game-activities/verify.py --sdk-receipt <同源SDK消费者回执> --cache <仓外缓存根> --output <报告根>`
-- **游戏签到分级入口**：纯策略跑 `tests/game-checkin/verify.py --output <报告根> --cache <缓存根>`；追加 `--sdk-receipt <回执>` 选 SDK 适配用例；同时传 `--package-receipt <回执>` 仅跑原包入口用例（SDK 与原包模式执行前核对 SDK 程序集字节）。
+- **游戏签到组件**使用 `tests/game-checkin/verify.py --output <报告根> --cache <缓存根>` 运行平台签到、任务编辑和账号登录。追加 `--sdk-receipt <回执>` 运行多任务凭据保存、读取和清除。
 - **SDK 输入口径**：Host 的 `--compile-only` 回执包含真实独立消费者编译结果，可直接供本仓导入（`runtimeConsumers` 与 `lifecycle` 保持 `NOT_RUN`），仅在选中运行边界假设时追加运行时验证，详见[SDK 输入](building.md#sdk-输入)。
 
 ## 断言取舍、失败处理与共享工具校验

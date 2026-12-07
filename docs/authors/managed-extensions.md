@@ -37,4 +37,4 @@ managed 插件只消费 Host 公开 SDK，代码统一按 `Domain`、`Applicatio
 
 测试应验证最终持久结果、外部发送范围、未知结果不重放、账号隔离、停用后零活动及并发上限等产品承诺；避免把内部精确写入次数、特定私有类名或对象引用身份写成脆弱断言。验证优先选取受改插件的最小现役入口，仅在公开契约或宿主副作用受影响时升级单条集成链，不以全平台真机签到、全模拟器安装或全量 Maa 项目作为日常默认门槛。执行顺序见[定向验证](../development/validation.md)。
 
-代码参考：[ActivityCoordinator.cs](../../plugins/managed/game-activities/src/Application/ActivityCoordinator.cs)、[SdkActivityPorts.cs](../../plugins/managed/game-activities/src/Host/SdkActivityPorts.cs)、[HoyoCheckIn.cs](../../plugins/managed/game-checkin/src/Application/HoyoCheckIn.cs)。
+代码参考：[ActivityCoordinator.cs](../../plugins/managed/game-activities/src/Application/ActivityCoordinator.cs)、[GameActivitiesExtension.cs](../../plugins/managed/game-activities/src/Host/GameActivitiesExtension.cs)、[PlatformCheckIns.cs](../../plugins/managed/game-checkin/src/Application/PlatformCheckIns.cs)。

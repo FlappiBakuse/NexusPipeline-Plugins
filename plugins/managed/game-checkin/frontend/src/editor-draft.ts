@@ -12,8 +12,6 @@ interface EditorDraft {
   scheduleExpanded?: Record<string, boolean>;
   configurationRevision: number;
   busy: boolean;
-  observing?: Promise<void>;
-  pending?: { operationId: string; committed: boolean };
 }
 
 type OrdinaryEditor = {
@@ -51,7 +49,7 @@ export function editorDraft(parent: EditorDraftScope, id: string | undefined, po
       scheduleExpanded: state.scheduleExpanded && Object.fromEntries(state.draft.schedules
         .filter(({ id }) => Object.hasOwn(state.scheduleExpanded!, id)).map(({ id }) => [id, state.scheduleExpanded![id]]))
     } : undefined;
-    scope.guardCancel(() => !state.busy && !state.pending && !state.discardLogins?.pending);
+    scope.guardCancel(() => !state.busy && !state.discardLogins?.pending);
     scope.onSettled(() => {
       if (state.editor) void ports.closeEditor(state.editor.editorSessionId)
         .catch(() => console.error('checkin_editor_cleanup_unavailable'));

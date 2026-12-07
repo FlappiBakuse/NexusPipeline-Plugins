@@ -139,15 +139,14 @@ internal static class TaskEditingCases
             _ = service.SaveAsync(client, Guid.NewGuid(), editor.EditorSessionId, Draft(task) with { Schedules = [second] }, new Dictionary<string, CredentialAction>(), default).Result;
             Assert(quiescence.Released && !quiescence.Held && quiescence.TaskId == task.Id && quiescence.ExpectedRevision == task.Revision);
         });
-        run("task-revision-is-reread-after-real-quiescence-wait", () =>
+        run("task-revision-cas-rejects-an-edit-while-waiting-for-quiescence", () =>
         {
             var client = Client(); var task = Task("one"); var store = new EditingPersistence(new() { Tasks = [task] });
             var quiescence = new EditingQuiescence { OnHold = () => store.Revision++ };
             using var editors = new CheckInEditors(); var service = new CheckInTaskEditing(store, editors, quiescence);
             var editor = service.OpenAsync(client, task.Id, 0, default).Result.Editor;
-            var readsBeforeSave = store.SecretReads;
             Reject(() => service.SaveAsync(client, Guid.NewGuid(), editor.EditorSessionId, Draft(task), new Dictionary<string, CredentialAction>(), default).AsTask().GetAwaiter().GetResult(), "checkin_configuration_conflict");
-            Assert(store.Writes == 0 && store.SecretReads == readsBeforeSave && quiescence.Released);
+            Assert(store.Store.Tasks.Single() == task && quiescence.Released);
         });
     }
 }
@@ -160,11 +159,11 @@ internal sealed class EditingPersistence(CheckInTaskStore initial) : ICheckInPer
     internal Guid? Subject;
     internal readonly List<Guid> QueriedOperations = [];
     internal CredentialMutation[] Mutations = [];
-    internal Action? BeforeWrite, ReadCredential;
+    internal Action? BeforeWrite;
     private CheckInPublication? commit;
     public ValueTask<CheckInTaskSnapshot> ReadTasksAsync(CancellationToken cancellationToken) => ValueTask.FromResult(new CheckInTaskSnapshot(Revision, Store.Validate()));
     public ValueTask<CheckInCredentialRead> ReadCredentialAsync(Guid taskId, string platform, CancellationToken cancellationToken)
-    { SecretReads++; ReadCredential?.Invoke(); return ValueTask.FromResult(new CheckInCredentialRead(0, false, null, Error: null)); }
+    { SecretReads++; return ValueTask.FromResult(new CheckInCredentialRead(0, false, null, Error: null)); }
     public ValueTask<CheckInPublication> PublishAsync(Guid operationId, long expectedDocumentRevision, ReadOnlyMemory<byte> document,
         Guid? secretSubjectId, IReadOnlyList<CredentialMutation> changes, CancellationToken cancellationToken)
     {

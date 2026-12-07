@@ -9,8 +9,7 @@ internal sealed record SavedCredentialField(long Revision, bool Configured, stri
 internal sealed record CredentialFieldView(bool Configured, long FieldGeneration, string? Source, string? MaskedAccount,
     string Intent, string? CandidateId, string? Error);
 internal sealed record CredentialEditorView(string EditorSessionId, long Revision, Dictionary<string, CredentialFieldView> Fields);
-[System.Text.Json.Serialization.JsonConverter(typeof(SensitiveCaptureConverter<CredentialAction>))]
-internal sealed record CredentialAction(string Action, long FieldGeneration, string? Value, string? CandidateId)
+internal sealed record CredentialAction(string Action, long FieldGeneration, [property: System.Text.Json.Serialization.JsonIgnore] string? Value, string? CandidateId)
 { public override string ToString() => "[credential action]"; }
 internal sealed record CredentialLoginBinding(string Platform, string EditorSessionId, long FieldGeneration, Guid Nonce);
 
@@ -62,6 +61,11 @@ internal sealed class CredentialEditor : IDisposable
         if (generation != field.Generation) throw new CheckInFailure("credential_field_stale");
         return field;
     }
+    internal void RequireOwner(CheckInClient client)
+    {
+        lock (fields) Require(client);
+    }
+
     internal CredentialEditorView View(CheckInClient client)
     {
         lock (fields)
@@ -155,8 +159,7 @@ internal sealed class CredentialEditor : IDisposable
             return field.Candidate?.Copy();
         }
     }
-    internal CredentialReservation Reserve(CheckInClient client, Guid? taskId, IReadOnlyDictionary<string, CredentialAction> actions,
-        IReadOnlyDictionary<string, SavedCredentialField> current)
+    internal CredentialReservation Reserve(CheckInClient client, Guid? taskId, IReadOnlyDictionary<string, CredentialAction> actions)
     {
         lock (fields)
         {
@@ -172,8 +175,6 @@ internal sealed class CredentialEditor : IDisposable
                     RequireField(platform, action.FieldGeneration);
                     if (action.Action is not ("keep" or "set" or "clear") || action.Action != "set" && (action.Value is not null || action.CandidateId is not null))
                         throw new CheckInFailure("credential_action_invalid");
-                    if (action.Action != "keep" && (current.GetValueOrDefault(platform)?.Revision ?? 0) != field.Saved.Revision)
-                        throw new CheckInFailure("credential_saved_conflict");
                     if (action.Action != "set")
                     {
                         changes.Add(new(platform, field.Saved.Revision, action.Action, null));
@@ -217,5 +218,144 @@ internal sealed class CredentialReservation(CredentialMutation[] changes, Action
     {
         var action = Interlocked.Exchange(ref completion, null); if (action is null) return;
         foreach (var change in Changes) change.Dispose(); action(Committed);
+    }
+}
+
+internal sealed class CheckInEditors : IDisposable
+{
+    private readonly Dictionary<string, CredentialEditor> editors = new(StringComparer.Ordinal);
+    private bool disposed;
+    internal CredentialEditor Add(CheckInClient client, Guid? taskId, long revision, IReadOnlyDictionary<string, SavedCredentialField> saved)
+    {
+        lock (editors)
+        {
+            ObjectDisposedException.ThrowIf(disposed, this); client.Require();
+            RemoveExpired();
+            if (editors.Count >= 256) throw new CheckInFailure("credential_editor_limit");
+            var editor = new CredentialEditor(client, taskId, revision, saved);
+            editors.Add(editor.Id, editor); return editor;
+        }
+    }
+    internal CredentialEditor Get(CheckInClient client, string id)
+    {
+        lock (editors)
+        {
+            ObjectDisposedException.ThrowIf(disposed, this);
+            if (!editors.TryGetValue(id, out var editor)) throw new CheckInFailure("credential_editor_expired");
+            editor.RequireOwner(client); return editor;
+        }
+    }
+    internal void Close(CheckInClient client, string id)
+    {
+        lock (editors)
+        {
+            if (!editors.TryGetValue(id, out var editor)) return;
+            editor.RequireOwner(client); editors.Remove(id); editor.Dispose();
+        }
+    }
+    internal void RemoveCommitted(string id)
+    { lock (editors) { if (editors.Remove(id, out var editor)) editor.Dispose(); } }
+    private void RemoveExpired()
+    {
+        foreach (var (id, editor) in editors.ToArray())
+        {
+            if (editor.CanPrune) { editors.Remove(id); editor.Dispose(); }
+        }
+    }
+    public void Dispose()
+    {
+        lock (editors)
+        { if (disposed) return; disposed = true; foreach (var editor in editors.Values) editor.Dispose(); editors.Clear(); }
+    }
+}
+
+internal static class CheckInCancellation
+{
+    internal static void Stop(CancellationTokenSource cancellation)
+    {
+        try { cancellation.Cancel(); }
+        // One failing callback must not retain other clients' credential drafts or login sessions.
+        catch (AggregateException) { }
+        finally { cancellation.Dispose(); }
+    }
+}
+
+internal sealed record CheckInRevealed(string Value, double RemainingSeconds)
+{ public override string ToString() => "[revealed check-in credential]"; }
+internal sealed class CheckInCredentials(ICheckInPersistence persistence, CheckInEditors editors, CredentialRevealGrants grants)
+{
+    internal bool IsConfirmed(CheckInClient client, string editorId)
+    { _ = editors.Get(client, editorId); return grants.IsConfirmed(client); }
+    internal void Confirm(CheckInClient client, string editorId)
+    { _ = editors.Get(client, editorId); grants.Confirm(client); }
+    internal async ValueTask<CheckInRevealed> RevealAsync(CheckInClient client, string editorId, string platform, CancellationToken cancellationToken)
+    {
+        var editor = editors.Get(client, editorId); var remaining = grants.RemainingSeconds(client);
+        var view = editor.View(client);
+        if (!view.Fields.TryGetValue(platform, out var metadata)) throw new CheckInFailure("credential_platform_invalid");
+        using var candidate = editor.Candidate(client, platform, metadata.FieldGeneration);
+        if (candidate is not null) return Reveal(candidate, remaining);
+        if (editor.TaskId is not { } taskId) throw new CheckInFailure("credential_not_configured");
+        var snapshot = await persistence.ReadTasksAsync(cancellationToken);
+        if (!snapshot.Store.Tasks.Any(task => task.Id == taskId)) throw new CheckInFailure("checkin_task_not_found");
+        using var saved = await persistence.ReadCredentialAsync(taskId, platform, cancellationToken);
+        if (saved.Error is { } error) throw new CheckInFailure(error);
+        if (saved.Material is null) throw new CheckInFailure("credential_not_configured");
+        remaining = grants.RemainingSeconds(client); _ = editor.View(client);
+        return Reveal(saved.Material, remaining);
+    }
+    private static CheckInRevealed Reveal(CredentialMaterial material, double remaining)
+    {
+        string? value = null; material.Use(characters => value = characters.ToString());
+        return new(value!, remaining);
+    }
+}
+
+internal sealed class CredentialRevealGrants(TimeProvider clock) : IDisposable
+{
+    private sealed class Grant(long start)
+    {
+        internal long Start = start;
+        internal CancellationTokenRegistration Cancellation;
+    }
+    private readonly Dictionary<(Guid Host, Guid Client), Grant> grants = [];
+    private bool stopped;
+    internal void Confirm(CheckInClient client)
+    {
+        client.Require();
+        lock (grants)
+        {
+            if (stopped) throw new CheckInFailure("credential_service_stopping");
+            Prune(); var key = (client.ActivationScopeId, client.ClientId);
+            if (grants.ContainsKey(key)) return;
+            if (grants.Count >= 256) throw new CheckInFailure("credential_confirmation_limit");
+            var grant = new Grant(clock.GetTimestamp()); grants[key] = grant;
+            grant.Cancellation = client.Lifetime.Register(() => { lock (grants) { if (grants.GetValueOrDefault(key) == grant) grants.Remove(key); } });
+        }
+    }
+    internal double RemainingSeconds(CheckInClient client) => ActiveSeconds(client) ??
+        throw new CheckInFailure("reveal_confirmation_required");
+    internal bool IsConfirmed(CheckInClient client) => ActiveSeconds(client) > 0;
+    private double? ActiveSeconds(CheckInClient client)
+    {
+        client.Require();
+        lock (grants)
+        {
+            if (stopped) throw new CheckInFailure("credential_service_stopping");
+            Prune();
+            if (!grants.TryGetValue((client.ActivationScopeId, client.ClientId), out var grant)) return null;
+            var remaining = (TimeSpan.FromHours(24) - clock.GetElapsedTime(grant.Start)).TotalSeconds;
+            return remaining > 0 ? remaining : null;
+        }
+    }
+    private void Prune()
+    {
+        foreach (var key in grants.Where(pair => clock.GetElapsedTime(pair.Value.Start) >= TimeSpan.FromHours(24)).Select(pair => pair.Key).ToArray())
+        { var grant = grants[key]; grants.Remove(key); grant.Cancellation.Unregister(); }
+    }
+    public void Dispose()
+    {
+        lock (grants)
+        { stopped = true; foreach (var grant in grants.Values) grant.Cancellation.Unregister(); grants.Clear(); }
     }
 }

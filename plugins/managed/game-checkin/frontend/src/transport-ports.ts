@@ -1,6 +1,5 @@
 import type { FrontendTransport } from '@nexuspipeline/extension-sdk';
-import { createIdentity } from '../../../frontend-ui/src/transport-invalidations.js';
-import { transportInvalidations } from '../../../frontend-ui/src/transport-invalidations.js';
+import { createIdentity, transportInvalidations } from '../../../frontend-ui/src/transport-invalidations.js';
 import type { CheckInPorts, CheckInState, CredentialEditor } from './ports.js';
 
 type Reply<T> = { ok: true; value: T } | { ok: false; error: { code: string } };
@@ -18,11 +17,11 @@ const credentialInputErrors: Readonly<Record<string, string>> = {
   tajiduo_sdk_credential_required: '请重新登录塔吉多，或填写包含 sdkToken 和 sdkUid 的原生 JSON。',
   checkin_json_size_invalid: '请检查所填凭据的 JSON 格式。',
   checkin_json_syntax_invalid: '请检查所填凭据的 JSON 格式。',
-  checkin_json_duplicate: '请检查所填凭据的 JSON 格式。',
   checkin_response_shape_unknown: '请检查所填凭据的 JSON 格式。'
 };
 const errorMessages: Readonly<Record<string, string>> = {
   ...credentialInputErrors,
+  checkin_publication_unknown: '保存结果待确认，草稿已保留。',
   reveal_confirmation_required: '显示凭据前需要确认。',
   credential_editor_expired: '凭据编辑会话已过期，请重新打开。',
   credential_field_stale: '凭据草稿已更新，请重新打开编辑器。',
@@ -52,30 +51,13 @@ export function transportPorts(transport: FrontendTransport): CheckInPorts {
   const cancellations = new Map<string, Promise<void>>();
   const call = async <T>(operation: string, input: unknown, signal: AbortSignal, write: boolean, operationId?: string): Promise<T> => {
     const reply = await transport.invoke(operation, input, signal, write ? operationId ?? createIdentity() : undefined) as Reply<T>;
-    if (!reply || typeof reply !== 'object' || typeof reply.ok !== 'boolean') throw new CheckInError('checkin_reply_invalid');
-    if (!reply.ok) {
-      const code = reply.error?.code;
-      throw new CheckInError(typeof code === 'string' && /^[a-z][a-z0-9_]{0,127}$/.test(code) ? code : 'checkin_reply_invalid');
-    }
+    if (!reply.ok) throw new CheckInError(reply.error.code);
     return reply.value;
   };
-  const revision = (value: number | undefined): number => {
-    if (!Number.isSafeInteger(value) || value! < 0) throw new CheckInError('checkin_configuration_revision_required');
-    return value!;
-  };
-  const state = async (operation: string, input: unknown, signal: AbortSignal, write: boolean, operationId?: string): Promise<CheckInState> => {
-    const result = await call<CheckInState>(operation, input, signal, write, operationId);
-    if (!result || !Number.isSafeInteger(result.revision) || !Number.isSafeInteger(result.configurationRevision) ||
-        !Array.isArray(result.tasks) || !Array.isArray(result.platforms) || !Array.isArray(result.notificationTasks))
-      throw new CheckInError('checkin_state_invalid');
-    return result;
-  };
-  const editor = async (operation: string, input: unknown, signal: AbortSignal, write: boolean): Promise<CredentialEditor> => {
-    const result = await call<CredentialEditor>(operation, input, signal, write);
-    if (!result || typeof result.editorSessionId !== 'string' || !Number.isSafeInteger(result.revision) || result.revision! < 0 || !result.fields || typeof result.fields !== 'object')
-      throw new CheckInError('credential_editor_invalid');
-    return result;
-  };
+  const state = (operation: string, input: unknown, signal: AbortSignal, write: boolean, operationId?: string) =>
+    call<CheckInState>(operation, input, signal, write, operationId);
+  const editor = (operation: string, input: unknown, signal: AbortSignal, write: boolean) =>
+    call<CredentialEditor>(operation, input, signal, write);
   const cancel = (operation: string, editorSessionId: string, input: unknown): Promise<void> => {
     const pending = (async () => { await call(operation, input, AbortSignal.timeout(5000), true); })();
     const combined = Promise.all([cancellations.get(editorSessionId), pending]).then(() => {});
@@ -91,32 +73,27 @@ export function transportPorts(transport: FrontendTransport): CheckInPorts {
     get canReveal() { return transport.connectionKind === 'local'; },
     readState: signal => state('read-state', {}, signal, false),
     subscribe: invalidations.subscribe,
-    async readPublication(operationId, signal) {
-      const result = await call<{ operationId: string; committed: boolean; revision: number | null }>(
-        'read-publication', { publicationOperationId: operationId }, signal, false);
-      if (result?.operationId !== operationId || (result.committed !== true || !Number.isSafeInteger(result.revision) || result.revision! <= 0) &&
-          (result.committed !== false || result.revision !== null)) throw new CheckInError('checkin_reply_invalid');
-      return result.revision;
-    },
     async saveTask(operationId, draft, editorSessionId, secrets, signal) {
-      try { return await state('save-task', { draft: { ...draft, id: draft.id ?? null }, editorSessionId, secrets }, signal, true, operationId); }
-      catch (error) {
-        if (error instanceof CheckInError && (Object.hasOwn(credentialInputErrors, error.code) ||
-          ['credential_editor_expired', 'credential_editor_owner_mismatch',
-          'credential_saved_conflict', 'credential_field_stale', 'credential_login_busy', 'credential_task_mismatch',
-          'checkin_revision_conflict', 'checkin_configuration_conflict', 'checkin_task_invalid', 'checkin_task_name_duplicate',
-          'checkin_plan_limit', 'checkin_schedule_invalid', 'checkin_schedule_duplicate', 'checkin_games_invalid',
-          'checkin_notification_invalid'].includes(error.code))) throw error;
-        throw new CheckInError('checkin_publication_unknown');
+      try {
+        return await state('save-task', { draft: { ...draft, id: draft.id ?? null }, editorSessionId, secrets }, signal, true, operationId);
+      } catch (error) {
+        const status = (error as { status?: number }).status;
+        if (!(error instanceof CheckInError) || error.uncertain) {
+          const result = await call<{ committed: boolean }>('read-publication', { publicationOperationId: operationId }, signal, false)
+            .catch(() => undefined);
+          if (result?.committed) return state('read-state', {}, signal, false);
+          if (error instanceof CheckInError || status === undefined || status === 0 || status >= 500)
+            throw new CheckInError('checkin_publication_unknown');
+        }
+        throw error;
       }
     },
-    deleteTask: (id, signal, expected) => state('delete-task', { taskId: id, expectedRevision: revision(expected) }, signal, true),
-    reorderTasks: (ids, signal, expected) => state('reorder-tasks', { taskIds: ids, expectedRevision: revision(expected) }, signal, true),
+    deleteTask: (id, signal, expected) => state('delete-task', { taskId: id, expectedRevision: expected }, signal, true),
+    reorderTasks: (ids, signal, expected) => state('reorder-tasks', { taskIds: ids, expectedRevision: expected }, signal, true),
     runTask: (id, signal) => state('run-task', { taskId: id }, signal, true),
     openEditor: (taskId, signal, expected) => invalidations.useReply(() =>
-      editor('open-editor', { taskId: taskId ?? null, expectedRevision: revision(expected) }, signal, true)),
+      editor('open-editor', { taskId: taskId ?? null, expectedRevision: expected }, signal, true)),
     readEditor: currentEditor,
-    prepareSave: currentEditor,
     async discardEditorLogins(editorSessionId) {
       await cancellations.get(editorSessionId)?.catch(() => {});
       return invalidations.useReply(() => editor('discard-editor-logins', { editorSessionId }, AbortSignal.timeout(5000), true));
@@ -127,8 +104,7 @@ export function transportPorts(transport: FrontendTransport): CheckInPorts {
     },
     async hasRevealGrant(editorSessionId, signal) {
       const result = await call<{ confirmed: boolean }>('read-reveal-grant', { editorSessionId }, signal, true);
-      if (typeof result?.confirmed !== 'boolean') throw new CheckInError('checkin_reply_invalid');
-      return result.confirmed;
+      return result.confirmed === true;
     },
     async confirmReveal(editorSessionId, signal) { await call('confirm-reveal', { editorSessionId }, signal, true); },
     revealCredential: (platformId, editorSessionId, signal) => call('reveal-credential', { platformId, editorSessionId }, signal, true),

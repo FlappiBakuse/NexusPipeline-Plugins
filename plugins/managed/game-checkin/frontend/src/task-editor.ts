@@ -8,7 +8,6 @@ import { gameSettingsEntry, taskBasicFields, taskGameFields, taskSchedules } fro
 import { createIdentity } from '../../../frontend-ui/src/transport-invalidations.js';
 import { draftPresentation } from '../../../frontend-ui/src/draft-presentation.js';
 import { credentialDraft, discardDraftLogins, editorDraft, openDraft, ordinaryTask } from './editor-draft.js';
-import { observeOperation, type Observation } from '../../../frontend-ui/src/operation-observer.js';
 
 export async function openTaskEditor(
   surface: ExtensionSurface,
@@ -24,15 +23,13 @@ export async function openTaskEditor(
   let visible = surface.visible,
     modal: PluginModal | undefined,
     credentials: CredentialFields | undefined,
-    showPage: ((visible: boolean) => void) | undefined,
-    observeVisibility: ((visible: boolean) => void) | undefined;
+    showPage: ((visible: boolean) => void) | undefined;
   const visibility = surface.onVisibilityChanged((value) => {
     visible = value;
     if (!value) showPage?.(false);
     modal?.setVisible(value);
     if (value) showPage?.(true);
     if (!value) presentation.detach(); else if (modal) presentation.attach(modal.body, true);
-    observeVisibility?.(value);
   });
   let editor;
   try {
@@ -48,7 +45,7 @@ export async function openTaskEditor(
   const taskDraft = editor.task ?? task;
   let closed = false, loginSettlement: Promise<void> | undefined;
   const releaseEditor = () => {
-    if (scope.signal.aborted || retained.busy || retained.pending) return;
+    if (scope.signal.aborted || retained.busy) return;
     if (presentation.modified) {
       if (loginSettlement) {
         retained.discardLogins = { settled: loginSettlement };
@@ -133,48 +130,18 @@ export async function openTaskEditor(
   presentation.edited = () => {
     return JSON.stringify(retained.draft) !== JSON.stringify(retained.baseline) || presentation.state.changed ||
       [...credentialsDraft.inputs.values()].some(value => !!value) ||
-      [...credentialsDraft.actions.values()].some(action => action.action !== 'keep') || !!retained.pending;
+      [...credentialsDraft.actions.values()].some(action => action.action !== 'keep');
   };
   credentials = new CredentialFields(panel, ports, editor, false, next => { retained.editor = next; });
   const stopGuard = scope.guardCancel(() => !credentials!.loginPending);
   const pages = taskEditorPages(panel, dialog, title, state, draft, credentials, () => visible,
-    () => !retained.busy && !retained.pending, () => { retained.gamePage = pages.showingGames(); update(); },
+    () => !retained.busy, () => { retained.gamePage = pages.showingGames(); update(); },
     retained.baseline.schedules.map(schedule => schedule.id), retained.scheduleExpanded ??= Object.create(null));
   showPage = value => pages.visibility(value, false);
   presentation.attach(dialog.body, visible);
   dialog.signal.addEventListener('abort', () => presentation.detach(), { once: true });
-  const feedback = document.createElement('span');
-  feedback.setAttribute('role', 'status');
-  dialog.footer.append(feedback);
-  let observation: Observation = 'checking';
-  let observing = false;
-  const finish = (next: CheckInState) => {
-    retained.pending = undefined;
-    scope.settle('saved');
-    saved(next);
-    if (dialog.alive()) dialog.close('saved');
-  };
-  const observer = observeOperation(AbortSignal.any([dialog.signal, scope.signal]), () => !!retained.pending && !retained.busy, async signal => {
-    const pending = retained.pending!;
-    if (retained.observing) { await retained.observing; return; }
-    retained.observing = (async () => {
-      if (!pending.committed) {
-        const revision = await ports.readPublication(pending.operationId, signal);
-        signal.throwIfAborted();
-        if (revision !== retained.configurationRevision + 1) return;
-        pending.committed = true;
-        update();
-      }
-      const next = await ports.readState(signal);
-      signal.throwIfAborted();
-      if (next.configurationRevision <= retained.configurationRevision) return;
-      finish(next);
-    })();
-    try { await retained.observing; } finally { retained.observing = undefined; }
-  }, phase => { observation = phase; update(); });
-  observeVisibility = observer.setVisible;
   const save = button(panel, dialog.footer, '保存', async () => {
-    if (retained.busy || retained.pending) return;
+    if (retained.busy) return;
     if (taskConflict()) {
       owner.say('签到任务已被其他端修改，草稿已保留，请核对后重新编辑。', true);
       return;
@@ -189,23 +156,15 @@ export async function openTaskEditor(
     update();
     try {
       await credentials!.waitForPending();
-      if (ports.prepareSave)
-        credentials!.synchronize(await ports.prepareSave(editor.editorSessionId, dialog.signal));
       secrets = credentials!.prepare();
-      retained.pending = { operationId: createIdentity(), committed: false };
-      const next = await ports.saveTask(retained.pending.operationId, command, editor.editorSessionId, secrets, scope.signal);
+      const next = await ports.saveTask(createIdentity(), command, editor.editorSessionId, secrets, scope.signal);
       scope.signal.throwIfAborted();
-      if (next.configurationRevision <= retained.configurationRevision) {
-        retained.pending.committed = true;
-        credentials!.clearPlaintext();
-      } else {
-        finish(next);
-      }
+      scope.settle('saved');
+      saved(next);
+      if (dialog.alive()) dialog.close('saved');
     } catch (error) {
-      const uncertain = !!retained.pending && (error as { uncertain?: boolean }).uncertain === true;
-      if (uncertain) credentials!.clearPlaintext();
-      if (!uncertain) retained.pending = undefined;
-      if (!closed && !uncertain) owner.say(error instanceof Error ? error.message : '签到任务保存失败。', true);
+      if ((error as { uncertain?: boolean }).uncertain === true) credentials!.clearPlaintext();
+      if (!closed) owner.say(error instanceof Error ? error.message : '签到任务保存失败。', true);
     } finally {
       for (const secret of Object.values(secrets)) if (secret.value !== undefined) secret.value = '';
       retained.busy = false;
@@ -222,37 +181,25 @@ export async function openTaskEditor(
   cancel.classList.add('checkin-secondary-action');
   back.classList.add('checkin-secondary-action');
   dialog.element.append(dialog.footer);
-  let feedbackLabel = '';
-  let saveLabel = '保存';
-  bindLocale(panel.t, panel.signal, feedback, 'textContent', () => { feedback.textContent = feedbackLabel ? panel.t(feedbackLabel) : ''; });
-  bindLocale(panel.t, panel.signal, save, 'textContent', () => { save.textContent = panel.t(saveLabel); });
+  bindLocale(panel.t, panel.signal, save, 'textContent', () => {
+    save.textContent = panel.t(retained.busy ? '正在保存…' : '保存');
+  });
   const update = () => {
     if (!dialog.alive()) return;
     const settings = pages.showingGames();
-    const pending = retained.pending;
-    const checking = !!pending && observation === 'checking';
-    const nextSave = retained.busy ? '正在保存…' : checking ? pending.committed ? '正在刷新…' : '正在确认…' : '保存';
-    const nextFeedback = !pending || checking || retained.busy ? '' : observation === 'offline' ? '等待连接…' :
-      observation === 'permission' ? '恢复读取权限后将继续确认。' : pending.committed ? '签到任务已保存，列表等待更新。' : '保存结果待确认，草稿已保留。';
-    if (nextSave !== saveLabel) save.textContent = panel.t(saveLabel = nextSave);
-    if (nextFeedback !== feedbackLabel) feedback.textContent = (feedbackLabel = nextFeedback) ? panel.t(feedbackLabel) : '';
+    save.textContent = panel.t(retained.busy ? '正在保存…' : '保存');
     save.hidden = cancel.hidden = settings;
     back.hidden = !settings;
-    save.busy = visible && (retained.busy || checking);
-    save.disabled = !!pending && !save.busy;
+    save.busy = visible && retained.busy;
     cancel.disabled = !scope.canCancel();
     dialog.element.locked = retained.busy;
-    dialog.body.inert = retained.busy || !!pending;
-    const shouldObserve = !!pending && !retained.busy;
-    if (shouldObserve !== observing) { observing = shouldObserve; observer.resume(); }
+    dialog.body.inert = retained.busy;
   };
   const stop = scope.onChanged(update);
-  const invalidations = ports.subscribe(observer.wake);
   const settlement = scope.onSettled(reason => { if (reason === 'saved') dialog.close('saved'); });
-  dialog.signal.addEventListener('abort', () => { stopGuard(); stop(); invalidations(); settlement(); }, { once: true });
+  dialog.signal.addEventListener('abort', () => { stopGuard(); stop(); settlement(); }, { once: true });
   update();
   if (retained.gamePage) pages.openGames();
-  observer.setVisible(visible);
   return dialog.close;
 }
 

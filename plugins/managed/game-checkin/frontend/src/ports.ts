@@ -81,7 +81,6 @@ export interface CheckInPorts {
   readonly canReveal: boolean;
   readState(signal: AbortSignal): Promise<CheckInState>;
   subscribe(listener: () => void): () => void;
-  readPublication(operationId: string, signal: AbortSignal): Promise<number | null>;
   saveTask(
     operationId: string,
     draft: TaskDraft,
@@ -94,7 +93,6 @@ export interface CheckInPorts {
   runTask(id: string, signal: AbortSignal): Promise<CheckInState>;
   openEditor(taskId: string | undefined, signal: AbortSignal, expectedConfigurationRevision?: number): Promise<CredentialEditor>;
   readEditor(editorSessionId: string, signal: AbortSignal): Promise<CredentialEditor>;
-  prepareSave?(editorSessionId: string, signal: AbortSignal): Promise<CredentialEditor>;
   discardEditorLogins(editorSessionId: string): Promise<CredentialEditor>;
   closeEditor(editorSessionId: string): Promise<void>;
   hasRevealGrant(editorSessionId: string, signal: AbortSignal): Promise<boolean>;

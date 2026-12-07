@@ -1,19 +1,11 @@
+using NexusPipeline.Extensibility.Notifications;
 using NexusPipeline.Extensibility.Protocol;
 using NexusPipeline.Extensibility.Scheduling;
 
 namespace NexusPipeline.Extensions.GameCheckIn;
 
-internal sealed record CheckInWorkClock(DateTimeOffset UtcNow, string TimeZoneId);
-internal sealed record CheckInWorkExecution(CheckInTask Task, CheckInExecutionIdentity Identity);
-internal interface ICheckInWorkContext
-{
-    ValueTask<CheckInWorkClock> ReadClockAsync(CancellationToken cancellationToken);
-    ValueTask<CheckInWorkExecution> ReadAsync(ScheduledInvocation invocation, Guid businessTaskId, long taskRevision,
-        string trigger, CancellationToken cancellationToken);
-}
-
 internal sealed class CheckInWorkHandler(ICheckInPersistence persistence, CheckInRunner runner,
-    ICheckInWorkContext context, SdkCheckInNotifications notifications, SdkCheckInSubmission submissions) : IManualWorkHandler, IScheduledWorkPlanningHandler
+    SdkCheckInWork context, SdkCheckInNotifications notifications, SdkCheckInSubmission submissions) : IManualWorkHandler, IScheduledWorkPlanningHandler
 {
     public string IdentityVersion => "v1";
     public NexusPipeline.Extensibility.Secrets.SecretDraft ProjectIdentity(string field, NexusPipeline.Extensibility.Secrets.SecretDraft actualStoredMaterial) =>
@@ -23,7 +15,7 @@ internal sealed class CheckInWorkHandler(ICheckInPersistence persistence, CheckI
     public async ValueTask<ScheduledWorkPlans> ReadPlansAsync(CancellationToken cancellationToken)
     {
         var snapshot = await persistence.ReadTasksAsync(cancellationToken);
-        var timeZone = (await context.ReadClockAsync(cancellationToken)).TimeZoneId;
+        var timeZone = await context.ReadTimeZoneAsync(cancellationToken);
         var targets = await notifications.ReadAsync(cancellationToken);
         var plans = CheckInPlans.Project(snapshot.Store, timeZone);
         return new() { Format = "nexus.schedule.work-plans", Version = 1, Revision = snapshot.Revision,
@@ -40,7 +32,7 @@ internal sealed class CheckInWorkHandler(ICheckInPersistence persistence, CheckI
         var snapshot = await persistence.ReadTasksAsync(cancellationToken);
         var task = snapshot.Store.Tasks.SingleOrDefault(task => task.Id == taskId);
         if (task is null) return null;
-        var timeZone = (await context.ReadClockAsync(cancellationToken)).TimeZoneId;
+        var timeZone = await context.ReadTimeZoneAsync(cancellationToken);
         _ = TimeZoneInfo.FindSystemTimeZoneById(timeZone);
         var targets = await notifications.ReadAsync(cancellationToken);
         return new() { Format = "nexus.manual.work-task", Version = 1, TaskId = task.Id.ToString("D"), Revision = task.Revision,
@@ -79,17 +71,12 @@ internal sealed class CheckInWorkHandler(ICheckInPersistence persistence, CheckI
 
     private async ValueTask<ScheduledWorkResult> ExecuteAsync(CheckInTask task, ScheduledInvocation invocation, string trigger, CancellationToken cancellationToken)
     {
-        var execution = await context.ReadAsync(invocation, task.Id, task.Revision, trigger, cancellationToken);
-        var identity = execution.Identity;
-        if (!Guid.TryParseExact(invocation.RunId, "D", out var runId) || !Guid.TryParseExact(invocation.AttemptId, "D", out var attemptId) ||
-            identity.RunId != runId || identity.AttemptId != attemptId || identity.Trigger != trigger ||
-            execution.Task.Id != task.Id || execution.Task.Revision != task.Revision)
-            throw new CheckInFailure("checkin_execution_identity_invalid");
-        var result = await runner.ExecuteAsync(execution.Task, identity, cancellationToken);
+        var identity = await context.ReadExecutionAsync(invocation, task, trigger, cancellationToken);
+        var result = await runner.ExecuteAsync(task, identity, cancellationToken);
         var outcome = result.Results.Any(game => game.EffectState == "unknown") ? "unverified" : result.Status switch {
             "success" => "succeeded", "partial" => "partial", "failed" => "failed", "cancelled" => "cancelled", _ => "unverified" };
         var reason = "checkin_" + (outcome == "succeeded" ? "completed" : outcome);
-        try { _ = await submissions.SubmitAsync(execution.Task, result, invocation, cancellationToken); }
+        try { _ = await submissions.SubmitAsync(task, result, invocation, cancellationToken); }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (Exception error) when (error is not OutOfMemoryException)
         {
@@ -107,4 +94,101 @@ internal sealed class CheckInWorkHandler(ICheckInPersistence persistence, CheckI
             throw new CheckInFailure("checkin_invocation_invalid");
         return id;
     }
+}
+
+internal sealed class SdkCheckInEffects(IWorkEffects effects, string platform, long revision) : ICheckInEffects
+{
+    private Guid activityId;
+
+    public async ValueTask<CheckInEffectLease> BeginGameAsync(string field, string game, CancellationToken cancellationToken)
+    {
+        if (field != platform || activityId != Guid.Empty) throw new CheckInFailure("checkin_effect_scope_invalid");
+        var lease = await effects.BeginAsync(field, revision, game, cancellationToken);
+        activityId = lease.Id;
+        return Project(lease);
+    }
+
+    public async ValueTask<CheckInEffectLease> AcquireAsync(CheckInEffectScope scope, CancellationToken cancellationToken) =>
+        Project(await effects.AcquireAsync(activityId, scope.RoleId, scope.ServerId, cancellationToken));
+
+    public ValueTask SubmittedAsync(CheckInEffectLease lease, CancellationToken cancellationToken) =>
+        effects.SubmittedAsync(Guid.Parse(lease.Id), cancellationToken);
+
+    public ValueTask ConfirmedAsync(CheckInEffectLease lease, string evidenceCode, CancellationToken cancellationToken) =>
+        effects.ConfirmedAsync(Guid.Parse(lease.Id), evidenceCode, cancellationToken);
+
+    public ValueTask GameConfirmedAsync(CheckInEffectLease lease, CancellationToken cancellationToken) =>
+        effects.CompleteAsync(Guid.Parse(lease.Id), cancellationToken);
+
+    private static CheckInEffectLease Project(WorkEffectLease lease) => new(lease.Id.ToString("D"), lease.State switch {
+        WorkEffectState.New => "new", WorkEffectState.Unknown => "unknown", WorkEffectState.Confirmed => "confirmed",
+        _ => "busy"
+    });
+}
+
+internal sealed class SdkCheckInSubmission(INotificationSubmissionPort submissions, SdkCheckInNotifications targets)
+{
+    internal async ValueTask<NotificationAcceptance?> SubmitAsync(CheckInTask task, CheckInRun run, ScheduledInvocation invocation, CancellationToken cancellationToken)
+    {
+        if (run.Id != invocation.RunId || run.AttemptId != invocation.AttemptId || run.TaskRevision != task.Revision ||
+            !Guid.TryParseExact(invocation.NotificationOperationId, "D", out var operationId) || operationId == Guid.Empty)
+            throw new CheckInFailure("checkin_notification_identity_invalid");
+        var current = await targets.ReadAsync(cancellationToken);
+        var selected = SdkCheckInNotifications.Selected(task.Notification, current)
+            .Where(id => invocation.NotificationTaskIds.Contains(id, StringComparer.Ordinal)).ToArray();
+        if (selected.Length == 0) return null;
+        var summary = CheckInSummary.Create(task, run);
+        var accepted = await submissions.SubmitAsync(new() { Format = "nexus.notification.submission", Version = 1, Invocation = invocation,
+            OperationId = operationId.ToString("D"), NotificationTaskIds = selected, Title = summary.Title, Body = summary.Body }, cancellationToken);
+        if (accepted.OperationId != operationId || accepted.AcceptanceId == Guid.Empty) throw new CheckInFailure("checkin_notification_acceptance_unknown");
+        return accepted;
+    }
+}
+
+internal sealed class SdkCheckInNotifications(INotificationTargets targets)
+{
+    internal async ValueTask<CheckInNotificationTarget[]> ReadAsync(CancellationToken cancellationToken)
+    {
+        var snapshot = await targets.ReadAsync(cancellationToken);
+        return snapshot.Items.Select(item => new CheckInNotificationTarget(item.TaskId.ToString("D"), item.Name, item.Kind,
+            item.IsEnabled, item.IsConfigured)).ToArray();
+    }
+    internal static string[] Selected(CheckInNotification choice, IReadOnlyList<CheckInNotificationTarget> current) => !choice.Enabled ? [] :
+        choice.NotificationTaskIds.Where(id => current.Any(target => target.Id == id && target.Enabled && target.Configured)).ToArray();
+}
+
+internal sealed class SdkCheckInWork(IWorkTasks tasks) : ICheckInTaskQuiescence
+{
+    internal const string ProviderId = "checkin";
+    internal async ValueTask<string> ReadTimeZoneAsync(CancellationToken cancellationToken) =>
+        (await tasks.ReadClockAsync(cancellationToken)).TimeZoneId;
+
+    internal async ValueTask<CheckInExecutionIdentity> ReadExecutionAsync(ScheduledInvocation invocation, CheckInTask task,
+        string trigger, CancellationToken cancellationToken)
+    {
+        var actual = await tasks.ReadCurrentAsync(cancellationToken);
+        if (actual.TaskId != task.Id || actual.TaskRevision != task.Revision || actual.SubjectId.ToString("D") != invocation.SubjectId ||
+            actual.RunId.ToString("D") != invocation.RunId || actual.AttemptId.ToString("D") != invocation.AttemptId)
+            throw new CheckInFailure("checkin_execution_identity_invalid");
+        return new(actual.RunId, actual.AttemptId, trigger, actual.LocalDate);
+    }
+    public ValueTask<IAsyncDisposable> HoldAsync(Guid taskId, long expectedTaskRevision, CancellationToken cancellationToken) =>
+        tasks.QuiesceAsync(ProviderId, taskId, expectedTaskRevision, cancellationToken);
+    internal async ValueTask RunNowAsync(Guid taskId, long expectedTaskRevision, CancellationToken cancellationToken)
+    {
+        try { _ = await tasks.RunAsync(ProviderId, taskId, expectedTaskRevision, cancellationToken); }
+        catch (IOException error) when (error.Message is "manual_work_revision_conflict" or "manual_work_task_missing")
+        { throw new CheckInFailure("checkin_task_revision_conflict"); }
+    }
+}
+
+internal sealed class SdkCheckInExecution(IWorkTasks tasks, IWorkEffects effects) : ICheckInExecutionPorts
+{
+    public ICheckInEffects Effects(Guid taskId, string platform, long expectedSecretRevision)
+    {
+        if (taskId == Guid.Empty) throw new CheckInFailure("checkin_task_not_found");
+        return new SdkCheckInEffects(effects, platform, expectedSecretRevision);
+    }
+    public ValueTask<bool> IsStoppedAsync(Guid taskId, Guid runId, Guid attemptId, CancellationToken cancellationToken) =>
+        tasks.HasStoppedAsync(SdkCheckInWork.ProviderId, taskId, runId, attemptId, cancellationToken);
 }
