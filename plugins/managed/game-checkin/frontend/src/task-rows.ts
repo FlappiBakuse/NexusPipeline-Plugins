@@ -4,8 +4,13 @@ import type { Panel } from '../../../frontend-ui/src/elements.js';
 import type { CheckInState, CheckInTask } from './ports.js';
 import { gameNames, gameOutcome, runOutcome, runTime } from './run-outcomes.js';
 import { openRunRecords } from './run-records-modal.js';
+import { locales } from '../../locale.js';
 
 type Tone = 'neutral' | 'success' | 'info' | 'danger' | 'warning';
+const shortOutcomes: Readonly<Record<string, keyof typeof locales['zh-CN']['diagnostics']>> = {
+  success: 'checkin_card_success', partial: 'checkin_card_partial', failed: 'checkin_card_failed', idle: 'checkin_card_idle',
+  running: 'checkin_card_running', cancelled: 'checkin_card_cancelled', interrupted: 'checkin_card_interrupted'
+};
 
 interface TaskRow {
   element: HTMLLIElement;
@@ -73,12 +78,13 @@ export class TaskRows {
   private badge(
     panel: Panel,
     parent: HTMLElement,
-    label: string | (() => string),
+    label: () => string,
     tone: Tone
   ): void {
     const badge = document.createElement('nexus-badge') as UiElement<'nexus-badge'>;
     bindLocale(panel.t, panel.signal, badge, 'label', () => {
-      badge.label = typeof label === 'function' ? label() : panel.t(label);
+      badge.label = label();
+      badge.title = badge.label;
     });
     badge.tone = tone;
     parent.append(badge);
@@ -113,17 +119,19 @@ export class TaskRows {
     copy.append(name);
     const meta = document.createElement('div');
     meta.className = 'checkin-meta';
-    this.badge(panel, meta, task.enabled ? '已启用' : '已停用', task.enabled ? 'success' : 'neutral');
+    const locale = () => panel.t.locale?.() ?? this.locale;
+    const cardLabels = () => locales[locale() === 'en-US' ? 'en-US' : 'zh-CN'].diagnostics;
+    this.badge(panel, meta, () => cardLabels()[task.enabled ? 'checkin_card_enabled' : 'checkin_card_disabled'],
+      task.enabled ? 'success' : 'neutral');
     const status = task.isRunning ? 'running' : (task.recentRun ?? task.runs?.[0])?.status ?? 'idle';
     const appearance = runOutcome(status);
-    this.badge(panel, meta, appearance.label, appearance.tone);
-    this.badge(
-      panel,
-      meta,
-      () => `${Object.values(task.games).reduce((count, games) => count + games.length, 0)} ${panel.t('个游戏')}`, 'neutral'
-    );
-    if (task.nextRunAt) this.badge(panel, meta, () =>
-      `${panel.t('下次')} ${runTime(task.nextRunAt!, panel.t.locale?.() ?? this.locale, true)}`, 'info');
+    const shortOutcome = Object.hasOwn(shortOutcomes, status) ? shortOutcomes[status]! : 'checkin_card_unknown';
+    this.badge(panel, meta, () => cardLabels()[shortOutcome], appearance.tone);
+    const nextRun = task.nextRunAt ? new Date(task.nextRunAt) : undefined;
+    if (nextRun && !Number.isNaN(nextRun.getTime())) this.badge(panel, meta, () => {
+      const clock = new Intl.DateTimeFormat(locale(), { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(nextRun);
+      return cardLabels().checkin_card_next.replace('{time}', clock);
+    }, 'info');
     copy.append(meta);
     const feedback = document.createElement('span');
     feedback.setAttribute('role', 'status');
@@ -326,20 +334,28 @@ function taskRemark(text: string, signal: AbortSignal): HTMLElement {
   const track = document.createElement('span');
   track.className = 'checkin-remark-track';
   const original = document.createElement('span');
-  original.textContent = text;
+  original.className = 'checkin-remark-text';
+  const normalized = text.trim().replace(/\s+/g, ' ');
+  const clipped = /^(.{239}).{2}/u.exec(normalized);
+  original.textContent = clipped ? `${clipped[1]}…` : normalized;
   const duplicate = document.createElement('span');
   duplicate.className = 'checkin-remark-duplicate';
-  duplicate.textContent = text;
+  duplicate.textContent = original.textContent;
   duplicate.setAttribute('aria-hidden', 'true');
   track.append(original, duplicate);
   viewport.append(track);
   remark.append(icon, viewport);
 
   const observer = new ResizeObserver(() => {
-    const width = viewport.clientWidth;
-    const overflowing = width > 0 && original.scrollWidth > width;
+    const width = original.scrollWidth;
+    const overflowing = viewport.clientWidth > 0 && width > viewport.clientWidth;
     viewport.classList.toggle('scrolling', overflowing);
-    if (overflowing) viewport.tabIndex = 0;
+    if (overflowing) {
+      viewport.tabIndex = 0;
+      // Movement occupies the middle 80% of the cycle, between the two holds.
+      const distance = original.getBoundingClientRect().width + 36;
+      viewport.style.setProperty('--remark-duration', `${distance / 32 / .8}s`);
+    }
     else viewport.removeAttribute('tabindex');
   });
   observer.observe(viewport);

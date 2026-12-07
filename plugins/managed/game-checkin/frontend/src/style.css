@@ -61,7 +61,7 @@
 }
 .checkin-card-body {
   display: grid;
-  grid-template-rows: auto 1fr auto;
+  grid-template-rows: 48px 76px auto;
   gap: 12px;
   min-block-size: 100%;
 }
@@ -109,13 +109,14 @@
 }
 .checkin-meta {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
+  height: 21px;
+  white-space: nowrap;
 }
 .checkin-meta > nexus-badge {
   height: 21px;
-  padding: 0 8px;
+  padding: 0 6px;
   border-radius: var(--nx-radius-pill);
   box-shadow: none;
   font-size: 11px;
@@ -176,6 +177,7 @@
 .checkin-remark-track {
   display: inline-flex;
   gap: 36px;
+  translate: 0;
 }
 .checkin-remark-duplicate {
   display: none;
@@ -188,22 +190,25 @@
     display: inline;
   }
   .checkin-remark-viewport.scrolling .checkin-remark-track {
-    animation: checkin-marquee 14s linear infinite;
+    animation: checkin-marquee var(--remark-duration) linear infinite;
   }
   .checkin-remark:is(:hover, :focus-within) .checkin-remark-track {
     animation-play-state: paused;
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .checkin-remark-track {
-    display: block;
+  .checkin-remark-track { display: block; overflow: hidden; text-overflow: ellipsis; }
+  .checkin-remark-text {
+    display: inline-block;
+    max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
+    vertical-align: bottom;
   }
 }
 @keyframes checkin-marquee {
-  0%, 15% { transform: translateX(0); }
-  100% { transform: translateX(calc(-50% - 18px)); }
+  0%, 10% { translate: 0; }
+  90%, 100% { translate: calc(-50% - 18px); }
 }
 .checkin-footer-controls {
   display: flex;
@@ -224,8 +229,9 @@
   grid-template-columns: 38px minmax(0, 1fr);
   align-items: center;
   gap: 11px;
-  min-height: 76px;
-  padding: 10px 12px;
+  box-sizing: border-box;
+  height: 76px;
+  padding: 6px 10px;
   border: 1px solid var(--nx-color-border);
   border-radius: var(--nx-radius-md);
   background: var(--muted-soft);
@@ -302,14 +308,16 @@
 }
 .checkin-game-strip {
   display: flex;
-  flex-wrap: wrap;
   gap: 5px;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 .checkin-game-strip:has(> .checkin-game-chip) {
   gap: 6px;
 }
 .checkin-game-chip,
 .checkin-game-tile {
+  flex: none;
   border: 1px solid color-mix(in srgb, currentColor 28%, var(--nx-color-border));
   font-size: 11px;
 }
@@ -322,12 +330,15 @@
   align-items: center;
   gap: 5px;
   min-width: 0;
+  max-width: 100%;
   padding: 3px 9px;
   border-radius: 7px;
   font-weight: 600;
 }
 .checkin-game-chip > span {
-  overflow-wrap: anywhere;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .checkin-game-tile {
   position: relative;
@@ -347,7 +358,6 @@
 }
 .checkin-outcome-stats {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: 4px 8px;
   color: var(--nx-color-muted);
@@ -356,6 +366,7 @@
 .checkin-outcome-stats time {
   font-variant-numeric: tabular-nums;
 }
+.checkin-outcome-stats > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .checkin-outcome-bar {
   display: flex;
   flex: 1 1 32px;
