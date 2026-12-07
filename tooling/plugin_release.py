@@ -2,11 +2,9 @@
 import argparse
 import json
 import os
-import subprocess
 import sys
-import time
 from check_shared_tooling import verify as verify_shared_tooling
-from ci_build import external, package_plugins
+from ci_build import command_report, external, package_plugins
 from ci_plan import source_identity
 from copy import deepcopy
 from datetime import datetime, timezone
@@ -14,13 +12,13 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from plugin_preview import RELEASE as PREVIEW_RELEASE, package_name, publish_preview
-from plugin_release_plan import CATALOG, STATE, catalog_entries, catalog_entry, make_plan, object_json
+from plugin_release_plan import CATALOG, STATE, catalog_entries, catalog_entry, catalog_order, make_plan, object_json
 from plugin_release_publish import (
     METADATA, REPOSITORY, blob, candidate_package, commit, expected_tree, head, publish_stable, publish_tree, sdk_producer, tree,
 )
 from release_candidate import POLICIES, extract, inventory, parse, positive, require, resolve_candidate, sha, validate, verify_source
 from release_github import GitHub
-from source_snapshot import external_directory, ordinary_path, source_files
+from source_snapshot import encode, external_directory, ordinary_path, source_files
 from version_guard import emit as emit_versions, inspect as inspect_versions
 
 
@@ -31,13 +29,13 @@ def build(args):
     require(not emit_versions(inspect_versions(root, full=True)), 'Plugins version guard failed')
     control = writer_control(args.channel)
     api = GitHub(token=None)
-    source = source_identity(root, sha(args.source_commit))
+    plan = make_plan(root, distribution, args.distribution_commit, sha(args.source_commit), args.channel)
+    source = plan["source"]
     partner = source_identity(host, sha(args.host_commit))
     verify_source(api.fetch, control['repository'], source, 'next' if args.channel == 'preview' else 'main')
     verify_source(api.fetch, 'FlappiBakuse/NexusPipeline', partner, branch='main')
     baseline = source_identity(distribution, sha(args.distribution_commit))
     verify_source(api.fetch, control['repository'], baseline, branch='main')
-    plan = make_plan(root, distribution, args.distribution_commit, args.source_commit, args.channel)
     output = external(root, host, args.output)
     require(distribution not in output.parents and output not in distribution.parents, 'Output overlaps distribution source')
     report = dict(status='RUNNING', source=source, partner=partner, plan=plan, commands=[])
@@ -47,23 +45,7 @@ def build(args):
     environment.update(TEMP=str(temporary), TMP=str(temporary), PYTHONDONTWRITEBYTECODE='1')
     environment.setdefault('npm_config_cache', str(output / 'cache/npm'))
 
-    def save():
-        (output / 'build.json').write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
-
-    def run(label, command, cwd):
-        start = time.monotonic()
-        log = output / (label + '.log')
-        with log.open('w', encoding='utf-8') as stream:
-            completed = subprocess.run(command, cwd=cwd, env=environment, stdout=stream, stderr=subprocess.STDOUT)
-        report['commands'].append(dict(label=label, command=command, cwd=str(cwd), exitCode=completed.returncode,
-                                       seconds=time.monotonic() - start, log=str(log)))
-        save()
-        require(completed.returncode == 0, 'Release input failed: ' + label)
-        return log.read_text(encoding='utf-8')
-
-    def python(label, repository, script, *arguments):
-        return run(label, [sys.executable, '-B', str(repository / script), *map(str, arguments)], repository)
-
+    save, run, python = command_report(output, 'build.json', report, environment, 'Release input failed: ')
     try:
         if plan['status'] == 'NO_CHANGES':
             report['status'] = 'NO_CHANGES'
@@ -80,9 +62,8 @@ def build(args):
             source_commit=args.source_commit, partner_commit=args.host_commit, distribution_commit=args.distribution_commit,
             profile='production', output=output / 'candidate', sdk_receipt=Path(report['sdkReceipt']) if selected else None,
             host_build_receipt=build_root / 'build-receipt.json' if selected else None,
-            package_receipt=[Path(item['receipt']) for item in report.get('packages', [])]), channel=args.channel)
-        require(source_identity(root, args.source_commit) == source and source_identity(host, args.host_commit) == partner,
-                'Release source changed')
+            package_receipt=[Path(item['receipt']) for item in report.get('packages', [])]), channel=args.channel,
+            prepared=(plan, partner, control))
         report.update(result)
         return report
     except Exception as error:
@@ -179,7 +160,7 @@ def verify_original(args, api, *, channel="stable"):
         (output / "result.json").write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
-def assemble(args, *, channel="stable"):
+def assemble(args, *, channel="stable", prepared=None):
     root, partner_root, distribution = (ordinary_path(path).resolve(strict=True) for path in
                                          (args.source_root, args.partner_root, args.distribution_root))
     require(args.profile in ("production", "test"), "Unknown candidate profile")
@@ -187,12 +168,17 @@ def assemble(args, *, channel="stable"):
     if production:
         sha(args.source_commit)
         sha(args.partner_commit)
-    control = writer_control(channel) if production else None
+    if prepared is None:
+        plan = make_plan(root, distribution, args.distribution_commit, args.source_commit, channel)
+        partner = source_identity(partner_root, args.partner_commit)
+        control = writer_control(channel) if production else None
+    else:
+        plan, partner, control = prepared
+        plan = dict(plan)
     output = args.output
     for source in (root, partner_root, distribution):
         output = external_directory(source, output)
     require(not output.exists() or output.is_dir() and not any(output.iterdir()), "Candidate output must be new or empty")
-    plan = make_plan(root, distribution, args.distribution_commit, args.source_commit, channel)
     if plan["status"] == "NO_CHANGES":
         require(not args.package_receipt, "No-change candidate cannot consume package receipts")
         return {"status": "NO_CHANGES", "remoteWritten": False, "publishable": False, "source": plan["source"]}
@@ -212,7 +198,6 @@ def assemble(args, *, channel="stable"):
         state["sourceCommit"] = plan["source"]["sourceCommit"]
         for name in plan["deleted"]:
             del entries[name], state["released"][name]
-    partner = source_identity(partner_root, args.partner_commit)
     packages, facts, bindings = {}, {}, {"profile": args.profile, "packages": {}}
     selected = {current[name]["extensionId"]: name for name in plan["requiresPackage"]}
     if selected:
@@ -221,11 +206,12 @@ def assemble(args, *, channel="stable"):
         sdk_raw, sdk, bindings = sdk_producer(args.sdk_receipt, args.host_build_receipt, partner, args.profile)
         records = {item["path"]: item for item in source_files(root, captured=None)}
         for receipt in args.package_receipt:
-            value = parse(ordinary_path(receipt).read_bytes())
+            raw = ordinary_path(receipt).read_bytes()
+            value = parse(raw)
             name = selected.get(value.get("extensionId"))
             require(name is not None and name not in facts, "Candidate package receipt is duplicated or outside its plan")
             declaration = current[name]
-            artifact, fact, manifest, data, binding = candidate_package(root, plan["source"], declaration, receipt,
+            artifact, fact, manifest, data, binding = candidate_package(root, plan["source"], declaration, raw, value,
                 args.sdk_receipt, sdk_raw, sdk, records, args.profile)
             require(artifact == name, "Candidate artifact identity differs")
             if preview:
@@ -249,10 +235,7 @@ def assemble(args, *, channel="stable"):
     catalog = dict(schemaVersion=1, repository=REPOSITORY, channel="develop",
                    sourceCommit=plan["source"]["sourceCommit"]) if preview else original
     catalog = {**catalog, "generatedAt": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-               "plugins": sorted(entries.values(), key=lambda item: (item["kind"] != "managed-code", item["name"]))}
-
-    def encode(value):
-        return (json.dumps(value, ensure_ascii=False, indent=2) + "\n").encode()
+               "plugins": catalog_order(entries.values())}
 
     contents = {**packages, "catalog.json": encode(catalog)}
     if not preview:

@@ -3,13 +3,12 @@ import hashlib
 import json
 import re
 import urllib.error
-from plugin_release_plan import ARTIFACT, version
-from plugin_release_publish import ancestor, blob, candidate_payload, commit, tree
+from plugin_release_plan import ARTIFACT, REPOSITORY, catalog_order, version
+from plugin_release_publish import ancestor, candidate_payload, source_manifests, tree
 from release_candidate import parse, positive, require, sha
 from source_snapshot import ordinary_path
 
 
-REPOSITORY = "FlappiBakuse/NexusPipeline-Plugins"
 RELEASE = "https://github.com/" + REPOSITORY + "/releases/download/plugins-develop/"
 
 
@@ -36,7 +35,7 @@ def catalog_entries(catalog, source):
                 type(entry.get("sizeBytes")) is int and 0 < entry["sizeBytes"] <= 100 * 1024 ** 2,
                 "Preview catalog package binding differs")
         result[artifact] = entry
-    require(entries == sorted(entries, key=lambda entry: (entry.get("kind") != "managed-code", entry.get("name", ""))),
+    require(entries == catalog_order(entries),
             "Preview catalog ordering is noncanonical")
     return result
 
@@ -103,10 +102,7 @@ def read_asset(api, record, output, expected, maximum):
     if expected is not None:
         require(fact == expected, "Immutable preview asset bytes differ")
     path = output / str(identity)
-    api.download(PREFIX + "/releases/assets/" + str(identity), path, fact["sizeBytes"], fact["sha256"])
-    raw = path.read_bytes()
-    require(len(raw) == fact["sizeBytes"] and hashlib.sha256(raw).hexdigest() == fact["sha256"], "Preview asset byte readback differs")
-    return raw
+    return api.download(PREFIX + "/releases/assets/" + str(identity), path, fact["sizeBytes"], fact["sha256"])
 
 
 def upload_immutable(api, release_id, path, name, expected, current, output):
@@ -125,7 +121,7 @@ def upload_immutable(api, release_id, path, name, expected, current, output):
 def restore_catalog(api, release_id, previous, candidate, owned_id, output):
     current = assets(api, release_id).get("catalog.json")
     if current is not None:
-        raw = read_asset(api, current, output / "current", maximum=8 * 1024 ** 2, expected=None)
+        raw = read_asset(api, current, output / "current", maximum=8 * 1024 ** 2, expected=None).read_bytes()
         if raw == previous:
             return
         require(current["id"] == owned_id or raw == candidate, "Preview catalog changed outside this publisher; preserve remote state")
@@ -141,7 +137,7 @@ def restore_catalog(api, release_id, previous, candidate, owned_id, output):
     if previous is None:
         require(restored is None, "Preview catalog removal was not observed")
     else:
-        require(restored is not None and read_asset(api, restored, output / "final", maximum=8 * 1024 ** 2, expected=None) == previous,
+        require(restored is not None and read_asset(api, restored, output / "final", maximum=8 * 1024 ** 2, expected=None).read_bytes() == previous,
                 "Original preview catalog was not restored")
 
 
@@ -152,19 +148,8 @@ def require_head(api, source):
 def require_source(api, verified, payload):
     plan, facts, _, _, manifests = payload
     source = sha(verified["source"]["sourceCommit"])
-    original = commit(api, source)
-    require(original["tree"]["sha"] == verified["source"]["sourceTree"], "Preview source tree differs from the verified candidate")
-    files, directories = tree(api, original["tree"]["sha"])
-    declared = {path for path in files if path.startswith(("plugins/managed/", "plugins/specialized/")) and path.endswith("/extension.json")}
-    require(declared == {item["path"] + "/extension.json" for item in plan["plugins"].values()}, "Preview omits or adds a source plugin")
-    for artifact, declaration in plan["plugins"].items():
-        path = declaration["path"] + "/extension.json"
-        source_manifest = parse(blob(api, files[path]["sha"], 262144))
-        require(facts[artifact]["sourceTree"] == directories.get(declaration["path"]), "Preview package source subtree differs")
-        manifest = manifests[artifact]
-        for key in ("extensionId", "artifactName", "packageVersion", "kind", "minHostVersion", "capabilities", "permissions",
-                    "managed", "specialized", "execution", "frontend", "localization", "displayName", "gameName", "summary", "author", "tags"):
-            require(source_manifest.get(key) == manifest.get(key), "Preview manifest differs from fixed source: " + key)
+    files, directories = tree(api, sha(verified["source"]["sourceTree"]))
+    source_manifests(api, files, directories, plan, facts, manifests)
     require_head(api, source)
     return source
 
@@ -172,7 +157,7 @@ def require_source(api, verified, payload):
 def previous_catalog(api, release, output, source):
     current = assets(api, release["id"]) if release is not None else {}
     record = current.get("catalog.json")
-    previous = read_asset(api, record, output, maximum=8 * 1024 ** 2, expected=None) if record is not None else None
+    previous = read_asset(api, record, output, maximum=8 * 1024 ** 2, expected=None).read_bytes() if record is not None else None
     if previous is not None:
         catalog = parse(previous)
         require(catalog.get("schemaVersion") == 1 and catalog.get("repository") == REPOSITORY and catalog.get("channel") == "develop",
@@ -213,9 +198,10 @@ def publish_preview(api, directory, verified, output, publish):
     require(dict(path="catalog.json", sizeBytes=len(catalog), sha256=catalog_sha) == actual["catalog.json"],
             "Preview catalog changed before switching")
     sidecar = output / "publisher.json"
-    sidecar.write_bytes((json.dumps(dict(schemaVersion=1, sourceSha=source, catalogSha256=catalog_sha), sort_keys=True) + "\n").encode())
+    record = (json.dumps(dict(schemaVersion=1, sourceSha=source, catalogSha256=catalog_sha), sort_keys=True) + "\n").encode()
+    sidecar.write_bytes(record)
     sidecar_name = "preview-publisher-" + source + "-" + catalog_sha + ".json"
-    expected = dict(path=sidecar_name, sizeBytes=sidecar.stat().st_size, sha256=hashlib.sha256(sidecar.read_bytes()).hexdigest())
+    expected = dict(path=sidecar_name, sizeBytes=len(record), sha256=hashlib.sha256(record).hexdigest())
     upload_immutable(api, release_id, sidecar, sidecar_name, expected, current, output / "publisher")
     require_head(api, source)
     latest = assets(api, release_id).get("catalog.json")
@@ -232,12 +218,10 @@ def publish_preview(api, directory, verified, output, publish):
             read_asset(api, uploaded, output / "catalog", actual["catalog.json"], maximum=8 * 1024 ** 2)
         final = assets(api, release_id)
         require(final.get("catalog.json") is not None and read_asset(api, final["catalog.json"], output / "final-catalog",
-            actual["catalog.json"], maximum=8 * 1024 ** 2) == catalog, "Preview catalog readback differs")
-        for artifact in sorted(facts):
-            fact = facts[artifact]
-            name = fact["path"].split("/")[-1]
+            actual["catalog.json"], maximum=8 * 1024 ** 2).read_bytes() == catalog, "Preview catalog readback differs")
+        for fact in facts.values():
+            name = fact["path"].rsplit("/", 1)[-1]
             require(name in final and final[name]["id"] == current[name]["id"], "Preview package asset identity changed")
-            read_asset(api, final[name], output / "final-packages", dict(path=name, sizeBytes=fact["sizeBytes"], sha256=fact["sha256"]), maximum=100 * 1024 ** 2)
         require_head(api, source)
         if release.get("draft") is True:
             api.request(PREFIX + "/releases/" + str(release_id), "PATCH", dict(draft=False, prerelease=True), accept='application/vnd.github+json', limit=8388608)

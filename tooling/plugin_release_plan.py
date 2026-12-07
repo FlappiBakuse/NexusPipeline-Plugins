@@ -5,16 +5,16 @@ import re
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
-from ci_plan import plugins, source_identity
+from ci_plan import source_identity
 from copy import deepcopy
 from datetime import date, datetime, timezone
 from git_source import git
 from pathlib import Path, PurePosixPath
-from release_candidate import parse
-from release_candidate import require, sha
+from release_candidate import parse, require, sha
 from source_snapshot import external_directory, ordinary_path
 
 
+REPOSITORY = "FlappiBakuse/NexusPipeline-Plugins"
 CATALOG = "metadata/catalog/stable.json"
 STATE = "metadata/releases/stable-state.json"
 ARTIFACT = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}")
@@ -57,7 +57,7 @@ def ancestor(root, older, newer):
 
 def catalog_entries(catalog):
     require(type(catalog.get("schemaVersion")) is int and catalog["schemaVersion"] == 1 and
-            catalog.get("repository") == "FlappiBakuse/NexusPipeline-Plugins" and
+            catalog.get("repository") == REPOSITORY and
             isinstance(catalog.get("plugins"), list), "Published catalog contract is invalid")
     entries, names = {}, set()
     for entry in catalog["plugins"]:
@@ -83,12 +83,19 @@ def distribution_cursor(catalog, entries, state, files):
     return sha(cursor)
 
 
+def catalog_order(entries):
+    return sorted(entries, key=lambda entry: (entry.get("kind") != "managed-code", entry.get("name", "")))
+
+
+def stable_path(artifact, package_version):
+    return f"packages/{artifact}/{artifact}-{package_version}.zip"
+
+
 def distribution(root, commit):
     files = tree_files(root, commit, prefix=None)
     require({CATALOG, STATE, "catalog.json"} <= files.keys(), "Distribution snapshot lacks canonical catalog, projection or state")
-    raw = git(root, "show", commit + ":" + CATALOG, data=None)
-    require(raw == git(root, "show", commit + ":catalog.json", data=None), "Published catalog projection differs from its authority")
-    catalog, state = parse(raw), object_json(root, commit, STATE)
+    require(files[CATALOG] == files["catalog.json"], "Published catalog projection differs from its authority")
+    catalog, state = object_json(root, commit, CATALOG), object_json(root, commit, STATE)
     entries = catalog_entries(catalog)
     cursor = distribution_cursor(catalog, entries, state, files)
     for artifact, record in state["released"].items():
@@ -100,7 +107,7 @@ def distribution(root, commit):
                 record["sizeBytes"] > 0, "Published package identity is invalid")
         version(record["version"])
         sha(record.get("sourceTree"))
-        require(f"packages/{artifact}/{artifact}-{record['version']}.zip" in files, "Published package path is missing")
+        require(stable_path(artifact, record["version"]) in files, "Published package path is missing")
     if cursor is not None:
         ancestor(root, cursor, commit)
     return {"commit": commit, "tree": git(root, "rev-parse", commit + "^{tree}", data=None).decode().strip(),
@@ -160,9 +167,6 @@ def payload_change(root, cursor, commit, path, previous, current):
         return project_signature(before) != project_signature(after)
     except (OSError, subprocess.CalledProcessError, ET.ParseError):
         return True
-
-
-REPOSITORY = "FlappiBakuse/NexusPipeline-Plugins"
 
 
 def changelog(path, current, production):
@@ -247,22 +251,25 @@ def catalog_entry(root, declaration, manifest, fact, previous, production):
 
 
 def declarations(root):
-    result = {}
-    names = set()
-    inputs = plugins(root)
+    result, names, identities = {}, set(), set()
     paths = [*root.glob("plugins/managed/*/extension.json"), *root.glob("plugins/specialized/*/extension.json")]
-    require(len(inputs) == len(paths), "Current extension IDs are duplicated")
-    for identity, item in inputs.items():
-        manifest = parse((root / item["path"] / "extension.json").read_bytes())
+    require(paths, "Plugin production declarations are missing")
+    for file in paths:
+        kind = file.parent.parent.name
+        manifest = parse(file.read_bytes())
+        identity = manifest.get("extensionId")
         artifact = manifest.get("artifactName")
-        require(EXTENSION.fullmatch(identity) and Path(item["path"]).name == identity and
+        require(isinstance(identity, str) and EXTENSION.fullmatch(identity) and file.parent.name == identity and identity not in identities and
                 isinstance(artifact, str) and ARTIFACT.fullmatch(artifact) and artifact.casefold() not in names,
                 "Current plugin identities are ambiguous or noncanonical")
-        require(manifest.get("kind") == ("managed-code" if item["kind"] == "managed" else "data-specialized"),
+        require(manifest.get("kind") == ("managed-code" if kind == "managed" else "data-specialized"),
                 "Plugin kind differs from its source declaration")
         version(manifest.get("packageVersion"))
         names.add(artifact.casefold())
-        result[artifact] = {"extensionId": identity, **item, "version": manifest["packageVersion"]}
+        identities.add(identity)
+        result[artifact] = dict(extensionId=identity, kind=kind, path=file.parent.relative_to(root).as_posix(),
+            frontend=manifest.get("frontend") is not None, specialized=manifest.get("specialized") is not None,
+            version=manifest["packageVersion"])
     return result
 
 
@@ -320,7 +327,7 @@ def retention(files, artifact, target_version):
         value = name[len(artifact) + 1:-4]
         versions[value] = path
         version(value)
-    versions[target_version] = prefix + artifact + "-" + target_version + ".zip"
+    versions[target_version] = stable_path(artifact, target_version)
     return sorted(versions[value] for value in sorted(versions, key=version, reverse=True)[3:])
 
 

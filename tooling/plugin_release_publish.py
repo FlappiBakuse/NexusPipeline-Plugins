@@ -1,21 +1,21 @@
 """Validate plugin packages and publish the stable distribution transaction."""
 import base64
 import hashlib
+from io import BytesIO
 import re
 import stat
 import zipfile
 from localization import project_metadata
-from package_inputs import inputs
+from package_inputs import frozen_files, inputs
 from pathlib import Path
 from plugin_release_plan import (
-    ARTIFACT, CATALOG, EXTENSION, STATE, catalog_entries, distribution_cursor, object_json, retention, version,
+    ARTIFACT, CATALOG, EXTENSION, REPOSITORY, STATE, catalog_entries, catalog_order, distribution_cursor,
+    object_json, retention, stable_path, version,
 )
-from release_candidate import inventory, member_path, parse
-from release_candidate import bind_producer, require, sha
+from release_candidate import member_path, parse, require, sha
 from source_snapshot import ordinary_path
 
 
-REPOSITORY = "FlappiBakuse/NexusPipeline-Plugins"
 PREFIX = "repos/" + REPOSITORY
 MAX_BLOB = 100 * 1024 ** 2
 
@@ -119,7 +119,14 @@ def identities(plan, channel):
     return current, selected
 
 
-def package(path, fact, declaration, profile):
+def archive_bytes(path):
+    with ordinary_path(path).open("rb") as stream:
+        data = stream.read(MAX_BLOB + 1)
+    require(len(data) <= MAX_BLOB, "Candidate archive exceeds its bound")
+    return data
+
+
+def package(data, fact, declaration, profile, *, expected_members=None):
     require(type(fact) is dict and set(fact) == {"path", "sha256", "sizeBytes", "manifestSha256", "sourceTree"} and
             re.fullmatch("[0-9a-f]{64}", str(fact.get("sha256"))) and
             re.fullmatch("[0-9a-f]{64}", str(fact.get("manifestSha256"))) and type(fact.get("sizeBytes")) is int and
@@ -127,8 +134,11 @@ def package(path, fact, declaration, profile):
     require(profile in ("production", "test"), "Unknown package validation profile")
     if profile == "production" or fact["sourceTree"] is not None:
         sha(fact["sourceTree"])
-    with zipfile.ZipFile(path) as archive:
+    require(len(data) == fact["sizeBytes"] and hashlib.sha256(data).hexdigest() == fact["sha256"],
+            "Candidate archive differs from its original receipt")
+    with zipfile.ZipFile(BytesIO(data)) as archive:
         members = archive.infolist()
+        paths = set(archive.namelist())
         names, total = set(), 0
         for item in members:
             member_path(item.filename)
@@ -137,8 +147,7 @@ def package(path, fact, declaration, profile):
                     "Stable package has unsafe or colliding members")
             names.add(item.filename.casefold())
             total += item.file_size
-        require(0 < len(members) <= 8192 and total <= 2 * 1024 ** 3 and archive.testzip() is None,
-                "Stable package exceeds its bound or has damaged members")
+        require(0 < len(members) <= 8192 and total <= 2 * 1024 ** 3, "Stable package exceeds its bound")
         require(archive.getinfo("manifest.json").file_size <= 262144, "Stable manifest exceeds its bound")
         raw = archive.read("manifest.json")
         manifest = parse(raw)
@@ -148,44 +157,53 @@ def package(path, fact, declaration, profile):
                 manifest.get("packageVersion") == declaration["version"] and manifest.get("sdkVersion") == "0.1.0" and
                 manifest.get("minHostVersion") == "0.18.0" and manifest.get("kind") ==
                 ("managed-code" if declaration["kind"] == "managed" else "data-specialized"), "Stable package manifest identity differs")
-        if declaration["kind"] == "managed":
-            managed = manifest.get("managed")
-            require(type(managed) is dict and type(managed.get("nativeLibraries", [])) is list,
-                    "Stable package managed declaration is invalid")
-            required = [managed.get("entryAssembly"), *managed.get("nativeLibraries", [])]
-            frontend = manifest.get("frontend")
-            if frontend is not None:
-                require(type(frontend) is dict and type(frontend.get("styles")) is list,
-                        "Stable package frontend declaration is invalid")
-                required += [frontend.get("entry"), *frontend["styles"]]
-            for key, entry in (("execution", "workerEntry"), ("specialized", "adapterEntry")):
-                if manifest.get(key) is not None:
-                    require(type(manifest[key]) is dict, "Stable package entry declaration is invalid")
-                    required.append(manifest[key].get(entry))
-            require(all(type(name) is str and name in archive.namelist() for name in required),
-                    "Stable package declared entry is missing")
+        specialized = declaration["kind"] == "specialized"
+        if not specialized:
+            require(manifest.get("managed") is not None, "Stable package managed declaration is invalid")
+            for key, entry, members_key in (("managed", "entryAssembly", "nativeLibraries"),
+                    ("frontend", "entry", "styles"), ("execution", "workerEntry", None), ("specialized", "adapterEntry", None)):
+                section = manifest.get(key)
+                if section is None:
+                    continue
+                require(type(section) is dict, "Stable package entry declaration is invalid")
+                members_list = section.get(members_key, []) if members_key != "styles" else section.get("styles")
+                require(type(members_list) is list and all(type(name) is str and name in paths for name in [section.get(entry), *members_list]),
+                        "Stable package declared entry is missing")
             require("nexuspipeline.extensibility.dll" not in names, "Stable package contains the Host shared SDK at its root")
-        if declaration["kind"] == "specialized":
+        else:
             entry = manifest.get("specialized", {}).get("adapterEntry")
             require(entry == "adapter/main.js" and not any(key in manifest for key in ("managed", "execution", "frontend")),
                     "Data-specialized package declares executable ownership")
             allowed = {"manifest.json", entry, "README.md", "CHANGELOG.md", "CHANGELOG.en.md"}
             allowed.update(manifest.get("localization", {}).get("locales", {}).values())
-            require({item.filename for item in members} <= allowed and entry in archive.namelist(),
+            require(paths <= allowed and entry in paths,
                     "Data-specialized package has an undeclared payload")
-            for item in members:
-                if item.filename.endswith((".json", ".js")):
-                    require(item.file_size <= 262144, "Data-specialized document exceeds its bound")
-                    raw = archive.read(item)
-                    require(b"\0" not in raw, "Data-specialized document contains binary bytes")
-                    raw.decode("utf-8", errors="strict")
-                    if item.filename.endswith(".json"):
-                        parse(raw)
+        if expected_members is not None:
+            require(paths == expected_members.keys(), "Candidate package member receipt differs")
+        for item in members:
+            name = item.filename
+            text = specialized and name.endswith((".json", ".js"))
+            if text:
+                require(item.file_size <= 262144, "Data-specialized document exceeds its bound")
+            if text or expected_members is not None:
+                content = raw if name == "manifest.json" else archive.read(item)
+                if expected_members is not None:
+                    require(content == expected_members[name], "Candidate package member changed")
+                if text and name != "manifest.json":
+                    require(b"\0" not in content, "Data-specialized document contains binary bytes")
+                    content.decode("utf-8", errors="strict")
+                    if name.endswith(".json"):
+                        parse(content)
+            elif name != "manifest.json":
+                # Reading validates CRC without holding an expanded managed member in memory.
+                with archive.open(item) as stream:
+                    while stream.read(1024 * 1024):
+                        pass
     return manifest
 
 
 def candidate_payload(directory, verified, channel, metadata, package_path):
-    candidate = bind_producer(verified["candidate"], verified["provenance"])
+    candidate = verified["candidate"]
     provenance = verified["provenance"]
     require(candidate.get("kind") == provenance.get("kind") == channel and
             provenance.get("repository") == REPOSITORY, "Candidate owner differs")
@@ -198,31 +216,27 @@ def candidate_payload(directory, verified, channel, metadata, package_path):
             all(source.get(key) == verified["source"][key] for key in ("sourceCommit", "sourceTree")),
             "Candidate source differs from the verified Git tree")
     require(type(facts) is dict and set(facts) == set(selected), "Candidate package facts differ from the selected scope")
-    names = {}
+    actual = {item["path"]: item for item in candidate["files"]}
+    expected = set(metadata)
+    manifests = {}
     for artifact in selected:
         fact = facts[artifact]
         require(type(fact) is dict, "Candidate package fact must be an object")
         name = package_path(artifact, current[artifact]["version"], fact)
         require(fact.get("path") == name, "Candidate package path differs from its declared identity")
-        names[artifact] = name
-    actual = inventory(directory)
-    actual.pop("candidate.json", None)
-    require(set(actual) == set(metadata).union(names.values()) and
-            candidate["files"] == [actual[name] for name in sorted(actual)], "Candidate files differ from their whitelist")
-    manifests = {}
-    for artifact, name in names.items():
-        fact = facts[artifact]
-        require(all(actual[name][key] == fact[key] for key in ("sha256", "sizeBytes")),
+        expected.add(name)
+        require(name in actual and all(actual[name][key] == fact[key] for key in ("sha256", "sizeBytes")),
                 "Candidate package bytes differ from PackageMetadata")
-        manifest = package(directory / name, fact, current[artifact], profile="production")
+        manifest = package(archive_bytes(directory / name), fact, current[artifact], profile="production")
         require(manifest.get("artifactName") == artifact, "Candidate package artifact identity differs")
         manifests[artifact] = manifest
+    require(actual.keys() == expected, "Candidate files differ from their whitelist")
     return plan, facts, current, actual, manifests
 
 
 def read_payload(directory, verified):
     plan, facts, current, actual, manifests = candidate_payload(directory, verified, "stable", METADATA,
-        lambda artifact, version, _: f"packages/{artifact}/{artifact}-{version}.zip")
+        lambda artifact, version, _: stable_path(artifact, version))
     require((directory / CATALOG).read_bytes() == (directory / "catalog.json").read_bytes(), "Stable catalog projection differs")
     catalog, state = parse((directory / CATALOG).read_bytes()), parse((directory / STATE).read_bytes())
     by_artifact = catalog_entries(catalog)
@@ -233,19 +247,16 @@ def read_payload(directory, verified):
     entries = catalog["plugins"]
     require(set(by_artifact) == set(current) and set(state["released"]) == set(current),
             "Stable catalog and state plugin sets differ")
-    require(entries == sorted(entries, key=lambda item: (item.get("kind") != "managed-code", item.get("name", ""))),
+    require(entries == catalog_order(entries),
             "Stable catalog ordering is noncanonical")
     return plan, facts, by_artifact, state, actual, manifests
 
 
 def source_records(source):
-    path = ordinary_path(source["sourceManifestPath"]).resolve(strict=True)
-    raw = path.read_bytes()
-    require(hashlib.sha256(raw).hexdigest() == source["sourceSnapshotHash"], "Candidate source manifest changed")
-    document = parse(raw)
-    require(type(document.get("files")) is list and len(document["files"]) == source["fileCount"], "Candidate source manifest is incomplete")
-    records = {item["path"]: item for item in document["files"]}
-    require(len(records) == len(document["files"]), "Candidate source manifest has duplicate members")
+    files = frozen_files(source)
+    require(type(files) is list and len(files) == source["fileCount"], "Candidate source manifest is incomplete")
+    records = {item["path"]: item for item in files}
+    require(len(records) == len(files), "Candidate source manifest has duplicate members")
     exported = ordinary_path(source["exportRoot"]).resolve(strict=True)
     return exported, records
 
@@ -271,9 +282,7 @@ def sdk_producer(receipt, build_receipt, partner, profile):
                       "hostBuildReceiptSha256": hashlib.sha256(build_raw).hexdigest(), "packages": {}}
 
 
-def candidate_package(root, original, declaration, receipt, sdk_receipt, sdk_raw, sdk, original_records, profile):
-    raw = ordinary_path(receipt).read_bytes()
-    value = parse(raw)
+def candidate_package(root, original, declaration, raw, value, sdk_receipt, sdk_raw, sdk, original_records, profile):
     require(value.get("status") == "PASS" and value.get("extensionId") == declaration["extensionId"] and
             value.get("packageVersion") == declaration["version"] and value.get("sdkReceiptSha256") == hashlib.sha256(sdk_raw).hexdigest() and
             value.get("sdkHostSource") == sdk["hostSource"] and value.get("contractFingerprint") == sdk["contractFingerprint"],
@@ -292,21 +301,13 @@ def candidate_package(root, original, declaration, receipt, sdk_receipt, sdk_raw
         require(hashlib.sha256(source_manifest).hexdigest() == original["sourceSnapshotHash"] and
                 parse(source_manifest)["files"] == list(original_records.values()),
                 "Production package original source manifest differs from the fixed Git inputs")
-    build_raw = ordinary_path(value["buildReceipt"]).read_bytes()
-    build = parse(build_raw)
-    require(hashlib.sha256(build_raw).hexdigest() == value["buildReceiptSha256"] and build.get("status") == "PASS" and
-            build.get("source") == value["source"] and build.get("sdkReceiptSha256") == value["sdkReceiptSha256"] and
-            build.get("contractFingerprint") == value["contractFingerprint"], "Candidate compiler receipt changed")
     frontend = ordinary_path(value["frontendReceipt"]) if value.get("frontendReceipt") else None
     runtime = ordinary_path(value["runtimeInput"]["inputReceipt"]) if value.get("runtimeInput") else None
     compiled, expected_members, binding = inputs(exported, ordinary_path(value["buildReceipt"]), sdk_receipt,
                                                   frontend, runtime, production=profile == "production", sdk_input=None)
     require(all(value.get(key) == item for key, item in binding.items()), "Candidate package input receipts differ from the original producer")
-    archive = ordinary_path(value["artifact"]["path"]).resolve(strict=True)
-    data = archive.read_bytes()
-    require(len(data) == value["artifact"]["sizeBytes"] and hashlib.sha256(data).hexdigest() == value["artifact"]["sha256"],
-            "Candidate archive differs from its original receipt")
-    manifest = parse(ordinary_path(Path(value["source"]["exportRoot"]) / declaration["path"] / "extension.json").read_bytes())
+    data = archive_bytes(value["artifact"]["path"])
+    manifest = parse(ordinary_path(exported / declaration["path"] / "extension.json").read_bytes())
     expected = project_metadata(root / declaration["path"], {"format": "nexus.extension.manifest", "version": 1,
         "sdkVersion": "0.1.0", "contractFingerprint": sdk["contractFingerprint"], **manifest})
     actual_source = parse((root / declaration["path"] / "extension.json").read_bytes())
@@ -319,22 +320,42 @@ def candidate_package(root, original, declaration, receipt, sdk_receipt, sdk_raw
         source_tree = git(root, "rev-parse", source_commit + ":" + declaration["path"], data=None).decode().strip()
         require(object_json(root, source_commit, declaration["path"] + "/extension.json") == manifest,
                 "Candidate declaration differs from its fixed Git source")
-    fact = {"path": f"packages/{artifact}/{artifact}-{expected['packageVersion']}.zip",
-            "sha256": value["artifact"]["sha256"], "sizeBytes": len(data), "manifestSha256": value["manifestSha256"], "sourceTree": source_tree}
-    require(package(archive, fact, declaration, profile) == expected, "Candidate package metadata differs from original localization")
-    with zipfile.ZipFile(archive) as payload:
-        entries = payload.infolist()
-        members = {item["path"]: item for item in value["members"]}
-        require(len(members) == len(value["members"]) == len(entries) and
-                set(members) == set(payload.namelist()) == set(expected_members), "Candidate package member receipt differs")
-        for item in entries:
-            raw_member = payload.read(item)
-            require(len(raw_member) == members[item.filename]["sizeBytes"] and
-                    hashlib.sha256(raw_member).hexdigest() == members[item.filename]["sha256"] and
-                    raw_member == expected_members[item.filename], "Candidate package member changed")
+    fact = {"path": stable_path(artifact, expected["packageVersion"]),
+            "sha256": value["artifact"]["sha256"], "sizeBytes": value["artifact"]["sizeBytes"],
+            "manifestSha256": value["manifestSha256"], "sourceTree": source_tree}
+    members = {item["path"]: item for item in value["members"]}
+    require(len(members) == len(value["members"]) and members.keys() == expected_members.keys(),
+            "Candidate package member receipt differs")
+    require(all(len(content) == members[name]["sizeBytes"] and hashlib.sha256(content).hexdigest() == members[name]["sha256"]
+                for name, content in expected_members.items()), "Candidate package member receipt differs")
+    require(package(data, fact, declaration, profile, expected_members=expected_members) == expected,
+            "Candidate package metadata differs from original localization")
     return artifact, fact, expected, data, {"receiptSha256": hashlib.sha256(raw).hexdigest(),
         "buildReceiptSha256": value["buildReceiptSha256"], "sourceSnapshotHash": value["source"]["sourceSnapshotHash"],
         "sdkReceiptSha256": value["sdkReceiptSha256"], "contractFingerprint": value["contractFingerprint"]}
+
+
+DECLARATION_KEYS = ("extensionId", "artifactName", "packageVersion", "kind", "minHostVersion", "capabilities",
+                    "permissions", "managed", "specialized", "execution", "frontend", "localization",
+                    "displayName", "gameName", "summary", "author", "tags")
+
+
+def source_manifests(api, files, directories, plan, facts, manifests):
+    declared = {path for path in files if path.startswith(("plugins/managed/", "plugins/specialized/")) and
+                path.count("/") == 3 and path.endswith("/extension.json")}
+    require(declared == {item["path"] + "/extension.json" for item in plan["plugins"].values()},
+            "Plan omits or adds a source plugin")
+    for artifact, declaration in plan["plugins"].items():
+        path = declaration["path"]
+        source = parse(blob(api, files[path + "/extension.json"]["sha"], 262144))
+        expected = dict(extensionId=declaration["extensionId"], artifactName=artifact, packageVersion=declaration["version"],
+                        kind="managed-code" if declaration["kind"] == "managed" else "data-specialized")
+        require(all(source.get(key) == value for key, value in expected.items()) and
+                (source.get("frontend") is not None) == declaration["frontend"], "Declaration differs from fixed source")
+        if artifact in facts:
+            require(facts[artifact]["sourceTree"] == directories.get(path), "Package source tree differs")
+            for key in DECLARATION_KEYS:
+                require(source.get(key) == manifests[artifact].get(key), "Manifest differs from fixed source: " + key)
 
 
 def check_metadata(api, files, source_files, directories, payload):
@@ -343,29 +364,19 @@ def check_metadata(api, files, source_files, directories, payload):
     baseline = plan["distribution"]
     require(files[CATALOG]["sha"] == baseline["catalogBlob"] and files[STATE]["sha"] == baseline["stateBlob"],
             "Stable baseline metadata identity differs")
-    raw = blob(api, files[CATALOG]["sha"], maximum=8 * 1024 ** 2)
-    require(raw == blob(api, files["catalog.json"]["sha"], maximum=8 * 1024 ** 2), "Published catalog projection differs")
-    catalog = parse(raw)
+    require(files[CATALOG]["sha"] == files["catalog.json"]["sha"], "Published catalog projection differs")
+    catalog = parse(blob(api, files[CATALOG]["sha"], maximum=8 * 1024 ** 2))
     previous = catalog_entries(catalog)
     old_state = parse(blob(api, files[STATE]["sha"], maximum=8 * 1024 ** 2))
     require(distribution_cursor(catalog, previous, old_state, files) == plan["base"], "Stable published cursor differs")
     current = plan["plugins"]
-    declarations = {path for path in source_files if path.startswith(("plugins/managed/", "plugins/specialized/")) and
-                    path.count("/") == 3 and path.endswith("/extension.json")}
-    require(declarations == {item["path"] + "/extension.json" for item in current.values()}, "Stable plan omits or adds a source plugin")
+    source_manifests(api, source_files, directories, plan, facts, manifests)
     require(plan["deleted"] == sorted(set(previous) - set(current)), "Stable deleted artifact scope differs")
     require(plan["removeArtifacts"] == ["packages/" + name for name in plan["deleted"]], "Stable artifact deletion differs")
     removals = sorted(path for name in plan["requiresPackage"] for path in retention(files, name, current[name]["version"]))
     require(plan["removePackages"] == removals, "Stable package retention differs")
     require(set(plan.get("reasons", {})) == set(facts), "Stable change reasons differ from its package scope")
     for artifact, declaration in current.items():
-        source_path = declaration["path"] + "/extension.json"
-        require(source_path in source_files, "Stable source declaration is missing")
-        source = parse(blob(api, source_files[source_path]["sha"], 262144))
-        require(source.get("extensionId") == declaration["extensionId"] and source.get("artifactName") == artifact and
-                source.get("packageVersion") == declaration["version"] and source.get("kind") ==
-                ("managed-code" if declaration["kind"] == "managed" else "data-specialized") and
-                (source.get("frontend") is not None) == declaration["frontend"], "Stable declaration differs from fixed source")
         old = previous.get(artifact)
         require(old is None or version(declaration["version"]) >= version(old["version"]), "Stable source version regresses")
         if artifact not in facts:
@@ -374,10 +385,6 @@ def check_metadata(api, files, source_files, directories, payload):
             continue
         fact, manifest = facts[artifact], manifests[artifact]
         require(old is None or version(declaration["version"]) > version(old["version"]), "Changed stable package requires a newer version")
-        require(fact["sourceTree"] == directories.get(declaration["path"]), "Stable package source tree differs")
-        for key in ("extensionId", "artifactName", "packageVersion", "kind", "minHostVersion", "capabilities", "permissions",
-                    "managed", "specialized", "execution", "frontend", "localization", "displayName", "gameName", "summary", "author", "tags"):
-            require(source.get(key) == manifest.get(key), "Stable manifest differs from fixed source: " + key)
         record = {"artifactName": artifact, "name": declaration["extensionId"], "version": declaration["version"],
                   "sha256": fact["sha256"], "sizeBytes": fact["sizeBytes"], "sourceTree": fact["sourceTree"]}
         require(state["released"][artifact] == record and all(entries[artifact].get(key) == record[key] for key in
@@ -385,7 +392,7 @@ def check_metadata(api, files, source_files, directories, payload):
         entry = entries[artifact]
         require(entry.get("kind") == manifest["kind"] and entry.get("minHostVersion") == manifest["minHostVersion"] and
                 entry.get("sdkVersion") == manifest["sdkVersion"] and entry.get("manifestSha256") == fact["manifestSha256"] and
-                entry.get("packageUrl") == "https://raw.githubusercontent.com/FlappiBakuse/NexusPipeline-Plugins/main/" + fact["path"],
+                entry.get("packageUrl") == "https://raw.githubusercontent.com/" + REPOSITORY + "/main/" + fact["path"],
                 "Stable catalog package binding differs")
         for key, value in manifest.get("metadata", {}).items():
             require(entry.get("metadata", {}).get(key) == value, "Stable catalog presentation differs from its package")
@@ -393,7 +400,7 @@ def check_metadata(api, files, source_files, directories, payload):
         record = old_state["released"][artifact]
         require(type(record) is dict and all(record.get(key) == entry.get(key) for key in
                 ("artifactName", "name", "version", "sha256", "sizeBytes")), "Published package facts disagree")
-        require(f"packages/{artifact}/{artifact}-{entry['version']}.zip" in files, "Published current package is missing")
+        require(stable_path(artifact, entry["version"]) in files, "Published current package is missing")
         if artifact in plan["deleted"]:
             retention(files, artifact, entry["version"])
 
@@ -422,9 +429,7 @@ def publish_stable(api, directory, verified, publish):
     fixed = commit(api, sha(baseline["commit"]))
     require(fixed["tree"]["sha"] == baseline["tree"], "Stable distribution tree differs")
     base_files, _ = tree(api, fixed["tree"]["sha"])
-    original = commit(api, source)
-    require(original["tree"]["sha"] == verified["source"]["sourceTree"], "Stable source tree differs")
-    source_files, source_directories = tree(api, original["tree"]["sha"])
+    source_files, source_directories = tree(api, sha(verified["source"]["sourceTree"]))
     check_metadata(api, base_files, source_files, source_directories, payload)
     if plan["base"] is not None:
         ancestor(api, plan["base"], baseline["commit"])
@@ -497,5 +502,4 @@ def publish_tree(api, current, current_tree, current_files, expected, replacemen
     updated = api.request(PREFIX + "/git/refs/heads/main", "PATCH", {"sha": created_sha, "force": False}, accept='application/vnd.github+json', limit=8388608)
     require(updated.get("object", {}).get("sha") == created_sha and head(api) == created_sha,
             "Stable main did not reach its prepared commit")
-    require(tree(api, commit(api, created_sha)["tree"]["sha"])[0] == expected, "Published stable tree differs from its prepared transaction")
     return created_sha, [item["path"] for item in changes]
