@@ -15,7 +15,7 @@ internal sealed record MaaCompilationSelection(string InterfacePath, string Clie
 }
 internal sealed record MaaCompilationBundle(byte[] Artifact, string ArtifactSha256, byte[] Index, string IndexSha256, byte[] Execution, string ExecutionSha256,
     MaaProjectionArtifact Pi, string SourceFingerprint, string? SemanticFingerprint, string SnapshotFingerprint,
-    bool CanExecute, MaaCompilationDiagnostic[] BlockingDiagnostics)
+    bool CanExecute, MaaCompilationDiagnostic[] BlockingDiagnostics, MaaSemanticPlan? Semantic)
 {
     internal const int MaximumExecutionBytes = 262144;
     internal const int MaximumBundleBytes = 32 * 1024 * 1024;
@@ -33,28 +33,33 @@ internal sealed record MaaCompilationBundle(byte[] Artifact, string ArtifactSha2
     {
         RequireSelection(selection, maximumExecutionBytes);
         cancellationToken.ThrowIfCancellationRequested();
-        var project = state.Project; var profile = state.Profile; var semantic = state.Semantic;
+        var (project, profile, semantic, diagnostics) = state;
+        var snapshotFingerprint = sources.SnapshotFingerprint;
+        var semanticFingerprint = semantic?.Fingerprint;
+        var bindings = sources.ConfigurationBindings;
         var pi = MaaCompactProjection.Build(project, maximumViewBytes: 524288);
         var profileJson = JsonSerializer.SerializeToNode(profile)!.AsObject();
         profileJson.Add("SourceSnapshot", profile.SourceSnapshot.DeepClone());
         var semanticJson = semantic is null ? null : JsonSerializer.SerializeToNode(semantic)!.AsObject();
         var artifact = Serialize(new {
             kind = "maa-internal-compilation", version = 1, selection,
-            snapshotFingerprint = sources.SnapshotFingerprint, snapshotSources = sources.SnapshotProofs,
+            snapshotFingerprint, snapshotSources = sources.SnapshotProofs,
             sourceFingerprint = profile.SourceFingerprint, compilationFingerprint = project.CompilationFingerprint,
-            semanticFingerprint = semantic?.Fingerprint, canExecute = semantic is not null, blockingDiagnostics = state.Diagnostics,
-            configurationBindings = sources.ConfigurationBindings,
-            pi = new { artifact = Reference(pi.Artifact), view = Reference(pi.View),
-                pages = pi.Pages.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => Reference(pair.Value)).ToArray() },
+            semanticFingerprint, canExecute = semantic is not null, blockingDiagnostics = diagnostics,
+            configurationBindings = bindings,
+            pi = new { artifact = Reference(pi.Artifact.Length, pi.ArtifactSha256), view = Reference(pi.View.Length, pi.ViewSha256),
+                pages = pi.Pages.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => Reference(pair.Value.Length, pair.Key)).ToArray() },
             profile = profileJson, semantic = semanticJson }, MaximumBundleBytes);
         var artifactSha = Hash(artifact);
-        var execution = MaaExecutionProjection.Build(artifactSha, sources.SnapshotFingerprint, project, profile, semantic, state.Diagnostics, sources.ConfigurationBindings, maximumExecutionBytes);
+        var execution = MaaExecutionProjection.Build(artifactSha, snapshotFingerprint, project, profile, semantic, diagnostics, bindings, maximumExecutionBytes);
+        var executionSha = Hash(execution);
         var index = Serialize(new { kind = "maa-internal-compilation-index", version = 1,
-            artifact = Reference(artifact), execution = Reference(execution), piView = Reference(pi.View),
+            artifact = Reference(artifact.Length, artifactSha), execution = Reference(execution.Length, executionSha),
+            piView = Reference(pi.View.Length, pi.ViewSha256),
             sourceFingerprint = profile.SourceFingerprint, compilationFingerprint = project.CompilationFingerprint,
-            semanticFingerprint = semantic?.Fingerprint, canExecute = semantic is not null, snapshotFingerprint = sources.SnapshotFingerprint }, 65536);
-        var result = new MaaCompilationBundle(artifact, artifactSha, index, Hash(index), execution, Hash(execution), pi,
-            profile.SourceFingerprint, semantic?.Fingerprint, sources.SnapshotFingerprint, semantic is not null, state.Diagnostics);
+            semanticFingerprint, canExecute = semantic is not null, snapshotFingerprint }, 65536);
+        var result = new MaaCompilationBundle(artifact, artifactSha, index, Hash(index), execution, executionSha, pi,
+            profile.SourceFingerprint, semanticFingerprint, snapshotFingerprint, semantic is not null, diagnostics, semantic);
         result.RequireBudget(maximumExecutionBytes); cancellationToken.ThrowIfCancellationRequested();
         return result;
     }
@@ -88,12 +93,15 @@ internal sealed record MaaCompilationBundle(byte[] Artifact, string ArtifactSha2
 
     private void RequireBudget(int maximumExecutionBytes)
     {
-        var contents = new[] { Artifact, Index, Execution, Pi.Artifact, Pi.View }.Concat(Pi.Pages.Values).ToArray();
+        var contents = new[] { (ArtifactSha256, Artifact.Length), (IndexSha256, Index.Length),
+            (ExecutionSha256, Execution.Length), (Pi.ArtifactSha256, Pi.Artifact.Length), (Pi.ViewSha256, Pi.View.Length) };
         if (Artifact.Length < 1 || Index.Length is < 1 or > 65536 || Execution.Length < 1 || Execution.Length > maximumExecutionBytes ||
-            contents.GroupBy(content => Hash(content), StringComparer.Ordinal).Sum(group => (long)group.First().Length) > MaximumBundleBytes)
+            contents.Concat(Pi.Pages.Select(page => (page.Key, page.Value.Length)))
+                .DistinctBy(content => content.Item1).Sum(content => (long)content.Item2) > MaximumBundleBytes)
             throw new MaaInputFailure("maa_compilation_bundle_budget");
     }
-    internal static JsonObject Reference(ReadOnlyMemory<byte> bytes) => new() { ["sha256"] = Hash(bytes.Span), ["bytes"] = bytes.Length };
+    internal static JsonObject Reference(ReadOnlyMemory<byte> bytes) => Reference(bytes.Length, Hash(bytes.Span));
+    internal static JsonObject Reference(int bytes, string sha256) => new() { ["sha256"] = sha256, ["bytes"] = bytes };
     internal static string Hash(ReadOnlySpan<byte> bytes) => Convert.ToHexStringLower(SHA256.HashData(bytes));
     internal static byte[] Serialize<T>(T value, int maximumBytes)
     {

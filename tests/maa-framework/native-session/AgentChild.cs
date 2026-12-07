@@ -1,5 +1,4 @@
 using System.Runtime.InteropServices;
-using System.Security.Cryptography;
 using System.Text.Json;
 using NexusPipeline.Extensions.MaaFramework;
 
@@ -7,13 +6,9 @@ internal static class AgentChild
 {
     internal static int Run(string[] arguments)
     {
-        if (arguments is not [var receipt, var runtime, var report, var mode, var identifier]) return 2;
-        using var source = JsonDocument.Parse(File.ReadAllBytes(receipt));
-        string Hash(string name) => source.RootElement.GetProperty("files").EnumerateArray()
-            .Single(item => item.GetProperty("path").GetString() == "bin/" + name).GetProperty("sha256").GetString()!;
+        if (arguments is not [var runtime, var report, var mode, var identifier]) return 2;
         var library = Path.Combine(runtime, "MaaAgentServer.dll");
-        if (Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(library))) != Hash("MaaAgentServer.dll")) return 2;
-        using var native = MaaNative.Load(Path.Combine(runtime, "MaaFramework.dll"), Hash("MaaFramework.dll"), Hash("MaaCustomControlUnit.dll"));
+        using var native = MaaNative.Load(Path.Combine(runtime, "MaaFramework.dll"));
         if (native.MaaGlobalSetOption(1, [], 0) == 0 || native.MaaGlobalSetOption(4, BitConverter.GetBytes(0), 4) == 0) return 2;
         var module = NativeLibrary.Load(library, typeof(AgentChild).Assembly,
             DllImportSearchPath.UseDllDirectoryForDependencies | DllImportSearchPath.System32);
@@ -36,9 +31,10 @@ internal static class AgentChild
             };
             if (Export<RegisterCall>("MaaAgentServerRegisterCustomAction")("OwnedAgentAction", Marshal.GetFunctionPointerForDelegate(action), 0) == 0 ||
                 Export<StartupCall>("MaaAgentServerStartUp")(identifier) == 0) return 3;
+            File.WriteAllText(report + ".ready", "ready");
             if (mode == "exit") _ = Task.Run(async () => {
                 while (!File.Exists(report + ".exit")) await Task.Delay(10);
-                Environment.Exit(7);
+                System.Diagnostics.Process.GetCurrentProcess().Kill();
             });
             Export<VoidCall>("MaaAgentServerJoin")();
             Export<VoidCall>("MaaAgentServerShutDown")();

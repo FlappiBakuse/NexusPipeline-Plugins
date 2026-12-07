@@ -1,17 +1,14 @@
 import { button, field, type Panel } from '../../../frontend-ui/src/elements.js';
 import { fieldHelp } from '../../../frontend-ui/src/elements.js';
 import type { MaaProfile } from './ports.js';
-import { record, text } from './project-client.js';
 import { bindLocale } from '../../../frontend-ui/src/localize.js';
 
 export function readRuntime(value: unknown): Pick<MaaProfile, 'nativeDirectory' | 'runtimeInputs'> {
-  if (value == null) return { nativeDirectory: '', runtimeInputs: null };
-  const runtime = record(value);
-  if (runtime.Directories != null && !Array.isArray(runtime.Directories)) throw Error('maa_runtime_selection_invalid');
-  return { nativeDirectory: runtime.NativeDirectory == null ? '' : text(runtime.NativeDirectory), runtimeInputs: {
-    executables: Object.entries(record(runtime.Executables ?? {})).map(([program, path]) => ({ program, path: text(path) })),
-    directories: ((runtime.Directories ?? []) as unknown[]).map(text)
-  } };
+  const runtime = value as { NativeDirectory?: string; Executables?: Record<string, string>; Directories?: string[] } | undefined;
+  return { nativeDirectory: runtime?.NativeDirectory ?? '', runtimeInputs: runtime ? {
+    executables: Object.entries(runtime.Executables ?? {}).map(([program, path]) => ({ program, path })),
+    directories: runtime.Directories ?? []
+  } : null };
 }
 
 export function runtimeSelection(profile: MaaProfile): Record<string, unknown> | undefined {

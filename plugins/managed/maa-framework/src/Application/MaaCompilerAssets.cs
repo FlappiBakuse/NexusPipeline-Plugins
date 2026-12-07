@@ -19,8 +19,8 @@ internal static class MaaCompilerAssets
         var editorAssets = EditorAssets(editor);
         var observations = files.Observations();
         var root = MaaCompilationBundle.Serialize(new { kind = "maa-provider-index", version = 1,
-            compilation = MaaCompilationBundle.Reference(bundle.Index), sourceObservations = MaaCompilationBundle.Reference(observations),
-            editor = MaaCompilationBundle.Reference(editor.Index), bundle.SnapshotFingerprint }, 65536);
+            compilation = MaaCompilationBundle.Reference(bundle.Index.Length, bundle.IndexSha256), sourceObservations = MaaCompilationBundle.Reference(observations),
+            editor = MaaCompilationBundle.Reference(editor.Index.Length, editor.IndexSha256), bundle.SnapshotFingerprint }, 65536);
         var assets = new List<CompiledAsset> {
             new("project", CompiledAssetKind.Index, root, ["bundle-index", "source-observations", "editor-index"]),
             editorAssets[0],
@@ -35,15 +35,14 @@ internal static class MaaCompilerAssets
         assets.AddRange(editorAssets.Skip(1));
         if (assets.Sum(asset => (long)asset.Content.Length) > 32 * 1024 * 1024) throw new MaaInputFailure("maa_compiler_asset_budget");
         using var execution = JsonDocument.Parse(bundle.Execution);
-        var semantic = MaaJson.Read(bundle.Artifact)["semantic"];
-        IEnumerable<(string Key, string Occurrence)> Uses(string rows, string content) => MaaJson.Objects(semantic?[rows], singleton: false)
-            .SelectMany(task => MaaProtectedInput.Keys(task[content]).Select(key => (key, MaaJson.Required(task, "OccurrenceId"))));
-        var uses = Uses("Tasks", "Pipeline").Concat(Uses("Programs", "Options")).ToArray();
+        var semantic = bundle.Semantic;
+        var uses = (semantic?.Tasks ?? []).SelectMany(task => MaaProtectedInput.Keys(task.Pipeline).Select(key => (Key: key, Occurrence: task.OccurrenceId)))
+            .Concat((semantic?.Programs ?? []).SelectMany(program => MaaProtectedInput.Keys(program.Options).Select(key => (Key: key, Occurrence: program.OccurrenceId))));
         var protectedInputs = uses.GroupBy(item => item.Key, StringComparer.Ordinal).Select(group =>
             new ProjectProtectedInput(group.Key, group.Select(item => item.Occurrence).Distinct(StringComparer.Ordinal).ToArray())).ToArray();
         return new("project", assets.ToArray(), execution.RootElement.Clone()) {
-            InitializationOccurrences = MaaJson.Objects(semantic?["Programs"], singleton: false).Where(program => MaaJson.Required(program, "Kind") == "pretask")
-                .Select(task => MaaJson.Required(task, "OccurrenceId")).ToArray(),
+            InitializationOccurrences = (semantic?.Programs ?? []).Where(program => program.Kind == "pretask")
+                .Select(program => program.OccurrenceId).ToArray(),
             CanExecute = bundle.CanExecute, PreviewIndex = "editor-index", ProtectedInputs = protectedInputs, ResourceTrees = files.ResourceTrees.Select((path, index) =>
             new SourceResourceTree("resource-" + index.ToString(System.Globalization.CultureInfo.InvariantCulture), path) { ReadOnlySource = true })
             .Concat(files.ProgramPaths.Count == 0 ? [] : new[] { new SourceResourceTree("program-input", "") { IncludedPaths = files.ProgramPaths.ToArray() } }).ToArray() };

@@ -1,136 +1,78 @@
+using System.Security.Cryptography;
 using NexusPipeline.Extensibility.Protocol;
 using NexusPipeline.Extensibility.Execution;
 
 namespace NexusPipeline.Extensions.MaaFramework;
 
-internal sealed class MaaFrozenResources : IDisposable
+internal sealed class MaaFrozenResources(string projectRoot, IReadOnlyList<string> directories)
 {
-    private readonly MaaInputLease held = new();
-    private readonly Action requireWorkspace;
     private readonly Dictionary<string, (long Bytes, string Sha256)> files = new(StringComparer.Ordinal);
-    internal IReadOnlyList<string> Directories { get; }
-    internal string ProjectRoot { get; }
-    private MaaFrozenResources(Action requireWorkspace, string root, string[] directories)
-    {
-        this.requireWorkspace = requireWorkspace;
-        ProjectRoot = Path.Combine(root, "project");
-        Directories = Array.AsReadOnly(directories);
-    }
+    internal IReadOnlyList<string> Directories { get; } = directories;
+    internal string ProjectRoot { get; } = projectRoot;
 
-    internal static async Task<MaaFrozenResources> CreateAsync(IMaaResourceSource source, ExecutionProjectResponse manifest, string fingerprint,
-        IReadOnlyList<string> resourcePaths, string root, Action requireWorkspace, CancellationToken cancellation, bool programInputs)
+    internal static async Task<MaaFrozenResources> CreateAsync(IMaaResourceSource source, ExecutionProjectResponse manifest,
+        IReadOnlyList<string> resourcePaths, string root, CancellationToken cancellation, bool programInputs)
     {
-        if (manifest.Kind != "manifest" || manifest.Fingerprint != fingerprint || manifest.ReadOnlyResources is not { Paths: not null } grant ||
-            resourcePaths.Count is < 1 or > 8 || resourcePaths.Distinct(StringComparer.OrdinalIgnoreCase).Count() != resourcePaths.Count ||
-            !resourcePaths.SequenceEqual(grant.Paths, StringComparer.Ordinal) || manifest.Trees is null ||
-            manifest.Trees.Count != (programInputs ? 1 : 0))
-            throw Invalid();
-        cancellation.ThrowIfCancellationRequested();
-        requireWorkspace(); MaaNativePath.Capture(root, true);
+        var grant = manifest.ReadOnlyResources ?? throw new IOException("maa_resource_input_unbound");
+        if (!resourcePaths.SequenceEqual(grant.Paths, StringComparer.Ordinal))
+            throw new IOException("maa_resource_input_unbound");
         var sourceRoot = MaaNativePath.Capture(grant.SourceRoot, true);
-        var prefix = Path.TrimEndingDirectorySeparator(sourceRoot) + Path.DirectorySeparatorChar;
-        var directories = resourcePaths.Select(relative => {
-            Relative(relative);
-            var path = MaaNativePath.Capture(Path.Combine(sourceRoot, relative.Replace('/', Path.DirectorySeparatorChar)), true);
-            return path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ? path : throw Invalid();
-        }).ToArray();
-        var result = new MaaFrozenResources(requireWorkspace, root, directories);
-        try
+        var directories = resourcePaths.Select(relative => MaaNativePath.Capture(
+            Path.Combine(sourceRoot, MaaSourceSet.Normalize(relative)), true)).ToArray();
+        var result = new MaaFrozenResources(Path.Combine(root, "project"), directories);
+        if (programInputs)
         {
-            if (programInputs)
+            var tree = manifest.Trees?.Single(item => item.Name == "program-input") ?? throw new IOException("maa_program_tree_missing");
+            Directory.CreateDirectory(result.ProjectRoot);
+            for (long index = 0; index < tree.EntryCount;)
             {
-                var tree = manifest.Trees[0];
-                if (tree.Name != "program-input" || tree.Path != "" || tree.EntryCount is < 1 or > 4096) throw Invalid();
-                result.held.Create(result.ProjectRoot);
-                await result.CopyProgramsAsync(source, fingerprint, tree, cancellation).ConfigureAwait(false);
+                var page = await source.TreeAsync(tree.Name, index, cancellation);
+                if (page.Entries is not { Count: > 0 } entries) throw new IOException("maa_program_tree_incomplete");
+                foreach (var entry in entries)
+                {
+                    if (entry.Path == "") continue;
+                    await result.CopyAsync(source, tree.Name, entry, cancellation);
+                }
+                index += entries.Count;
             }
-            result.RequireCurrent(); return result;
         }
-        catch { result.Dispose(); throw; }
+        return result;
     }
 
-    private async Task CopyProgramsAsync(IMaaResourceSource source, string fingerprint, ExecutionProjectResponseTreesItem tree,
-        CancellationToken cancellation)
+    private async Task CopyAsync(IMaaResourceSource source, string tree, ExecutionProjectResponseEntriesItem entry, CancellationToken cancellation)
     {
-        var entries = new Dictionary<string, ExecutionProjectResponseEntriesItem>(StringComparer.OrdinalIgnoreCase);
-        for (long position = 0; position < tree.EntryCount;)
+        var path = Resolve(entry.Path);
+        if (entry.Kind == "directory")
         {
-            RequireCurrent(); cancellation.ThrowIfCancellationRequested();
-            var page = await source.TreeAsync(tree.Name, position, cancellation).ConfigureAwait(false);
-            if (page.Kind != "tree" || page.Fingerprint != fingerprint || page.Index != position || page.Entries is not { Count: > 0 and <= 16 } ||
-                page.Entries.Count != Math.Min(16, tree.EntryCount - position)) throw Invalid();
-            foreach (var item in page.Entries)
-            {
-                if (!entries.TryAdd(item.Path, item)) throw Invalid();
-                if (item.Path.Length != 0) Relative(item.Path);
-                if (item.Kind == "directory" ? item.SizeBytes != 0 || item.Sha256 is not null :
-                    item.Kind != "file" || item.SizeBytes is < 0 or > 1073741824 || !Digest(item.Sha256)) throw Invalid();
-            }
-            position += page.Entries.Count;
+            Directory.CreateDirectory(path);
+            return;
         }
-        if (!entries.TryGetValue("", out var root) || root.Kind != "directory") throw Invalid();
-        foreach (var item in entries.Values.Where(item => item.Path.Length > 0))
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        await using var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 131072, true);
+        for (long offset = 0; offset < entry.SizeBytes;)
         {
-            var slash = item.Path.LastIndexOf('/'); var parent = slash < 0 ? "" : item.Path[..slash];
-            if (!entries.TryGetValue(parent, out var ancestor) || ancestor.Kind != "directory" || ancestor.Path != parent) throw Invalid();
+            var size = (int)Math.Min(131072, entry.SizeBytes - offset);
+            var chunk = await source.FileAsync(tree, entry.Path, offset, size, cancellation);
+            if (chunk.Content.Length != size) throw new IOException("maa_program_file_incomplete");
+            await output.WriteAsync(chunk.Content, cancellation);
+            offset += size;
         }
-        long totalBytes = 0;
-        foreach (var item in entries.Values.Where(item => item.Path.Length > 0).OrderBy(item => item.Path.Count(character => character == '/')).ThenBy(item => item.Path, StringComparer.Ordinal))
-        {
-            RequireCurrent(); cancellation.ThrowIfCancellationRequested();
-            var path = Path.Combine(ProjectRoot, item.Path.Replace('/', Path.DirectorySeparatorChar));
-            if (item.Kind == "directory") held.Create(path);
-            else
-            {
-                totalBytes = checked(totalBytes + item.SizeBytes); if (totalBytes > 1073741824) throw Invalid();
-                await FileAsync(source, fingerprint, tree.Name, item, path, cancellation).ConfigureAwait(false);
-                files.Add(item.Path, (item.SizeBytes, item.Sha256!));
-            }
-        }
+        files.Add(entry.Path, (entry.SizeBytes, entry.Sha256!));
     }
 
-    private async Task FileAsync(IMaaResourceSource source, string fingerprint, string tree,
-        ExecutionProjectResponseEntriesItem entry, string destination, CancellationToken cancellation)
-    {
-        await using (var output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None, 131072, true))
-        {
-            for (long offset = 0; offset < entry.SizeBytes;)
-            {
-                cancellation.ThrowIfCancellationRequested();
-                var maximum = checked((int)Math.Min(131072, entry.SizeBytes - offset));
-                var response = await source.FileAsync(tree, entry.Path, offset, maximum, cancellation).ConfigureAwait(false);
-                RequireCurrent(); cancellation.ThrowIfCancellationRequested();
-                if (response.Kind != "file" || response.Fingerprint != fingerprint || response.Offset != offset ||
-                    response.SizeBytes != entry.SizeBytes || response.Sha256 != entry.Sha256) throw Invalid();
-                var bytes = response.Content;
-                if (bytes.Length != maximum) throw Invalid();
-                await output.WriteAsync(bytes, cancellation).ConfigureAwait(false); offset += bytes.Length;
-            }
-            await output.FlushAsync(cancellation).ConfigureAwait(false);
-        }
-        RequireCurrent(); cancellation.ThrowIfCancellationRequested();
-        held.HoldVerifiedFile(destination, entry.SizeBytes, entry.Sha256!);
-    }
+    private string Resolve(string path) => Path.Combine(ProjectRoot, MaaSourceSet.Normalize(path));
 
-    private static void Relative(string path)
+    internal (long Bytes, string Sha256) File(string path) => files[path];
+
+    internal string VerifyProgram(string path)
     {
-        MaaSourceSet.Normalize(path);
-        foreach (var part in path.Split('/'))
-        {
-            var stem = part.Split('.')[0].ToUpperInvariant();
-            if (part.Length > 255 || part.Any(character => "<>\"|?*".Contains(character)) ||
-                stem is "CON" or "PRN" or "AUX" or "NUL" || stem.Length == 4 && stem[3] is >= '1' and <= '9' && stem[..3] is "COM" or "LPT") throw Invalid();
-        }
+        var proof = File(path);
+        var full = MaaNativePath.Capture(Resolve(path), false);
+        using var stream = System.IO.File.OpenRead(full);
+        if (stream.Length != proof.Bytes || Convert.ToHexStringLower(SHA256.HashData(stream)) != proof.Sha256)
+            throw new IOException("maa_program_input_changed");
+        return full;
     }
-    private static bool Digest(string? value) => value is { Length: 64 } && value.All(char.IsAsciiHexDigitLower);
-    internal void RequireCurrent() { requireWorkspace(); held.RequireCurrent(); }
-    internal (long Bytes, string Sha256) File(string relative)
-    {
-        RequireCurrent(); Relative(relative);
-        return files.TryGetValue(relative, out var value) ? value : throw Invalid();
-    }
-    public void Dispose() => held.Dispose();
-    private static IOException Invalid() => new("maa_resource_input_unbound");
 }
 
 internal interface IMaaResourceSource

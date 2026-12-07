@@ -4,7 +4,6 @@ namespace NexusPipeline.Extensions.MaaFramework;
 
 internal sealed class MaaAgentNative : IDisposable
 {
-    private readonly MaaInputLease held = new();
     private readonly MaaNative framework;
     private nint module, client;
     private readonly DestroyCall destroy;
@@ -12,7 +11,7 @@ internal sealed class MaaAgentNative : IDisposable
     private readonly BindCall bind;
     internal string Identifier { get; }
 
-    internal MaaAgentNative(MaaNative framework, string path, long bytes, string sha256, string identifier, long timeout)
+    internal MaaAgentNative(MaaNative framework, string path, string identifier, long timeout)
     {
         if (identifier.Length > 128 || identifier.Any(char.IsControl) || timeout is < -1 or 0 or > 120000)
             throw new IOException("maa_agent_settings_invalid");
@@ -21,7 +20,6 @@ internal sealed class MaaAgentNative : IDisposable
         {
             path = MaaNativePath.Capture(path, false);
             if (Path.GetFileName(path) != "MaaAgentClient.dll") throw new IOException("maa_agent_library_unbound");
-            held.Directory(Path.GetDirectoryName(path)!); held.HoldVerifiedFile(path, bytes, sha256);
             module = NativeLibrary.Load(path, typeof(MaaAgentNative).Assembly,
                 DllImportSearchPath.UseDllDirectoryForDependencies | DllImportSearchPath.System32);
             destroy = Export<DestroyCall>("MaaAgentClientDestroy");
@@ -52,7 +50,7 @@ internal sealed class MaaAgentNative : IDisposable
                 Marshal.GetDelegateForFunctionPointer<DestroyCall>(NativeLibrary.GetExport(module, "MaaAgentClientDestroy"))(client);
             client = 0;
             if (module != 0) NativeLibrary.Free(module);
-            module = 0; held.Dispose(); throw;
+            module = 0; throw;
         }
     }
 
@@ -84,7 +82,6 @@ internal sealed class MaaAgentNative : IDisposable
     internal void RequireCurrent()
     {
         ObjectDisposedException.ThrowIf(client == 0 || module == 0, this);
-        held.RequireCurrent();
     }
     private string ReadIdentifier()
     {
@@ -107,7 +104,7 @@ internal sealed class MaaAgentNative : IDisposable
         if (client != 0) destroy(client);
         client = 0;
         if (module != 0) NativeLibrary.Free(module);
-        module = 0; held.Dispose();
+        module = 0;
     }
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate nint CreateTcpCall(ushort port);

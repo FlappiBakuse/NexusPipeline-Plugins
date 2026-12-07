@@ -44,4 +44,4 @@ manifest 声明 `worker/NexusPipeline.MaaWorker.exe`、`gracefulStop` 与 `targe
 
 - **编译与语料**：`tests/maa-framework/verify.py --sdk-receipt <回执> --output <仓外目录> --cache <共用缓存>`（可选 `--corpus <清单>` 核对锁定 MaaEnd/MaaS 完整 PI 闭包）。
 - **打包闭包**：`tests/packaging/verify.py --output <仓外目录>`（核对声明 DLL、原始字节与错配拒绝）。
-- **原生会话与资源审计**：`tests/maa-framework/native-session/verify.py`（`--resource-inventory <清单>` 审计锁定资源且 `test=NOT_RUN`；`--runtime-receipt <回执>` 以官方 5.14.3 原生闭包运行合成资源与 7 个独立输出子进程测试，不连实机设备）。
+- **原生会话**通过 `tests/maa-framework/native-session/verify.py --runtime-receipt <回执>` 使用官方 5.14.3 原生闭包和合成资源运行任务、Agent 和输出用例。

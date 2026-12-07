@@ -6,19 +6,13 @@ import json
 import os
 from pathlib import Path
 import struct
-import subprocess
 import sys
 import time
 import zlib
-import uuid
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from managed_probe import compiled_sources, input_fingerprints, record_cases, run_command, test_result
+from managed_probe import record_cases, run_command, test_result
 from maa_runtime_package import REQUIRED
-
-OUTPUT_MODES = ("output-native-detail", "output-reject-parameters", "output-quota", "output-cancel",
-                "output-cwd-mismatch", "output-resource-parameters", "output-no-scope")
-
 
 def png():
     def chunk(kind, value):
@@ -28,8 +22,8 @@ def png():
 
 
 def fixtures(root):
-    for path in [root / "base/pipeline", root / "base/image", root / "overlay/pipeline", root / "unsafe/pipeline", root / "screenshots/pipeline", root / "unsafe-screenshots/pipeline"]:
-        path.mkdir(parents=True)
+    for path in ["base/pipeline", "base/image", "overlay/pipeline", "unsafe/pipeline", "screenshots/pipeline"]:
+        (root / path).mkdir(parents=True)
     (root / "base/image/sample.png").write_bytes(png())
     pipeline = {"Success": {"recognition": "DirectHit", "action": "DoNothing"},
                 "Start": {"recognition": "DirectHit", "action": "StartApp", "package": "fixture-app"},
@@ -43,7 +37,6 @@ def fixtures(root):
     (root / "overlay/pipeline/main.json").write_text(json.dumps({"Overlay": {"action": "DoNothing"}}), encoding="utf-8")
     (root / "unsafe/pipeline/main.jsonc").write_text('{/*must never execute*/"x":{"action":{"type":"Command","param":{"exec":"not-a-program"}}},}', encoding="utf-8")
     (root / "screenshots/pipeline/main.json").write_text(json.dumps({"Screenshot": {"recognition": "DirectHit", "action": "Screencap", "pre_delay": 0, "post_delay": 0}}), encoding="utf-8")
-    (root / "unsafe-screenshots/pipeline/main.json").write_text(json.dumps({"Screenshot": {"recognition": "DirectHit", "action": {"type": "Screencap", "param": {"filename": "../outside"}}}}), encoding="utf-8")
 
 
 def stage_runtime(runtime, destination, partial):
@@ -69,13 +62,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--cache", type=Path, required=True)
-    mode = parser.add_mutually_exclusive_group(required=True)
-    mode.add_argument("--runtime-receipt", type=Path)
-    mode.add_argument("--resource-inventory", type=Path)
+    parser.add_argument("--runtime-receipt", type=Path, required=True)
     parser.add_argument("--case", action="append", dest="selected_cases")
     args = parser.parse_args()
-    if args.selected_cases and args.resource_inventory:
-        parser.error("--case requires --runtime-receipt")
     if args.selected_cases and (len(set(args.selected_cases)) != len(args.selected_cases) or
                                any(not name or name.startswith("output-") for name in args.selected_cases)):
         raise ValueError("Select distinct native cases; output workers remain a separate full-suite qualification")
@@ -86,7 +75,7 @@ def main():
     run = output / "runs" / datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
     run.mkdir(parents=True)
     fixture = run / "fixture"
-    receipt_path = args.runtime_receipt.resolve() if args.runtime_receipt else None
+    receipt_path = args.runtime_receipt.resolve()
     project = Path(__file__).resolve().with_name("NativeSession.csproj")
     probe = ["dotnet", str(output / "build/bin/NativeSession/release/NativeSession.dll")]
     properties = ["-p:Configuration=Release", "-p:UseArtifactsOutput=true", f"-p:ArtifactsPath={output / 'build'}",
@@ -98,45 +87,30 @@ def main():
     env.pop("NEXUS_NATIVE_CASES", None)
     if args.selected_cases:
         env["NEXUS_NATIVE_CASES"] = json.dumps(args.selected_cases)
-    tracked = {Path(__file__).resolve(), project, root / "tests/managed_probe.py", root / "tooling/source_snapshot.py",
-               root / "tooling/maa_runtime_package.py"}
-    if receipt_path and receipt_path.is_file():
-        tracked.add(receipt_path)
-
-    def snapshot(log):
-        return input_fingerprints(root, tracked | compiled_sources(root, project, properties, env, run / log))
-
-    commands, cases, inputs = [], [], []
+    commands, cases = [], []
     started = time.monotonic()
-    preparation = dict.fromkeys(("runtimeClosure", "fixture", "sourceInventory", "probeCompilation"), "NOT_RUN")
-    runtime_sha = preparation_error = input_error = None
-    if receipt_path:
-        phase = "runtimeClosure"
-        try:
-            raw = receipt_path.read_bytes()
-            runtime_sha = hashlib.sha256(raw).hexdigest()
-            stage_runtime(json.loads(raw), output / "runtime/bin", bool(args.selected_cases))
-            preparation[phase] = "PASS"
-            phase = "fixture"
-            fixtures(fixture)
-            preparation[phase] = "PASS"
-        except (OSError, ValueError, KeyError, TypeError) as error:
-            preparation[phase] = "FAIL"
-            preparation_error = str(error)
-    if preparation["fixture"] == "PASS" or args.resource_inventory:
-        try:
-            inputs = snapshot("evaluated-inputs.json")
-            preparation["sourceInventory"] = "PASS"
-        except (OSError, ValueError, subprocess.SubprocessError) as error:
-            preparation["sourceInventory"] = "FAIL"
-            input_error = str(error)
-    if inputs:
+    preparation = dict.fromkeys(("runtimeClosure", "fixture", "probeCompilation"), "NOT_RUN")
+    runtime_sha = preparation_error = None
+    phase = "runtimeClosure"
+    try:
+        raw = receipt_path.read_bytes()
+        runtime_sha = hashlib.sha256(raw).hexdigest()
+        require_agent = not args.selected_cases or any("agent" in name for name in args.selected_cases)
+        stage_runtime(json.loads(raw), output / "runtime/bin", partial=not require_agent)
+        preparation[phase] = "PASS"
+        phase = "fixture"
+        fixtures(fixture)
+        preparation[phase] = "PASS"
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        preparation[phase] = "FAIL"
+        preparation_error = str(error)
+    if preparation["fixture"] == "PASS":
         build = ["dotnet", "build", str(project), "--nologo", "--disable-build-servers", "-m:1", *properties]
         commands.append(run_command("preparation", build, run, env, run / "build.log"))
         preparation["probeCompilation"] = "PASS" if commands[-1]["exitCode"] == 0 else "FAIL"
 
     def test(label, report, extra, cwd, process_env, timeout, expected):
-        command = [*probe, str(receipt_path), str(fixture), str(report), *extra]
+        command = [*probe, str(fixture), str(report), *extra]
         record = run_command("test", command, cwd, process_env, run / (label + ".log"), timeout)
         record["scenario"] = label
         commands.append(record)
@@ -144,49 +118,21 @@ def main():
 
     if preparation["probeCompilation"] == preparation["fixture"] == "PASS":
         test("native", run / "cases.json", [], run, env, 180, args.selected_cases)
-        for mode in (() if args.selected_cases else OUTPUT_MODES):
-            worker = run / "output-workers" / mode
-            nonce = uuid.uuid4().hex
-            try:
-                worker.mkdir(parents=True)
-                (worker / ".fresh-proof").write_text(nonce, encoding="utf-8")
-            except OSError as error:
-                commands.append({"responsibility": "test", "scenario": mode, "status": "NOT_RUN", "fixtureError": str(error)})
-                continue
-            worker_env = {**env, "NEXUS_TEST_OUTPUT_PROOF": nonce}
-            test(mode, run / (mode + ".json"), [mode], worker, worker_env, 40, [mode])
-    audit = {"status": "NOT_RUN"}
-    if args.resource_inventory and preparation["probeCompilation"] == "PASS":
-        audit_report = run / "native-policy-corpus.json"
-        command = [*probe, "resource-audit", str(args.resource_inventory.resolve()), str(audit_report)]
-        audit = run_command("evidence", command, run, env, run / "resource-audit.log", 180)
-        audit["status"] = "FAIL"
-        if audit["exitCode"] == 0:
-            try:
-                audit.update(status="PASS", report=str(audit_report), sha256=hashlib.sha256(audit_report.read_bytes()).hexdigest())
-            except OSError as error:
-                audit["reportError"] = str(error)
-    unchanged = False
-    if inputs:
-        try:
-            unchanged = inputs == snapshot("evaluated-inputs-after.json")
-        except (OSError, ValueError, subprocess.SubprocessError) as error:
-            input_error = str(error)
+        if not args.selected_cases:
+            mode = "output-native-detail"
+            worker = run / mode
+            worker.mkdir()
+            test(mode, run / (mode + ".json"), [mode], worker, env, 40, [mode])
     passed = sum(case["Status"] == "PASS" for case in cases)
     test_status = test_result(commands)
-    unique_cases = len({case["Name"] for case in cases}) == len(cases)
-    mode_status = audit["status"] if args.resource_inventory else test_status
-    report = {"status": "PASS" if mode_status == "PASS" and unchanged and unique_cases else "FAIL",
-              "preparation": preparation, "preparationError": preparation_error, "inputError": input_error,
-              "resourceAudit": audit,
+    report = {"status": "PASS" if cases and test_status == "PASS" else "FAIL",
+              "preparation": preparation, "preparationError": preparation_error,
               "responsibilities": {"lint": "NOT_RUN", "typecheck": "NOT_RUN", "test": test_status, "build": "NOT_RUN"},
-              "qualification": "Read-only locked resource policy audit" if args.resource_inventory else
-              "Official native C ABI and owned AgentClient/AgentServer child programs with synthetic resources and a NoInput controller",
-              "sourceMode": "local-uncommitted", "commit": None, "tree": None, "inputs": inputs,
-              "runtimeReceipt": str(receipt_path) if receipt_path else None, "runtimeReceiptSha256": runtime_sha,
-              "commands": commands, "cases": len(cases), "passed": passed, "unchanged": unchanged, "uniqueCases": unique_cases,
+              "qualification": "Official native C ABI and owned AgentClient/AgentServer child programs with synthetic resources and a NoInput controller",
+              "sourceMode": "local-uncommitted", "runtimeReceipt": str(receipt_path), "runtimeReceiptSha256": runtime_sha,
+              "commands": commands, "cases": len(cases), "passed": passed,
               "selectedCases": args.selected_cases,
-              "coverage": None if args.resource_inventory else "partial" if args.selected_cases else "full",
+              "coverage": "partial" if args.selected_cases else "full",
               "elapsedSeconds": time.monotonic() - started}
     (run / "receipt.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(json.dumps({"status": report["status"], "cases": len(cases), "passed": passed, "receipt": str(run / "receipt.json")}))

@@ -1,6 +1,6 @@
 import type { FrontendTransport, SurfaceContext } from '@nexuspipeline/extension-sdk';
 import type { MaaDiscovery, MaaEditorState, MaaPorts, MaaProfile } from './ports.js';
-import { MaaProjectClient, record, text } from './project-client.js';
+import { MaaProjectClient } from './project-client.js';
 import { profileView, schemaView, selectionView } from './project-view.js';
 import type { MaaProtectedEdit } from './secret-drafts.js';
 import { runtimeSelection } from './runtime-inputs.js';
@@ -9,7 +9,7 @@ export class MaaHostPorts implements MaaPorts {
   private readonly client: MaaProjectClient;
   private current: MaaProfile | undefined;
   private view: Record<string, unknown> | undefined;
-  private sources: Record<string, unknown>[] = [];
+  private sources: Awaited<ReturnType<MaaProjectClient['discover']>>['Sources'] = [];
   private sourceId = '';
   private name = '';
 
@@ -37,12 +37,11 @@ export class MaaHostPorts implements MaaPorts {
     const selection: Record<string, unknown> = { Language: this.current?.language ?? 'zh_cn' };
     if (path) selection.InterfacePath = path;
     const value = await this.client.discover(selection, signal);
-    if (!Array.isArray(value.Interfaces) || !Array.isArray(value.Sources)) throw new Error('maa_editor_discovery_invalid');
-    this.sources = value.Sources.map(record);
-    const interfaces = value.Interfaces.map(text);
+    this.sources = value.Sources;
+    const interfaces = value.Interfaces;
     return { interfacePath: interfaces.length === 1 ? interfaces[0] : undefined, interfaceCandidates: interfaces,
-      candidates: this.sources.map(item => ({ id: text(item.Id), name: text(item.Name), kind: text(item.Kind),
-        instanceId: text(item.InstanceId), path: text(item.Path) })), schema: this.view ? schemaView(this.view) : undefined };
+      candidates: this.sources.map(item => ({ id: item.Id, name: item.Name, kind: item.Kind,
+        instanceId: item.InstanceId, path: item.Path })), schema: this.view ? schemaView(this.view) : undefined };
   }
 
   async inspect(profile: MaaProfile, signal: AbortSignal): ReturnType<MaaPorts['inspect']> {
@@ -65,8 +64,8 @@ export class MaaHostPorts implements MaaPorts {
 
   async preview(profile: MaaProfile, signal: AbortSignal): Promise<unknown> {
     this.view = await this.client.editor(signal, selectionView(profile));
-    return { compilation: structuredClone(this.view.compilation), tasks: structuredClone(record(this.view.profile).Tasks),
-      pretasks: structuredClone(record(this.view.profile).Pretasks), diagnostics: structuredClone(this.view.diagnostics) };
+    return { compilation: structuredClone(this.view.compilation), tasks: structuredClone((this.view.profile as Record<string, unknown>).Tasks),
+      pretasks: structuredClone((this.view.profile as Record<string, unknown>).Pretasks), diagnostics: structuredClone(this.view.diagnostics) };
   }
 
   async previewImport(kind: string, path: string, instanceId: string, signal: AbortSignal): Promise<{ profile: MaaProfile; details: unknown }> {
@@ -100,21 +99,12 @@ export class MaaHostPorts implements MaaPorts {
     protectedInputs?: readonly MaaProtectedEdit[]): Promise<void> {
     if (protectedInputs === undefined) protectedInputs = [];
     await this.client.select(selectionView(profile), signal, protectedInputs);
-    await this.client.read(signal).catch(() => undefined);
     profile.protectedInputs = this.client.protectedStates;
     profile.revision = this.client.selectionVersion;
     this.current = { ...structuredClone(profile), revision: this.client.selectionVersion };
   }
 
   close(): Promise<void> { return this.client.close(); }
-  readSave(signal: AbortSignal): ReturnType<NonNullable<MaaPorts['readSave']>> { return this.client.result(signal, false); }
-  retrySave(signal: AbortSignal): Promise<void> { return this.client.retry(signal); }
-  finishSave(signal: AbortSignal): ReturnType<NonNullable<MaaPorts['finishSave']>> { return this.client.result(signal, true); }
-  subscribe(listener: () => void): () => void { return this.transport.subscribe(listener); }
-  savedFields(): Pick<MaaProfile, 'revision' | 'protectedInputs'> {
-    return { revision: this.client.selectionVersion, protectedInputs: this.client.protectedStates };
-  }
-
   private empty(id: string): MaaProfile {
     return { schemaVersion: 1, profileId: id, revision: this.client.selectionVersion, packageRoot: this.name,
       interfacePath: '', nativeDirectory: '', nativeVersion: '5.14.3', language: 'zh_cn', controller: '', resource: '',

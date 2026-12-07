@@ -1,6 +1,5 @@
 using System.Runtime.InteropServices;
 using System.Text;
-using System.Text.Json;
 using System.Text.Json.Nodes;
 
 namespace NexusPipeline.Extensions.MaaFramework;
@@ -11,7 +10,6 @@ internal sealed class MaaProgramInputs : IAsyncDisposable
     private readonly MaaFrozenResources resources;
     private readonly MaaWorkerInputs inputs;
     private readonly MaaWorkerSecrets secrets;
-    private readonly MaaInputLease held = new();
     private readonly string directory;
     private readonly MaaProgramSpec[] programs;
     private readonly HashSet<string> libraryDirectories = new(StringComparer.OrdinalIgnoreCase);
@@ -24,43 +22,29 @@ internal sealed class MaaProgramInputs : IAsyncDisposable
         this.plan = plan; this.resources = resources; this.inputs = inputs; this.secrets = secrets;
         programs = plan.Programs.Where(program => !initialize || program.Kind == "pretask").ToArray();
         directory = Path.GetDirectoryName(Path.Combine(resources.ProjectRoot, plan.InterfacePath.Replace('/', Path.DirectorySeparatorChar)))!;
-        RequireCurrent();
-        try
+        foreach (var program in programs)
         {
-            held.Directory(directory);
-            foreach (var program in programs)
-            {
-                _ = resources.File(program.Executable);
-                if (program.ScriptIndex is { } index) _ = resources.File(program.Arguments[index]);
-                var executable = Resolve(program.Executable);
-                var name = Path.GetFileNameWithoutExtension(executable);
-                if (!name.StartsWith("python", StringComparison.OrdinalIgnoreCase) && !name.Equals("uv", StringComparison.OrdinalIgnoreCase))
-                    BindLibraries(Path.GetDirectoryName(executable)!);
-            }
-        }
-        catch
-        {
-            held.Dispose();
-            throw;
+            var executable = Path.Combine(resources.ProjectRoot, program.Executable);
+            var name = Path.GetFileNameWithoutExtension(executable);
+            if (!name.StartsWith("python", StringComparison.OrdinalIgnoreCase) && !name.Equals("uv", StringComparison.OrdinalIgnoreCase))
+                BindLibraries(Path.GetDirectoryName(executable)!);
         }
     }
     internal MaaAgentSession? Agents()
     {
         RequireCurrent(); var agents = programs.Where(item => item.Kind == "agent").ToArray();
-        return agents.Length == 0 ? null : new(inputs.AgentLibrary, inputs.AgentSizeBytes, inputs.AgentSha256,
+        return agents.Length == 0 ? null : new(inputs.AgentLibrary,
             agents.Select(program => new MaaAgentLaunch(program.Identifier, program.TimeoutMilliseconds,
                 (identifier, token) => StartAsync(program, identifier, token))).ToArray(), RequireCurrent);
     }
     internal async Task RunPretasksAsync(IReadOnlyList<string> occurrenceIds, CancellationToken cancellation,
         Func<string, bool, Task>? publish, bool retainChildren)
     {
-        var selected = occurrenceIds.ToHashSet(StringComparer.Ordinal);
         var selectedPrograms = occurrenceIds.Select(id => programs.SingleOrDefault(item => item.Kind == "pretask" && item.OccurrenceId == id)
             ?? throw new MaaInputFailure("maa_initialization_selection_unbound")).ToArray();
-        if (selected.Count != occurrenceIds.Count) throw new MaaInputFailure("maa_initialization_selection_unbound");
+        if (occurrenceIds.Distinct(StringComparer.Ordinal).Count() != occurrenceIds.Count) throw new MaaInputFailure("maa_initialization_selection_unbound");
         foreach (var program in selectedPrograms)
         {
-            cancellation.ThrowIfCancellationRequested(); RequireCurrent();
             var process = await StartAsync(program, null, cancellation).ConfigureAwait(false);
             preparation.Add(process);
             var succeeded = await process.WaitAsync(TimeSpan.FromMilliseconds(program.TimeoutMilliseconds), cancellation, !retainChildren).ConfigureAwait(false) == 0;
@@ -73,8 +57,8 @@ internal sealed class MaaProgramInputs : IAsyncDisposable
     private async ValueTask<MaaProgramProcess> StartAsync(MaaProgramSpec program, string? identifier, CancellationToken cancellation)
     {
         cancellation.ThrowIfCancellationRequested(); RequireCurrent();
-        var executable = Resolve(program.Executable); var arguments = program.Arguments.ToList();
-        if (program.ScriptIndex is { } index) arguments[index] = Resolve(arguments[index]);
+        var executable = resources.VerifyProgram(program.Executable); var arguments = program.Arguments.ToList();
+        if (program.ScriptIndex is { } index) arguments[index] = resources.VerifyProgram(arguments[index]);
         var environment = EnvironmentFor(program, executable);
         MaaProgramProcess Start() { cancellation.ThrowIfCancellationRequested(); RequireCurrent(); return new(executable, arguments, directory, environment, RequireCurrent); }
         if (identifier is not null) arguments.Add(identifier);
@@ -111,7 +95,7 @@ internal sealed class MaaProgramInputs : IAsyncDisposable
         if (!libraryDirectories.Add(target)) return;
         foreach (var file in inputs.NativeFiles)
         {
-            RequireCurrent(); var original = Path.Combine(inputs.NativeDirectory, file.Name);
+            var original = Path.Combine(inputs.NativeDirectory, file.Name);
             var path = Path.Combine(target, file.Name);
             if (path.Equals(original, StringComparison.OrdinalIgnoreCase)) continue;
             if (File.Exists(path))
@@ -122,21 +106,14 @@ internal sealed class MaaProgramInputs : IAsyncDisposable
             }
             else if (!CreateHardLink(MaaNativePath.Vendor(path), MaaNativePath.Vendor(original), 0))
                 throw new IOException("maa_program_native_alias_failed");
-            held.HoldVerifiedFile(path, file.SizeBytes, file.Sha256);
         }
     }
-    private string Resolve(string path)
-    {
-        _ = resources.File(path);
-        return MaaNativePath.Capture(Path.Combine(resources.ProjectRoot, path.Replace('/', Path.DirectorySeparatorChar)), false);
-    }
-    private void RequireCurrent()
-    { ObjectDisposedException.ThrowIf(disposed, this); resources.RequireCurrent(); inputs.RequireCurrent(); held.RequireCurrent(); }
+    private void RequireCurrent() => inputs.RequireCurrent();
     public async ValueTask DisposeAsync()
     {
         if (disposed) return;
         foreach (var process in preparation) await process.DisposeAsync().ConfigureAwait(false);
-        preparation.Clear(); disposed = true; held.Dispose();
+        preparation.Clear(); disposed = true;
     }
     [DllImport("kernel32.dll", EntryPoint = "CreateHardLinkW", CharSet = CharSet.Unicode, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)] private static extern bool CreateHardLink(string path, string existing, nint reserved);

@@ -87,14 +87,14 @@ internal sealed class MaaTaskSession : IAsyncDisposable
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellation, stopping.Token);
         var token = linked.Token; token.ThrowIfCancellationRequested(); RequireCurrent();
-        MaaPipelineGuard.CheckResources(resources, RequireCurrent, outputScope is not null);
+        MaaPipelineGuard.CheckResources(resources, token, outputScope is not null);
         if (Interlocked.CompareExchange(ref runtimeOwner, 1, 0) != 0) throw new IOException("maa_worker_runtime_busy");
         ownsRuntime = true; retention = GCHandle.Alloc(this);
         var timer = Stopwatch.StartNew();
         lock (nativeGate)
         {
             ThrowStopping();
-            native = MaaNative.Load(library, inputs.RuntimeSha256, inputs.ControllerSha256);
+            native = MaaNative.Load(library);
             if (Marshal.PtrToStringUTF8(native.MaaVersion()) is not ("v5.14.3" or "5.14.3")) throw new IOException("maa_runtime_version_unverified");
             // Vendor info logs include pipeline inputs; the worker exposes only filtered task facts.
             Require(native.MaaGlobalSetOption(1, [], 0) != 0 && native.MaaGlobalSetOption(4, BitConverter.GetBytes(0), 4) != 0 &&
@@ -141,15 +141,17 @@ internal sealed class MaaTaskSession : IAsyncDisposable
     private async Task RunCore(MaaSessionItem[] plan, CancellationToken cancellation)
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellation, stopping.Token);
-        var token = linked.Token; var timer = Stopwatch.StartNew();
+        var token = linked.Token;
+        RequireCurrent();
+        var timer = Stopwatch.StartNew();
         foreach (var task in plan)
             for (var repetition = task.CompletedRepetitions + 1; repetition <= task.RepeatCount; repetition++)
             {
-                token.ThrowIfCancellationRequested(); RequireCurrent(); ThrowCallback(); agents?.RequireRunning();
+                token.ThrowIfCancellationRequested(); ThrowCallback(); agents?.RequireRunning();
                 long id;
                 using (var payload = payloadFactory is null ? null : await payloadFactory(task, token).ConfigureAwait(false))
                 {
-                    token.ThrowIfCancellationRequested(); RequireCurrent(); ThrowCallback();
+                    token.ThrowIfCancellationRequested(); ThrowCallback();
                     lock (nativeGate)
                     {
                         ThrowStopping();
@@ -162,7 +164,7 @@ internal sealed class MaaTaskSession : IAsyncDisposable
                 var status = await WaitAsync(() => native!.MaaTaskerStatus(tasker, id), timer, token).ConfigureAwait(false);
                 lock (gate) facts.Add(new(task.OccurrenceId, task.SourceId, repetition, id, status));
                 Interlocked.Exchange(ref activeTask, 0);
-                token.ThrowIfCancellationRequested(); RequireCurrent(); ThrowCallback(); agents?.RequireRunning();
+                token.ThrowIfCancellationRequested(); ThrowCallback(); agents?.RequireRunning();
                 if (status != 3000) return;
             }
     }
@@ -170,7 +172,7 @@ internal sealed class MaaTaskSession : IAsyncDisposable
     {
         while (true)
         {
-            cancellation.ThrowIfCancellationRequested(); RequireCurrent(); ThrowCallback();
+            cancellation.ThrowIfCancellationRequested(); ThrowCallback();
             int value; lock (nativeGate) value = status();
             if (value is 3000 or 4000) return value;
             Require(value is 1000 or 2000, "maa_operation_status_invalid");
@@ -307,8 +309,6 @@ internal interface IMaaController : IAsyncDisposable
 internal interface IMaaSessionInputs : IAsyncDisposable
 {
     string RuntimeLibrary { get; }
-    string RuntimeSha256 { get; }
-    string ControllerSha256 { get; }
     string LogDirectory { get; }
     IReadOnlyList<string> ResourceDirectories { get; }
     void RequireCurrent();

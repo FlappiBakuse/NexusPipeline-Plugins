@@ -1,15 +1,10 @@
 import type { MaaOccurrence, MaaOption, MaaProfile, MaaSchema } from './ports.js';
-import { record, text } from './project-client.js';
 import { readRuntime, runtimeSelection } from './runtime-inputs.js';
 
-function rows(value: unknown): Record<string, unknown>[] {
-  if (!Array.isArray(value)) throw new Error('maa_editor_response_invalid');
-  return value.map(record);
-}
-function strings(value: unknown): string[] {
-  return value == null ? [] : typeof value === 'string' ? [value] : (value as unknown[]).map(text);
-}
-
+const record = (value: unknown) => value as Record<string, unknown>;
+const text = (value: unknown) => value as string;
+const rows = (value: unknown) => (value ?? []) as Record<string, unknown>[];
+const strings = (value: unknown): string[] => typeof value === 'string' ? [value] : (value ?? []) as string[];
 export function schemaView(index: Record<string, unknown>): MaaSchema {
   const schema = record(index.schema), translations = record(index.translations);
   const label = (row: Record<string, unknown>): string => {

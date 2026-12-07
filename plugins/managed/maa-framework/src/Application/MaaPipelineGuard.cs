@@ -33,7 +33,7 @@ internal static class MaaPipelineGuard
             }
         Check(value, outputScope);
     }
-    internal static void CheckResources(IReadOnlyList<string> resources, Action requireCurrent, bool outputScope)
+    internal static void CheckResources(IReadOnlyList<string> resources, CancellationToken cancellation, bool outputScope)
     {
         var count = 0; long bytes = 0;
         foreach (var resource in resources)
@@ -44,7 +44,7 @@ internal static class MaaPipelineGuard
                 var directory = MaaNativePath.Capture(pending.Pop(), true);
                 foreach (var entry in Directory.EnumerateFileSystemEntries(directory))
                 {
-                    requireCurrent(); if (++count > 32768) throw new IOException("maa_pipeline_entry_budget");
+                    cancellation.ThrowIfCancellationRequested(); if (++count > 32768) throw new IOException("maa_pipeline_entry_budget");
                     var attributes = File.GetAttributes(entry);
                     if ((attributes & FileAttributes.ReparsePoint) != 0) throw new IOException("maa_input_reparse_point");
                     if ((attributes & FileAttributes.Directory) != 0) { pending.Push(entry); continue; }

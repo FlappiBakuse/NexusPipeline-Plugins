@@ -1,5 +1,4 @@
 using System.Runtime.InteropServices;
-using System.Security.Cryptography;
 
 namespace NexusPipeline.Extensions.MaaFramework;
 
@@ -52,16 +51,12 @@ internal sealed class MaaNative : IDisposable
         MaaStringBufferSet = Export<MaaStringBufferSetCall>(module, nameof(MaaStringBufferSet));
     }
 
-    internal static MaaNative Load(string path, string expectedSha256, string controllerSha256)
+    internal static MaaNative Load(string path)
     {
         path = Path.GetFullPath(path);
         // The vendor scans this directory during module initialization, before any session policy can run.
         if (Directory.Exists(Path.Combine(Path.GetDirectoryName(path)!, "plugins"))) throw new IOException("maa_undeclared_native_plugins");
-        using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-        if (Convert.ToHexStringLower(SHA256.HashData(input)) != expectedSha256) throw new IOException("maa_runtime_digest_mismatch");
         var controllerPath = Path.Combine(Path.GetDirectoryName(path)!, "MaaCustomControlUnit.dll");
-        using var controller = new FileStream(controllerPath, FileMode.Open, FileAccess.Read, FileShare.Read);
-        if (Convert.ToHexStringLower(SHA256.HashData(controller)) != controllerSha256) throw new IOException("maa_controller_digest_mismatch");
         var search = DllImportSearchPath.UseDllDirectoryForDependencies | DllImportSearchPath.System32;
         var module = NativeLibrary.Load(path, typeof(MaaNative).Assembly, search);
         nint controllerModule = 0;

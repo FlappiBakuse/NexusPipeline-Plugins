@@ -58,7 +58,7 @@ internal static class CorpusCases
                 var editor = MaaEditorProjection.Build(bundle, maximumIndexBytes: 524288); var publicEditor = MaaJson.Read(editor.Index);
                 var schema = publicEditor["schema"]!;
                 int SchemaCount(string member) => schema["value"] is JsonObject inline ? CountMembers(inline[member]!) :
-                    PackedCount(editor.Pages, ProjectionCases.Member(editor.Pages, schema, member));
+                    PackedCount(editor.Pages, PageRows(editor.Pages, schema).Single(row => row!["name"]!.GetValue<string>() == member)!["node"]!);
                 BundleCases.Assert(SchemaCount("task") == project.Tasks.Length && SchemaCount("option") == project.Options.Count &&
                     PackedCount(editor.Pages, publicEditor["profile"]!["Tasks"]!) == project.Tasks.Length);
                 Save(editor.IndexSha256, editor.Index); foreach (var page in editor.Pages) Save(page.Key, page.Value);
@@ -85,10 +85,13 @@ internal static class CorpusCases
     internal static int PackedCount(IReadOnlyDictionary<string, byte[]> pages, JsonNode node)
     {
         if (node["value"] is JsonNode inline) return CountMembers(inline);
-        var count = ProjectionCases.PageRows(pages, node).Count();
+        var count = PageRows(pages, node).Count();
         BundleCases.Assert(count == node["count"]!.GetValue<int>());
         return count;
     }
+
+    private static IEnumerable<JsonNode?> PageRows(IReadOnlyDictionary<string, byte[]> pages, JsonNode node) =>
+        node["pages"]!.AsArray().SelectMany(reference => JsonNode.Parse(pages[reference!["sha256"]!.GetValue<string>()])!.AsArray());
 
     private static int CountMembers(JsonNode node) => node is JsonArray rows ? rows.Count : node.AsObject().Count;
 }

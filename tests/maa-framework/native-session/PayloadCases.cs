@@ -5,16 +5,16 @@ using NexusPipeline.Extensions.MaaFramework;
 
 internal static class PayloadCases
 {
-    internal static IEnumerable<(string Name, Func<Task> Run)> All(string receipt, string root)
+    internal static IEnumerable<(string Name, Func<Task> Run)> All(string root)
     {
-        yield return ("native-utf8-payload-owned-per-repetition-and-cleared-after-submit", () => Run(receipt, root, false));
-        yield return ("native-expanded-payload-rechecks-action-policy-before-acceptance", () => Run(receipt, root, true));
+        yield return ("native-utf8-payload-owned-per-repetition-and-cleared-after-submit", () => Run(root, false));
+        yield return ("native-expanded-payload-rechecks-action-policy-before-acceptance", () => Run(root, true));
     }
 
-    private static async Task Run(string receipt, string root, bool reject)
+    private static async Task Run(string root, bool reject)
     {
         const string canary = "synthetic-native-密钥-𠜎";
-        var inputs = new FixtureInputs(receipt, root, [Path.Combine(root, "base")]);
+        var inputs = new FixtureInputs(root, [Path.Combine(root, "base")]);
         var image = File.ReadAllBytes(Path.Combine(root, "base/image/sample.png"));
         var held = new List<byte[]>();
         ValueTask<MaaTaskPayload> Create(MaaSessionItem item, CancellationToken cancellation)

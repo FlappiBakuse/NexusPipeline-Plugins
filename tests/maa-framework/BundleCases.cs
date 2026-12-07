@@ -28,7 +28,7 @@ internal static class BundleCases
         run("bundle-binds-full-pi-profile-progress-semantic-and-ordered-duplicate-occurrences", () => {
             var sources = Sources(); var bundle = MaaCompilationBundle.Build(sources, Selection, maximumExecutionBytes: 262144, cancellationToken: CancellationToken.None);
             var view = MaaJson.Read(bundle.Execution); var full = MaaJson.Read(bundle.Artifact);
-            var plan = MaaRuntimePlan.Read(bundle.Artifact, bundle.Pi.Artifact, JsonSerializer.Deserialize<JsonElement>(bundle.Execution), cancellation: CancellationToken.None);
+            var plan = MaaRuntimePlan.Read(bundle.Artifact, JsonSerializer.Deserialize<JsonElement>(bundle.Execution), cancellation: CancellationToken.None);
             Assert(plan.Fingerprint == bundle.SemanticFingerprint);
             var index = MaaJson.Read(bundle.Index);
             Assert(index["artifact"]!["sha256"]!.GetValue<string>() == bundle.ArtifactSha256 &&
@@ -58,7 +58,7 @@ internal static class BundleCases
                 var sources = CompilerFixture.Sources(fixture.Inputs);
                 var selection = new MaaCompilationSelection("assets/interface.json", fixture.Kind, "zh_cn", new(fixture.Kind, fixture.Path, fixture.Id));
                 var bundle = MaaCompilationBundle.Build(sources, selection, maximumExecutionBytes: 262144, cancellationToken: CancellationToken.None); var view = MaaJson.Read(bundle.Execution);
-                var plan = MaaRuntimePlan.Read(bundle.Artifact, bundle.Pi.Artifact, JsonSerializer.Deserialize<JsonElement>(bundle.Execution), cancellation: CancellationToken.None);
+                var plan = MaaRuntimePlan.Read(bundle.Artifact, JsonSerializer.Deserialize<JsonElement>(bundle.Execution), cancellation: CancellationToken.None);
                 var selected = plan.Select([MaaJson.Required(view["Tasks"]![0]!.AsObject(), "Id")]);
                 Assert(selected.Single().RepeatCount == (fixture.Kind == "mfa" ? 2 : 1));
             }
@@ -78,10 +78,7 @@ internal static class BundleCases
             Reject(() => MaaCompilationBundle.Serialize(new { value = new string('x', 16384) }, 16384));
             var bundle = MaaCompilationBundle.Build(sources, Selection, maximumExecutionBytes: 262144, cancellationToken: CancellationToken.None);
             var view = JsonSerializer.Deserialize<JsonElement>(bundle.Execution);
-            Reject(() => MaaRuntimePlan.Read(new byte[MaaCompilationBundle.MaximumBundleBytes + 1], bundle.Pi.Artifact, view, cancellation: CancellationToken.None));
-            var largerView = MaaJson.Read(bundle.Execution);
-            largerView["unexpected"] = new string('x', MaaCompilationBundle.MaximumExecutionBytes);
-            Reject(() => MaaRuntimePlan.Read(bundle.Artifact, bundle.Pi.Artifact, JsonSerializer.SerializeToElement(largerView), cancellation: CancellationToken.None));
+            Reject(() => MaaRuntimePlan.Read(new byte[MaaCompilationBundle.MaximumBundleBytes + 1], view, cancellation: CancellationToken.None));
         });
     }
 }

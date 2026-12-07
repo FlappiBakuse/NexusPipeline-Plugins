@@ -5,7 +5,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../../plugins/managed/maa-framework/src/Infrastructure/MaaNative.cs" Link="Product/MaaNative.cs" />
-    <Compile Include="../../../plugins/managed/maa-framework/src/Infrastructure/MaaInputLease.cs" Link="Product/MaaInputLease.cs" />
+    <Compile Include="../../../plugins/managed/maa-framework/src/Infrastructure/MaaNativePath.cs" Link="Product/MaaNativePath.cs" />
     <Compile Include="../../../plugins/managed/maa-framework/src/Infrastructure/MaaControllerBridge.cs" Link="Product/MaaControllerBridge.cs" />
     <Compile Include="../../../plugins/managed/maa-framework/src/Infrastructure/MaaNativeQueries.cs" Link="Product/MaaNativeQueries.cs" />
     <Compile Include="../../../plugins/managed/maa-framework/src/Infrastructure/MaaWaitBridge.cs" Link="Product/MaaWaitBridge.cs" />

@@ -5,7 +5,7 @@ namespace NexusPipeline.Extensions.MaaFramework;
 internal sealed record MaaAgentLaunch(string Identifier, long TimeoutMilliseconds,
     Func<string, CancellationToken, ValueTask<MaaProgramProcess>> Start);
 
-internal sealed class MaaAgentSession(string library, long sizeBytes, string sha256,
+internal sealed class MaaAgentSession(string library,
     IReadOnlyList<MaaAgentLaunch> launches, Action requireCurrent)
 {
     private readonly List<(MaaAgentNative Client, MaaProgramProcess? Process)> owned = [];
@@ -18,7 +18,7 @@ internal sealed class MaaAgentSession(string library, long sizeBytes, string sha
         foreach (var launch in launches)
         {
             cancellation.ThrowIfCancellationRequested(); requireCurrent();
-            var client = new MaaAgentNative(native, library, sizeBytes, sha256, launch.Identifier, launch.TimeoutMilliseconds);
+            var client = new MaaAgentNative(native, library, launch.Identifier, launch.TimeoutMilliseconds);
             owned.Add((client, null)); client.Bind(resource); client.RegisterSinks(resource, controller, tasker);
             var process = await launch.Start(client.Identifier, cancellation).ConfigureAwait(false);
             owned[^1] = (client, process);
@@ -36,7 +36,7 @@ internal sealed class MaaAgentSession(string library, long sizeBytes, string sha
         if (!started || stopped) throw new IOException("maa_agent_phase_invalid");
         foreach (var item in owned)
         {
-            item.Process!.RequireRunning(); item.Client.RequireCurrent();
+            item.Process!.RequireRunning();
             if (!item.Client.Connected) throw new IOException("maa_agent_disconnected");
         }
     }

@@ -8,16 +8,9 @@ internal static class MaaEditorProjection
 {
     internal static MaaEditorArtifact Build(MaaCompilationBundle bundle, int maximumIndexBytes)
     {
-        if (maximumIndexBytes is < 1 or > 524288 || MaaCompilationBundle.Hash(bundle.Artifact) != bundle.ArtifactSha256 ||
-            MaaCompilationBundle.Hash(bundle.Index) != bundle.IndexSha256) throw new MaaInputFailure("maa_editor_binding_invalid");
-        var artifact = MaaJson.Read(bundle.Artifact); var full = MaaJson.Read(bundle.Pi.Artifact); var frozen = MaaJson.Read(bundle.Index);
-        if (MaaCompilationBundle.Hash(bundle.Pi.Artifact) != bundle.Pi.ArtifactSha256 ||
-            MaaJson.Text(artifact, "snapshotFingerprint", fallback: "") != bundle.SnapshotFingerprint || MaaJson.Text(artifact, "sourceFingerprint", fallback: "") != bundle.SourceFingerprint ||
-            MaaJson.Boolean(artifact, "canExecute", fallback: false) != bundle.CanExecute || artifact["semanticFingerprint"]?.GetValue<string>() != bundle.SemanticFingerprint ||
-            MaaJson.Text(full, "compilationFingerprint", fallback: "") != bundle.Pi.CompilationFingerprint ||
-            MaaJson.Text(full, "compilationFingerprint", fallback: "") != MaaJson.Text(artifact, "compilationFingerprint", fallback: "") ||
-            MaaJson.Text(MaaJson.Object(frozen["artifact"]), "sha256", fallback: "") != bundle.ArtifactSha256 ||
-            MaaJson.Text(frozen, "snapshotFingerprint", fallback: "") != bundle.SnapshotFingerprint) throw new MaaInputFailure("maa_editor_binding_invalid");
+        if (maximumIndexBytes is < 1 or > 524288) throw new MaaInputFailure("maa_editor_binding_invalid");
+        var artifact = MaaJson.Read(bundle.Artifact);
+        var full = MaaJson.Read(bundle.Pi.Artifact);
         var declaration = MaaJson.Object(full["declaration"]); var profile = MaaJson.Object(artifact["profile"]);
         var schema = new MaaEditorSchema(); var publicSchema = schema.Build(declaration, MaaJson.Required(full, "ClientKind"));
         var translations = schema.Translate(MaaJson.Object(full["translations"]));

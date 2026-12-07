@@ -9,7 +9,6 @@ internal static class MaaWorkerRunner
     internal static async Task<int> RunAsync(ExecutionProviderChannel channel)
     {
         ExecutionWorkDirectory? workspace = null;
-        MaaFrozenResources? resources = null;
         MaaTaskSession? session = null;
         MaaWorkerInputs? inputs = null;
         MaaWorkerOutput? output = null;
@@ -26,14 +25,14 @@ internal static class MaaWorkerRunner
             await using var reader = await ExecutionProjectReader.ConnectAsync(bootstrap, token).ConfigureAwait(false);
             if (bootstrap.Purpose is not (null or "initialization")) throw new MaaInputFailure("maa_runtime_purpose_invalid");
             var manifest = await reader.ManifestAsync(token).ConfigureAwait(false);
-            project = await MaaProjectInputs.ReadAsync(new MaaProjectSource(reader), manifest, token,
+            project = await MaaProjectInputs.ReadAsync(reader, manifest, token,
                 bootstrap.Purpose == "initialization").ConfigureAwait(false);
             MaaWorkerPolicy.Require(project, bootstrap.Device?.Kind ?? "");
             phase = "workspace";
             workspace = channel.OpenWorkspace();
             phase = "resources";
-            resources = await MaaFrozenResources.CreateAsync(new MaaResourceSource(reader), manifest, bootstrap.Project!.Fingerprint,
-                project.Plan.ResourcePaths, workspace.InputDirectory, workspace.RequireHeld, token,
+            var resources = await MaaFrozenResources.CreateAsync(new MaaResourceSource(reader), manifest,
+                project.Plan.ResourcePaths, workspace.InputDirectory, token,
                 programInputs: project.Plan.Programs.Length > 0 || project.Plan.Runtime?.NativeDirectory is not null).ConfigureAwait(false);
             var package = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, ".."));
             phase = "native_inputs";
@@ -104,7 +103,7 @@ internal static class MaaWorkerRunner
         }
         catch { outcome = "failed"; reason = "maa_native_facts_unavailable"; exit = 1; }
         if (output is not null) await output.DisposeAsync().ConfigureAwait(false);
-        resources?.Dispose(); workspace?.Dispose();
+        workspace?.Dispose();
         await TerminalAsync(channel, outcome, reason).ConfigureAwait(false);
         return exit;
     }

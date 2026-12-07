@@ -7,7 +7,6 @@ namespace NexusPipeline.Extensions.MaaFramework;
 internal sealed class MaaWorkerOutput : IMaaOutputScope
 {
     private readonly ExecutionWorkDirectory workspace;
-    private readonly MaaInputLease directory = new();
     private readonly List<FileStream> files = [];
     private MaaOutputSnapshot? snapshot;
     private bool disposed;
@@ -15,11 +14,10 @@ internal sealed class MaaWorkerOutput : IMaaOutputScope
     internal MaaWorkerOutput(ExecutionWorkDirectory workspace)
     {
         this.workspace = workspace; workspace.RequireCurrent();
-        try { directory.Create(Path.Combine(Root, "screencap")); }
-        catch { directory.Dispose(); throw; }
+        Directory.CreateDirectory(Path.Combine(Root, "screencap"));
     }
     public void RequireCurrent()
-    { ObjectDisposedException.ThrowIf(disposed, this); workspace.RequireHeld(); directory.RequireCurrent(); }
+    { ObjectDisposedException.ThrowIf(disposed, this); workspace.RequireHeld(); }
     public ValueTask<MaaOutputSnapshot> FreezeAsync(CancellationToken cancellation)
     {
         cancellation.ThrowIfCancellationRequested(); RequireCurrent();
@@ -48,7 +46,7 @@ internal sealed class MaaWorkerOutput : IMaaOutputScope
     public ValueTask DisposeAsync()
     {
         if (disposed) return ValueTask.CompletedTask; disposed = true;
-        foreach (var file in files) file.Dispose(); files.Clear(); directory.Dispose();
+        foreach (var file in files) file.Dispose(); files.Clear();
         return ValueTask.CompletedTask;
     }
 }

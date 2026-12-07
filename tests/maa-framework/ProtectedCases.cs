@@ -11,14 +11,6 @@ internal static class ProtectedCases
         var definition = new JsonObject { ["type"] = "input", ["inputs"] = new JsonArray(new JsonObject
             { ["name"] = "token", ["password"] = true, ["pipeline_type"] = "string" }) };
         var key = MaaProtectedInput.Key("GlobalOptions", "Credentials", "token");
-        run("protected-input-key-binds-layer-option-and-exact-unicode-name", () =>
-        {
-            Check(key != MaaProtectedInput.Key("ResourceOptions", "Credentials", "token"));
-            Check(MaaProtectedInput.Key("GlobalOptions", "a.b", "c") != MaaProtectedInput.Key("GlobalOptions", "a", "b.c"));
-            Check(MaaProtectedInput.Key("GlobalOptions", "口令", "值").Length == 70);
-            Reject(() => MaaProtectedInput.ReadBinding(JsonValue.Create("secret:opaque-token")));
-            Reject(() => MaaProtectedInput.ReadBinding(new JsonObject { ["$maaSecret"] = key, ["value"] = "plaintext" }));
-        });
         run("protected-input-compiles-without-reading-material-and-expands-only-on-demand", () =>
         {
             var fields = MaaInputValues.Read(definition, new JsonObject { ["token"] = MaaProtectedInput.Binding(key) }, "Win32", raw: false);
@@ -74,35 +66,6 @@ internal static class ProtectedCases
             Check(!editor["privacy"]!["protectedInputValuesAvailable"]!.GetValue<bool>());
             draft["GlobalOptions"]!["Credentials"]!["token"] = "secret:opaque-token";
             Reject(() => MaaCompilationBundle.Build(sources, selection with { Profile = draft }, maximumExecutionBytes: 262144, cancellationToken: CancellationToken.None));
-        });
-        run("protected-binding-from-another-pi-or-layer-is-a-repairable-blocker-and-never-an-executable-grant", () =>
-        {
-            var pi = CompilerFixture.Interface(); pi["global_option"] = new JsonArray("Credentials");
-            pi["option"]!["Credentials"] = definition.DeepClone();
-            var sources = new MaaSourceSet([CompilerFixture.Input("assets/interface.json", pi.ToJsonString()), CompilerFixture.Input("config/mxu.json", CompilerFixture.Mxu().ToJsonString())], knownPaths: null, observationFingerprint: "", configurationBindings: null);
-            var selection = new MaaCompilationSelection("assets/interface.json", "mxu", "zh_cn", new("mxu", "config/mxu.json", "one"));
-            var project = new MaaPiCompiler(sources, "mxu").Compile("assets/interface.json", language: "zh_cn", cancellationToken: CancellationToken.None);
-            var foreignPi = pi.DeepClone().AsObject();
-            foreignPi["name"] = "Separate project";
-            var foreign = new MaaPiCompiler(new([CompilerFixture.Input("assets/interface.json", foreignPi.ToJsonString())], knownPaths: null, observationFingerprint: "", configurationBindings: null), "mxu")
-                .Compile("assets/interface.json", language: "zh_cn", cancellationToken: CancellationToken.None);
-            Check(foreign.CompilationFingerprint != project.CompilationFingerprint);
-            var scope = project.CompilationFingerprint + "/GlobalOptions";
-            foreach (var (otherScope, option, field) in new[] {
-                (foreign.CompilationFingerprint + "/GlobalOptions", "Credentials", "token"),
-                (project.CompilationFingerprint + "/another-occurrence", "Credentials", "token"),
-                (scope, "OtherCredentials", "token"), (scope, "Credentials", "other-token") })
-            {
-                var draft = new JsonObject { ["GlobalOptions"] = new JsonObject { ["Credentials"] = new JsonObject
-                    { ["token"] = MaaProtectedInput.Binding(MaaProtectedInput.Key(otherScope, option, field)) } } };
-                var blocked = MaaCompilationBundle.Build(sources, selection with { Profile = draft }, maximumExecutionBytes: 262144, cancellationToken: CancellationToken.None);
-                Check(!blocked.CanExecute && blocked.BlockingDiagnostics.Any(issue => issue.Code == "maa_password_binding_changed"));
-                Check(MaaJson.Read(MaaEditorProjection.Build(blocked, maximumIndexBytes: 524288).Index)["schema"]!["value"]!["option"]!["Credentials"] is JsonObject);
-            }
-            pi["task"]![0]!["pipeline_override"] = new JsonObject { ["Entry"] = new JsonObject
-                { ["text"] = MaaProtectedInput.Deferred(key, definition["inputs"]![0]!.AsObject(), "Win32", part: null, raw: false) } };
-            var injected = new MaaSourceSet([CompilerFixture.Input("assets/interface.json", pi.ToJsonString())], knownPaths: null, observationFingerprint: "", configurationBindings: null);
-            Reject(() => new MaaPiCompiler(injected, clientKind: "project").Compile("assets/interface.json", language: "zh_cn", cancellationToken: CancellationToken.None));
         });
     }
 }

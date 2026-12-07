@@ -105,15 +105,8 @@ export interface MaaDiscovery {
   readonly schema?: MaaSchema;
 }
 
-export type MaaSaveOutcome = boolean | 'notAccepted' | 'recoveryPending' | 'retryable';
-
 export interface MaaPorts {
   close?(): Promise<void>;
-  readSave?(signal: AbortSignal): Promise<MaaSaveOutcome>;
-  retrySave?(signal: AbortSignal): Promise<void>;
-  finishSave?(signal: AbortSignal): Promise<MaaSaveOutcome>;
-  subscribe?(listener: () => void): () => void;
-  savedFields?(): Pick<MaaProfile, 'revision' | 'protectedInputs'>;
   readEditor(context: SurfaceContext, signal: AbortSignal): Promise<MaaEditorState | null>;
   discover(packageRoot: string, interfacePath: string, signal: AbortSignal): Promise<MaaDiscovery>;
   inspect(profile: MaaProfile, signal: AbortSignal): Promise<{ schema?: MaaSchema; profile?: MaaProfile; discovery?: MaaDiscovery }>;

@@ -75,17 +75,15 @@ export class MaaEditor {
       this.visible = value;
       if (!value) { maskSchemaSecrets(this.panel.body); this.presentation.detach(); }
       else { this.presentation.attach(this.panel.body, true); this.draw(); }
-      this.saver.visibility(value);
     });
     this.draw();
     const stop = surface.drafts.onParentSaved(() => this.panel.say('实例定义已保存，当前项目草稿已保留。', false));
-    const changed = surface.drafts.onChanged(() => { this.syncSave?.(); this.saver.wake(); });
+    const changed = surface.drafts.onChanged(() => this.syncSave?.());
     this.panel.signal.addEventListener('abort', () => { stop(); changed(); }, { once: true });
     void this.panel.run(async () => {
       try { await this.start(); }
       finally { this.reading = false; if (this.panel.alive() && !this.draft.editor) this.draw(); }
     });
-    this.saver.visibility(this.visible);
   }
   private async start(): Promise<void> {
     if (this.draft.profile && this.draft.editor) { this.draw(); return; }
@@ -269,38 +267,16 @@ export class MaaEditor {
     const label = this.draft.editor?.isDraft ? '保留到草稿' : this.draft.editor?.mode === 'script' ? '保存脚本项目配置' : '保存用户配置';
     const save = button(panel, actions, label, () => this.save(), panel.signal) as UiElement<'nexus-button'>;
     save.dataset.action = 'save';
-    const retry = button(panel, actions, '重试保存 Maa 配置', () => this.saver.resolve('retry'), panel.signal) as UiElement<'nexus-button'>;
-    const recover = button(panel, actions, '完成 Maa 配置保存', () => this.saver.resolve('recover'), panel.signal) as UiElement<'nexus-button'>;
-    const feedback = document.createElement('span');
-    feedback.className = 'maa-save-status';
-    feedback.setAttribute('role', 'status');
-    actions.append(feedback);
     const affected = [...Array.from(panel.body.children).filter(node => node !== actions), ...otherActions] as HTMLElement[];
-    let previous = '';
     this.syncSave = () => {
-      if (!panel.alive()) return;
-      const { action, writing, uncertain, observation, next } = this.saver;
-      const checking = uncertain && observation === 'checking' && !action;
-      save.busy = this.visible && (action === 'save' && writing || checking);
-      save.disabled = uncertain && !save.busy;
-      retry.hidden = next !== 'retry';
-      recover.hidden = next !== 'recover';
-      retry.busy = this.visible && action === 'retry' && writing;
-      recover.busy = this.visible && action === 'recover' && writing;
-      retry.disabled = recover.disabled = observation === 'offline' || observation === 'permission';
-      affected.forEach(element => { element.inert = uncertain || writing; });
-      bindLocale(panel.t, panel.signal, save, 'textContent', () => {
-        save.textContent = panel.t(action === 'save' && writing ? '正在保存…' : checking ? '正在确认…' : label);
-      });
-      bindLocale(panel.t, panel.signal, retry, 'textContent', () => { retry.textContent = panel.t(retry.busy ? '正在保存…' : '重试保存 Maa 配置'); });
-      bindLocale(panel.t, panel.signal, recover, 'textContent', () => { recover.textContent = panel.t(recover.busy ? '正在恢复保存…' : '完成 Maa 配置保存'); });
-      const message = !uncertain || checking || writing ? '' : observation === 'offline' ? '等待连接…' :
-        observation === 'permission' ? '恢复读取权限后将继续确认。' : next === 'recover' ? 'Maa 保存仍待确认，可完成原保存。' : '保存结果待确认，草稿已保留。';
-      if (previous !== message) {
-        previous = message;
-        bindLocale(panel.t, panel.signal, feedback, 'textContent', () => { feedback.textContent = message ? panel.t(message) : ''; });
-      }
+      save.busy = this.visible && this.saver.writing;
+      save.disabled = this.saver.locked;
+      save.textContent = panel.t(this.saver.writing ? '正在保存…' : label);
+      affected.forEach(element => { element.inert = this.saver.writing; });
     };
+    bindLocale(panel.t, panel.signal, save, 'textContent', () => {
+      save.textContent = panel.t(this.saver.writing ? '正在保存…' : label);
+    });
     this.syncSave();
   }
   private async inspect(): Promise<void> {
@@ -366,7 +342,7 @@ export class MaaEditor {
     maskSchemaSecrets(this.panel.body);
     this.output.textContent = '';
     this.panel.cleanup();
-    if (!this.draft.version && !this.presentation.modified && !this.saver.uncertain && this.surface.drafts.canCancel())
+    if (!this.draft.version && !this.presentation.modified && this.surface.drafts.canCancel())
       this.surface.drafts.settle('disposed');
     void this.ports.close?.();
   }

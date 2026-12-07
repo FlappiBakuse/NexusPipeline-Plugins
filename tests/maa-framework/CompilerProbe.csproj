@@ -16,6 +16,6 @@
     <Compile Include="../../plugins/managed/maa-framework/src/Application/MaaProjectInputs.cs" Link="Product/MaaProjectInputs.cs" />
     <Compile Include="../../plugins/managed/maa-framework/src/Application/MaaWorkerProject.cs" Link="Product/MaaWorkerProject.cs" />
     <Compile Include="../../plugins/managed/maa-framework/src/Application/MaaFrozenResources.cs" Link="Product/MaaFrozenResources.cs" />
-    <Compile Include="../../plugins/managed/maa-framework/src/Infrastructure/MaaInputLease.cs" Link="Product/MaaInputLease.cs" />
+    <Compile Include="../../plugins/managed/maa-framework/src/Infrastructure/MaaNativePath.cs" Link="Product/MaaNativePath.cs" />
   </ItemGroup>
 </Project>
