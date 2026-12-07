@@ -108,7 +108,7 @@ def build_batch(root, output, sdk_receipt, selected, jobs, git_commit, maa_archi
     def compile_plugin(name, kind, log):
         owner = build_managed_slice if kind == "managed" else build_specialized_slice
         code, receipt = owner.build(consumer, SimpleNamespace(extension=name, sdk_receipt=sdk_receipt,
-            output=output / "slices" / name), source=source, sdk_input=sdk_input)
+            output=output / "slices" / name, jobs=jobs), source=source, sdk_input=sdk_input)
         data = json.loads(receipt.read_bytes())
         log.write_bytes(Path(data["nativeLog"]).read_bytes())
         if code:

@@ -47,6 +47,10 @@ def inputs(root, build_receipt, sdk_receipt, frontend_receipt, runtime_receipt, 
             raise ValueError('Localization differs from its source snapshot')
         read_identity({'path': str(path), 'sha256': record['sha256']})
     members.update(locale_members(plugin, manifest))
+    fixtures = fixture_members(plugin, kind=manifest["kind"])
+    for name, path in fixtures.items():
+        relative = path.relative_to(Path(source['exportRoot'])).as_posix()
+        members[name] = read_identity({'path': str(path), 'sha256': source_map[relative]})
     if manifest.get("icon"):
         icon = manifest["icon"]
         path = plugin / icon
@@ -114,6 +118,22 @@ def inputs(root, build_receipt, sdk_receipt, frontend_receipt, runtime_receipt, 
         "buildReceipt": str(build_receipt), "buildReceiptSha256": sha(build_raw), "contractFingerprint": sdk["contractFingerprint"],
         "frontendReceipt": str(frozen_frontend) if frozen_frontend else None,
         "frontendReceiptSha256": sha(frontend_receipt.read_bytes()) if frontend_receipt else None, "runtimeInput": runtime}
+
+
+def fixture_members(plugin, *, kind):
+    directory = ordinary_path(plugin / "debug-fixtures")
+    if not directory.exists():
+        return {}
+    if kind != "managed-code":
+        raise ValueError("Debug fixtures require a managed plugin")
+    result = {}
+    for path in sorted(directory.rglob("*")):
+        ordinary_path(path)
+        if path.is_file():
+            result[path.relative_to(plugin).as_posix()] = path
+    if not {"debug-fixtures/light.json", "debug-fixtures/heavy.json"}.issubset(result):
+        raise ValueError("Debug fixtures must declare light and heavy envelopes")
+    return result
 
 
 def add_frontend(members, manifest, receipt, source_map, sdk):

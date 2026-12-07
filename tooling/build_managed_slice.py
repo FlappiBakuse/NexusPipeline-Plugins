@@ -17,7 +17,7 @@ from generate_adapter import assemble_adapter
 DETERMINISTIC = ("-p:Deterministic=true", "-p:DebugType=None", "-p:DebugSymbols=false")
 
 
-def build_worker(plugin, manifest, output, packages, package_path, env, run, dotnet):
+def build_worker(plugin, manifest, output, packages, package_path, env, run, dotnet, jobs):
     declaration = manifest.get("execution")
     configuration = plugin / "build.json"
     if declaration is None:
@@ -33,7 +33,7 @@ def build_worker(plugin, manifest, output, packages, package_path, env, run, dot
     project = plugin / relative
     if project.suffix != ".csproj" or not project.is_file():
         raise ValueError("Managed worker project is missing")
-    command = [dotnet, "build", str(project), "--configuration", "Release", "--nologo", "--disable-build-servers", "--no-incremental", "-m:1",
+    command = [dotnet, "build", str(project), "--configuration", "Release", "--nologo", "--disable-build-servers", "--no-incremental", f"-m:{jobs}",
                "-p:UseArtifactsOutput=true", f"-p:ArtifactsPath={output / 'build'}", *DETERMINISTIC,
                f"-p:RestorePackagesPath={packages}", f"-p:RestoreSources={package_path.parent}"]
     started = time.monotonic()
@@ -65,12 +65,16 @@ def main():
     parser.add_argument("--extension", choices=["custom-wallpaper", "emulator-support", "game-activities",
                                               "live-screenshot", "maa-framework", "game-checkin"], required=True)
     parser.add_argument("--sdk-receipt", type=Path, required=True)
+    parser.add_argument("--jobs", type=int, default=min(os.cpu_count() or 2, 4))
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     return build(Path(__file__).resolve().parent.parent, args, source=None, sdk_input=None)[0]
 
 
 def build(root, args, *, source, sdk_input):
+    jobs = getattr(args, 'jobs', min(os.cpu_count() or 2, 4))
+    if jobs < 1:
+        raise ValueError('Managed build jobs must be positive')
     output = external_directory(root, args.output)
     sdk_bytes, sdk, package, package_path = sdk_input or verified_sdk(root, args.sdk_receipt)
     source = snapshot(root, output, git_commit=None, sdk_lock=None) if source is None else source
@@ -94,7 +98,7 @@ def build(root, args, *, source, sdk_input):
                DOTNET_CLI_TELEMETRY_OPTOUT="1", DOTNET_NOLOGO="1")
     component = managed_inputs(Path(source['exportRoot']), plugin, source, package, manifest, env)
     dotnet = component['context']['path']
-    command = [dotnet, "build", str(projects[0]), "--configuration", "Release", "--nologo", "--disable-build-servers", "--no-incremental", "-m:1",
+    command = [dotnet, "build", str(projects[0]), "--configuration", "Release", "--nologo", "--disable-build-servers", "--no-incremental", f"-m:{jobs}",
                "-p:UseArtifactsOutput=true", f"-p:ArtifactsPath={output / 'build'}", *DETERMINISTIC,
                f"-p:RestorePackagesPath={cache / 'packages' / package['sha256']}", f"-p:RestoreSources={package_path.parent}"]
     start = time.monotonic()
@@ -117,7 +121,7 @@ def build(root, args, *, source, sdk_input):
     try:
         if exit_code == 0:
             worker = previous[0].get('worker') if previous else build_worker(
-                plugin, manifest, output, cache / "packages" / package["sha256"], package_path, env, run, dotnet)
+                plugin, manifest, output, cache / "packages" / package["sha256"], package_path, env, run, dotnet, jobs)
             if worker is not None:
                 receipt["worker"] = worker
                 exit_code = worker["build"]["exitCode"]
