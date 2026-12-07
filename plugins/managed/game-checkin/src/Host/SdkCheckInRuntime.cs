@@ -24,7 +24,7 @@ internal sealed class SdkCheckInRuntime(IWorkTasks tasks, ICheckInPersistence pe
                 var actual = byId[saved.Id];
                 if (actual.Revision != saved.Revision) throw new CheckInFailure("checkin_configuration_conflict");
                 var cache = await persistence.ReadRunAsync(saved.Id, cancellationToken);
-                var runs = Project(actual, cache.Run);
+                var runs = Project(actual, cache);
                 facts.Add(new(saved.Id, actual.IsRunning, actual.NextRunAt, runs.FirstOrDefault(), runs));
             }
         }
@@ -36,8 +36,12 @@ internal sealed class SdkCheckInRuntime(IWorkTasks tasks, ICheckInPersistence pe
     }
     public ValueTask RunNowAsync(Guid taskId, long expectedTaskRevision, CancellationToken cancellationToken) => control.RunNowAsync(taskId, expectedTaskRevision, cancellationToken);
     public ValueTask<IAsyncDisposable> HoldAsync(Guid taskId, long expectedTaskRevision, CancellationToken cancellationToken) => control.HoldAsync(taskId, expectedTaskRevision, cancellationToken);
-    private static CheckInRun[] Project(WorkTaskInfo task, CheckInRun? cached)
+    private static CheckInRun[] Project(WorkTaskInfo task, CheckInRecentRunSnapshot cache)
     {
+        var cached = cache.Run;
+        if (task.Runs is { Count: 0 } && cached is not null && cache.PreviousRuns is { } previous
+            && cached.TaskRevision == task.Revision && previous.All(run => run.TaskRevision == task.Revision))
+            return [cached, .. previous];
         if (task.Runs is null || task.Runs.Count > 16 || task.Runs.Select(run => (run.RunId, run.AttemptId)).Distinct().Count() != task.Runs.Count)
             throw new CheckInFailure("checkin_runtime_snapshot_invalid");
         return task.Runs.Select(actual => {

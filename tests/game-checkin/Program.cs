@@ -92,6 +92,7 @@ DeviceAndLoginCases.Run(Run);
 NativeSessionCases.Run(Run);
 FrontendCases.Run(Run, Path.Combine(Path.GetDirectoryName(Path.GetFullPath(args[0]))!, "view-model.json"));
 RunnerCases.Run(Run);
+DebugFixtureCases.Run(Run);
 IdentityCases.Run(Run);
 CancellationCases.Run(Run);
 CredentialIdentityCases.Run(Run);

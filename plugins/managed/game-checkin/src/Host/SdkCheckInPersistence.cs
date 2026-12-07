@@ -62,7 +62,9 @@ internal sealed class SdkCheckInPersistence(IExtensionDocuments documents, IExte
     public async ValueTask<CheckInRecentRunSnapshot> ReadRunAsync(Guid taskId, CancellationToken cancellationToken)
     {
         var document = await documents.ReadAsync(RunName(taskId), cancellationToken);
-        return document is null ? new(0, null) : new(document.Revision, CheckInJson.Read<CheckInRunDocument>(document.Json).Validate().Run);
+        if (document is null) return new(0, null);
+        var history = CheckInJson.Read<CheckInRunDocument>(document.Json).Validate();
+        return new(document.Revision, history.Run, history.PreviousRuns);
     }
     public async ValueTask<long> WriteRunAsync(Guid operationId, Guid taskId, long expectedRevision, CheckInRun run, CancellationToken cancellationToken)
     {

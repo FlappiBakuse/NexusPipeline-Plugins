@@ -101,7 +101,7 @@ internal static class CheckInEffectGate
 
 internal sealed record CheckInTaskSnapshot(long Revision, CheckInTaskStore Store);
 internal sealed record CheckInPublication(Guid OperationId, long Revision, bool IsNew, string Sha256);
-internal sealed record CheckInRecentRunSnapshot(long Revision, CheckInRun? Run);
+internal sealed record CheckInRecentRunSnapshot(long Revision, CheckInRun? Run, CheckInRun[]? PreviousRuns = null);
 internal sealed record CheckInCredentialRead(long Revision, bool Configured, CredentialMaterial? Material, string? Error) : IDisposable
 {
     public void Dispose() => Material?.Dispose();

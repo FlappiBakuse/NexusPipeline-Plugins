@@ -56,6 +56,7 @@ def main():
     elif args.sdk_receipt:
         scope = "SDK DTO, persistence and handler components with fake Host ports"
     else:
+        files.extend((root / "plugins/managed/game-checkin/debug-fixtures").glob("*.json"))
         scope = "Pure platform, task, editor and HTTP-format policies with synthetic responses and fake network"
     return verify_probe(root, args, project, files, [("", arguments)], scope, input_field="compiledInputs",
                         evaluated=True, sdk_input=sdk_input, evidence=evidence)
