@@ -147,10 +147,13 @@ def reusable_build(output, extension, component):
     if not pointer.is_file() or component.get('conservativeReasons'):
         return None
     reference = json.loads(pointer.read_bytes())
-    original = Path(reference['path']).resolve(strict=True)
-    if output.resolve() not in original.parents or original.is_symlink() or sha(original.read_bytes()) != reference['sha256']:
+    original = Path(reference['path'])
+    if original.is_symlink() or output.resolve() not in original.resolve(strict=True).parents:
         raise ValueError('Original managed compiler receipt changed')
-    receipt = json.loads(original.read_bytes())
+    raw = original.read_bytes()
+    if sha(raw) != reference['sha256']:
+        raise ValueError('Original managed compiler receipt changed')
+    receipt = json.loads(raw)
     if receipt.get('status') != 'PASS' or receipt.get('componentInputs') != component:
         return None
     if artifact_records(output, component['projects']) != receipt['artifacts']:
@@ -159,8 +162,9 @@ def reusable_build(output, extension, component):
 
 
 def save_result(output, extension, path, receipt):
-    immutable(path, encode(receipt))
+    data = encode(receipt)
+    immutable(path, data)
     if receipt['status'] == 'PASS':
         latest = output / 'managed-latest' / (extension + '.json')
         latest.parent.mkdir(parents=True, exist_ok=True)
-        latest.write_bytes(encode({'path': str(path), 'sha256': sha(path.read_bytes())}))
+        latest.write_bytes(encode({'path': str(path), 'sha256': sha(data)}))

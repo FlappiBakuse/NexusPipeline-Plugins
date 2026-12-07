@@ -1,22 +1,20 @@
 """Select production inputs from the complete fixed pull-request difference."""
-import hashlib
 import json
 from pathlib import Path
 import re
 
 from git_source import clean_commit, git, git_identity
-from source_snapshot import ALGORITHM, source_files
+from source_snapshot import ALGORITHM, encode, sha, source_files
 
 REPOSITORIES = {"host": "FlappiBakuse/NexusPipeline", "plugins": "FlappiBakuse/NexusPipeline-Plugins"}
 
 
 def source_identity(root, commit):
     records = source_files(root, captured=None)
-    manifest = (json.dumps({"manifestAlgorithm": ALGORITHM, "files": records},
-                           ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+    manifest = encode({"manifestAlgorithm": ALGORITHM, "files": records})
     identity = git_identity(root, commit, records) if commit else {
         "sourceMode": "local-uncommitted", "sourceCommit": None, "sourceTree": None}
-    return {**identity, "sourceSnapshotHash": hashlib.sha256(manifest).hexdigest(), "fileCount": len(records)}
+    return {**identity, "sourceSnapshotHash": sha(manifest), "fileCount": len(records)}
 
 
 def full_sha(value):

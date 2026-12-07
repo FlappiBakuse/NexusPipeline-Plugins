@@ -15,9 +15,15 @@ def assemble_adapter(plugin):
     if len({name.casefold() for name in names}) != len(names):
         raise ValueError("Adapter source list repeats a path")
     records = [{"path": "adapter/sources.json", "sha256": sha(declared)}]
-    localized, locale_records = adapter_titles(plugin, json.loads((plugin / 'extension.json').read_bytes()))
+    extension = ordinary_path(plugin / "extension.json").read_bytes()
+    value = json.loads(extension)
+    records.append({"path": "extension.json", "sha256": sha(extension)})
+    localized, locale_records = adapter_titles(plugin, value)
     parts = [localized] if localized else []
     records.extend(locale_records)
+    if "adapter-runtime/frameworks/maa-data.js" in names:
+        entries = value["specialized"]["readOnlySources"]["entries"]
+        parts.append(("const nexusReadOnlySources = new Set(" + json.dumps(entries, separators=(",", ":")) + ");\n").encode())
     for name in names:
         relative = PurePosixPath(name)
         shared = name.startswith(("adapter-runtime/core/", "adapter-runtime/frameworks/"))

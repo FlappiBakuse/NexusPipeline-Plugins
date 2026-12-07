@@ -60,8 +60,9 @@ def read_locales(plugin, manifest):
         raise ValueError('Default manifest differs from its locale source')
     return dictionaries, records
 
-def project_metadata(plugin, manifest):
-    dictionaries, _ = read_locales(plugin, manifest)
+def project_metadata(plugin, manifest, *, dictionaries=None):
+    if dictionaries is None:
+        dictionaries, _ = read_locales(plugin, manifest)
     if not dictionaries:
         return manifest
     metadata = {'defaultLocale': manifest['localization']['defaultLocale'],
@@ -91,8 +92,9 @@ def locale_bytes(value):
     return (json.dumps(value, ensure_ascii=False, indent=2) + '\n').encode('utf-8')
 
 
-def locale_members(plugin, manifest):
-    dictionaries, _ = read_locales(plugin, manifest)
+def locale_members(plugin, manifest, *, dictionaries=None):
+    if dictionaries is None:
+        dictionaries, _ = read_locales(plugin, manifest)
     return {manifest['localization']['locales'][locale]: locale_bytes(value)
             for locale, value in dictionaries.items()}
 

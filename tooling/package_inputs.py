@@ -1,6 +1,7 @@
 """Bind package members to successful compiler, source and public SDK evidence."""
 import json
 from pathlib import Path
+from release_candidate import parse
 from sdk_inputs import verified_sdk
 from source_snapshot import sha, ordinary_path
 from localization import project_metadata, read_locales, locale_members
@@ -14,6 +15,10 @@ def read_identity(value):
     return data
 
 
+def frozen_files(source):
+    return parse(read_identity({"path": source["sourceManifestPath"], "sha256": source["sourceSnapshotHash"]}))["files"]
+
+
 def inputs(root, build_receipt, sdk_receipt, frontend_receipt, runtime_receipt, *, sdk_input, production):
     for path in (build_receipt, sdk_receipt, frontend_receipt, runtime_receipt):
         if path is not None:
@@ -24,7 +29,8 @@ def inputs(root, build_receipt, sdk_receipt, frontend_receipt, runtime_receipt, 
     if build["status"] != "PASS" or build["sdkReceiptSha256"] != sha(sdk_raw) or build["contractFingerprint"] != sdk["contractFingerprint"]:
         raise ValueError("Package compilation and SDK producer are not bound")
     source = build["source"]
-    source_records = json.loads(read_identity({"path": source["sourceManifestPath"], "sha256": source["sourceSnapshotHash"]}))["files"]
+    source_root = Path(source["exportRoot"])
+    source_records = frozen_files(source)
     source_map = {record["path"]: record["sha256"] for record in source_records}
     manifest_bytes = read_identity(build["manifest"])
     manifest = json.loads(manifest_bytes)
@@ -32,29 +38,26 @@ def inputs(root, build_receipt, sdk_receipt, frontend_receipt, runtime_receipt, 
     if manifest["packageVersion"] != "0.5.0" or manifest["minHostVersion"] != "0.18.0" or manifest["sdkVersion"] != "0.1.0":
         raise ValueError("Package differs from the fixed unreleased target")
     category = "managed" if manifest["kind"] == "managed-code" else "specialized"
-    plugin = Path(source["exportRoot"]) / "plugins" / category / extension_id
+    plugin = source_root / "plugins" / category / extension_id
     members = {"manifest.json": manifest_bytes}
-    if project_metadata(plugin, manifest) != manifest:
+    dictionaries, locale_records = read_locales(plugin, manifest)
+    if project_metadata(plugin, manifest, dictionaries=dictionaries) != manifest:
         raise ValueError('Packaged metadata differs from its locale source')
-    _, locale_records = read_locales(plugin, manifest)
-    for record in locale_records:
-        path = plugin / record['path']
-        relative = path.relative_to(Path(source['exportRoot'])).as_posix()
-        if source_map.get(relative) != record['sha256']:
-            raise ValueError('Localization differs from its source snapshot')
-        read_identity({'path': str(path), 'sha256': record['sha256']})
-    members.update(locale_members(plugin, manifest))
-    fixtures = fixture_members(plugin, kind=manifest["kind"])
-    for name, path in fixtures.items():
-        relative = path.relative_to(Path(source['exportRoot'])).as_posix()
-        members[name] = read_identity({'path': str(path), 'sha256': source_map[relative]})
-    if manifest.get("icon"):
-        icon = manifest["icon"]
-        path = plugin / icon
-        relative = path.relative_to(Path(source["exportRoot"])).as_posix()
-        members[icon] = read_identity({"path": str(path), "sha256": source_map[relative]})
-        if len(members[icon]) > 1048576 or not icon.endswith((".png", ".ico")):
-            raise ValueError("Plugin icon is outside the bounded image contract")
+    if any(source_map.get((plugin / record['path']).relative_to(source_root).as_posix()) != record['sha256']
+           for record in locale_records):
+        raise ValueError('Localization differs from its source snapshot')
+    members.update(locale_members(plugin, manifest, dictionaries=dictionaries))
+    assets = fixture_members(plugin, kind=manifest["kind"])
+    for name in ("README.md", "CHANGELOG.md", "CHANGELOG.en.md"):
+        if (plugin / name).relative_to(source_root).as_posix() in source_map:
+            assets[name] = plugin / name
+    icon = manifest.get("icon")
+    if icon:
+        assets[icon] = plugin / icon
+    for name, path in assets.items():
+        members[name] = read_identity({"path": path, "sha256": source_map[path.relative_to(source_root).as_posix()]})
+    if icon and (len(members[icon]) > 1048576 or not icon.endswith((".png", ".ico"))):
+        raise ValueError("Plugin icon is outside the bounded image contract")
     if category == "managed":
         members[manifest["managed"]["entryAssembly"]] = read_identity(build["assembly"])
         if manifest.get("execution") is not None:
@@ -70,15 +73,12 @@ def inputs(root, build_receipt, sdk_receipt, frontend_receipt, runtime_receipt, 
                 raise ValueError("Declared worker entry is missing from the package")
     if manifest.get("specialized") is not None:
         members[manifest["specialized"]["adapterEntry"]] = read_identity(build["script"])
-    for name in ("README.md", "CHANGELOG.md", "CHANGELOG.en.md"):
-        path = plugin / name
-        relative = path.relative_to(Path(source["exportRoot"])).as_posix()
-        if relative in source_map:
-            members[name] = read_identity({"path": str(path), "sha256": source_map[relative]})
     if manifest.get("frontend") is not None:
         if frontend_receipt is None:
             raise ValueError("Declared frontend requires compiled bundle evidence")
-        add_frontend(members, manifest, frontend_receipt, source_map, sdk)
+        frontend = add_frontend(members, manifest, frontend_receipt, source_map, sdk)
+    else:
+        frontend = load_frontend(frontend_receipt) if frontend_receipt is not None else None
     runtime = None
     if manifest.get("managed", {}).get("nativeLibraries"):
         if runtime_receipt is None:
@@ -105,16 +105,18 @@ def inputs(root, build_receipt, sdk_receipt, frontend_receipt, runtime_receipt, 
                 if name.endswith(".json"):
                     json.loads(text)
     policy_relative = "tooling/build-policy.json"
-    policy = json.loads(read_identity({"path": str(Path(source["exportRoot"]) / policy_relative), "sha256": source_map[policy_relative]}))
+    policy = json.loads(read_identity({"path": source_root / policy_relative, "sha256": source_map[policy_relative]}))
     bundled = extension_id in policy["bundledExtensions"]
-    frozen_frontend = None
-    if frontend_receipt is not None:
-        frozen_frontend = frontend_root(frontend_receipt) / "runs" / (sha(frontend_receipt.read_bytes()) + ".json")
-        _ = read_identity({"path": str(frozen_frontend), "sha256": sha(frontend_receipt.read_bytes())})
+    frozen_frontend, frontend_hash = None, None
+    if frontend:
+        _, artifact_root, frontend_hash = frontend
+        frozen_frontend = artifact_root / "runs" / (frontend_hash + ".json")
+        if frozen_frontend != frontend_receipt:
+            read_identity({"path": frozen_frontend, "sha256": frontend_hash})
     return manifest, members, {"bundledByDefault": bundled, "source": source, "sdkHostSource": sdk["hostSource"], "sdkReceiptSha256": sha(sdk_raw),
         "buildReceipt": str(build_receipt), "buildReceiptSha256": sha(build_raw), "contractFingerprint": sdk["contractFingerprint"],
         "frontendReceipt": str(frozen_frontend) if frozen_frontend else None,
-        "frontendReceiptSha256": sha(frontend_receipt.read_bytes()) if frontend_receipt else None, "runtimeInput": runtime}
+        "frontendReceiptSha256": frontend_hash, "runtimeInput": runtime}
 
 
 def fixture_members(plugin, *, kind):
@@ -134,8 +136,8 @@ def fixture_members(plugin, *, kind):
 
 
 def add_frontend(members, manifest, receipt, source_map, sdk):
-    frontend = json.loads(receipt.read_bytes())
-    artifact_root = frontend_root(receipt)
+    data = load_frontend(receipt)
+    frontend, artifact_root, _ = data
     if frontend["status"] != "PASS" or frontend["contractFingerprint"] != sdk["contractFingerprint"]:
         raise ValueError("Frontend bundle identity differs from the compiled plugin")
     module = frontend.get('moduleInputs', {}).get(manifest['extensionId'])
@@ -144,9 +146,7 @@ def add_frontend(members, manifest, receipt, source_map, sdk):
     for record in selected:
         if source_map.get(record["path"]) != record["sha256"]:
             raise ValueError("Frontend and backend use different source snapshots")
-    producer = sdk["hostSource"]
-    host_map = {record["path"]: record["sha256"] for record in json.loads(read_identity(
-        {"path": producer["sourceManifestPath"], "sha256": producer["sourceSnapshotHash"]}))["files"]}
+    host_map = {record["path"]: record["sha256"] for record in frozen_files(sdk["hostSource"])}
     sdk_inputs = module['sdk'] if module is not None else frontend["sdkSourceRecords"]
     if not sdk_inputs or any(host_map.get(record["path"]) != record["sha256"] for record in sdk_inputs):
         raise ValueError("Frontend used SDK sources outside the packaged producer")
@@ -158,12 +158,15 @@ def add_frontend(members, manifest, receipt, source_map, sdk):
         relative = manifest["extensionId"] + "/" + name
         members["frontend/" + name] = read_identity({"path": str(artifact_root / relative), "sha256": artifacts[relative]})
 
+    return data
 
-def frontend_root(receipt):
+
+def load_frontend(receipt):
     raw = receipt.read_bytes()
     value = json.loads(raw)
     root = ordinary_path(value["artifactRoot"]).resolve(strict=True)
-    expected = root / "runs" / (sha(raw) + ".json") if receipt.parent.name == "runs" else root / "build-receipt.json"
+    digest = sha(raw)
+    expected = root / "runs" / (digest + ".json") if receipt.parent.name == "runs" else root / "build-receipt.json"
     if receipt.resolve(strict=True) != expected:
         raise ValueError("Frontend receipt is outside its declared artifact root")
-    return root
+    return value, root, digest

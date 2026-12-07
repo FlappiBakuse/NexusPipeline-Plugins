@@ -17,6 +17,12 @@ from generate_adapter import assemble_adapter
 DETERMINISTIC = ("-p:Deterministic=true", "-p:DebugType=None", "-p:DebugSymbols=false")
 
 
+def build_command(dotnet, project, output, packages, package_path, jobs):
+    return [dotnet, "build", str(project), "--configuration", "Release", "--nologo", "--disable-build-servers", "--no-incremental",
+            f"-m:{jobs}", "-p:UseArtifactsOutput=true", f"-p:ArtifactsPath={output / 'build'}", *DETERMINISTIC,
+            f"-p:RestorePackagesPath={packages}", f"-p:RestoreSources={package_path.parent}"]
+
+
 def build_worker(plugin, manifest, output, packages, package_path, env, run, dotnet, jobs):
     declaration = manifest.get("execution")
     configuration = plugin / "build.json"
@@ -33,9 +39,7 @@ def build_worker(plugin, manifest, output, packages, package_path, env, run, dot
     project = plugin / relative
     if project.suffix != ".csproj" or not project.is_file():
         raise ValueError("Managed worker project is missing")
-    command = [dotnet, "build", str(project), "--configuration", "Release", "--nologo", "--disable-build-servers", "--no-incremental", f"-m:{jobs}",
-               "-p:UseArtifactsOutput=true", f"-p:ArtifactsPath={output / 'build'}", *DETERMINISTIC,
-               f"-p:RestorePackagesPath={packages}", f"-p:RestoreSources={package_path.parent}"]
+    command = build_command(dotnet, project, output, packages, package_path, jobs)
     started = time.monotonic()
     result = subprocess.run(command, cwd=plugin, env=env, capture_output=True, encoding="utf-8", errors="replace", timeout=180)
     log = run / "worker.log"
@@ -77,7 +81,7 @@ def build(root, args, *, source, sdk_input):
         raise ValueError('Managed build jobs must be positive')
     output = external_directory(root, args.output)
     sdk_bytes, sdk, package, package_path = sdk_input or verified_sdk(root, args.sdk_receipt)
-    source = snapshot(root, output, git_commit=None, sdk_lock=None) if source is None else source
+    source = source if source is not None else snapshot(root, output, git_commit=None, sdk_lock=None)
     run = output / "runs" / datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
     run.mkdir(parents=True)
     (run / "sdk-consumer-receipt.json").write_bytes(sdk_bytes)
@@ -98,9 +102,8 @@ def build(root, args, *, source, sdk_input):
                DOTNET_CLI_TELEMETRY_OPTOUT="1", DOTNET_NOLOGO="1")
     component = managed_inputs(Path(source['exportRoot']), plugin, source, package, manifest, env)
     dotnet = component['context']['path']
-    command = [dotnet, "build", str(projects[0]), "--configuration", "Release", "--nologo", "--disable-build-servers", "--no-incremental", f"-m:{jobs}",
-               "-p:UseArtifactsOutput=true", f"-p:ArtifactsPath={output / 'build'}", *DETERMINISTIC,
-               f"-p:RestorePackagesPath={cache / 'packages' / package['sha256']}", f"-p:RestoreSources={package_path.parent}"]
+    packages = cache / "packages" / package["sha256"]
+    command = build_command(dotnet, projects[0], output, packages, package_path, jobs)
     start = time.monotonic()
     previous = reusable_build(output, args.extension, component)
     if previous is None:
@@ -121,7 +124,7 @@ def build(root, args, *, source, sdk_input):
     try:
         if exit_code == 0:
             worker = previous[0].get('worker') if previous else build_worker(
-                plugin, manifest, output, cache / "packages" / package["sha256"], package_path, env, run, dotnet, jobs)
+                plugin, manifest, output, packages, package_path, env, run, dotnet, jobs)
             if worker is not None:
                 receipt["worker"] = worker
                 exit_code = worker["build"]["exitCode"]

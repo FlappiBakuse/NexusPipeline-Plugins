@@ -3,8 +3,10 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import subprocess
+import shutil
+from tempfile import NamedTemporaryFile
 from git_source import clean_commit, git_identity
+from source_lint import source_names
 
 
 ALGORITHM = "nexus-source-manifest-sha256-v1-lf"
@@ -55,18 +57,26 @@ def immutable(path, data):
             stream.write(data)
 
 
+def replace_file(path, content):
+    path = ordinary_path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    stream = NamedTemporaryFile(dir=path.parent, delete=False)
+    temporary = Path(stream.name)
+    try:
+        with stream:
+            if not isinstance(content, Path):
+                stream.write(content)
+        if isinstance(content, Path):
+            shutil.copy2(content, temporary)
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
 def source_files(root, *, captured):
-    result = subprocess.run(
-        ["git", "-C", str(root), "ls-files", "--cached", "--others", "--exclude-standard", "-z"],
-        check=True, capture_output=True,
-    )
-    paths = set(result.stdout.decode("utf-8").split("\0")) - {""}
-    deleted = subprocess.run(["git", "-C", str(root), "ls-files", "--deleted", "-z"],
-                             check=True, capture_output=True)
-    paths.difference_update(deleted.stdout.decode("utf-8").split("\0"))
     folded = {}
     records = []
-    for relative in sorted(paths, key=lambda p: p.encode("utf-8")):
+    for relative in source_names(root):
         relative = relative.replace("\\", "/")
         if relative.casefold() in folded:
             raise ValueError(f"Case-colliding source paths: {folded[relative.casefold()]}, {relative}")
@@ -96,11 +106,6 @@ def snapshot(root, output, git_commit, *, sdk_lock):
     root = root.resolve(strict=True)
     if git_commit is not None:
         clean_commit(root, git_commit)
-    if root == output or root in output.parents or output in root.parents:
-        raise ValueError("Build output must be disjoint from the repository")
-    for item in [output, *output.parents]:
-        if item.is_symlink() or item.is_junction():
-            raise ValueError("Build output cannot pass through a link")
     output.mkdir(parents=True, exist_ok=True)
     marker = output / "source-owner.json"
     marker_bytes = encode({"repository": str(root)})
@@ -130,8 +135,6 @@ def snapshot(root, output, git_commit, *, sdk_lock):
         records.append({"path": relative, "sizeBytes": len(data), "sha256": sha(data), "mode": "100644"})
     for record in records:
         immutable(output / 'source-blobs' / record['sha256'], captured[record['path']])
-    if not records:
-        raise ValueError("Source snapshot cannot be empty")
     records.sort(key=lambda record: record["path"].encode())
     manifest = encode({"manifestAlgorithm": ALGORITHM, "files": records})
     identity = sha(manifest)
@@ -139,19 +142,19 @@ def snapshot(root, output, git_commit, *, sdk_lock):
     immutable(manifest_path, manifest)
     exported = output / "source"
     previous = output / "source-current.json"
-    old_records = json.loads(previous.read_bytes())["files"] if previous.exists() else []
+    old_records = json.loads(ordinary_path(previous).read_bytes())["files"] if previous.exists() else []
     previous_rows = {record["path"]: record for record in old_records}
-    for record in old_records:
-        path = exported / record["path"]
-        if path.is_symlink() or path.is_junction() or sha(path.read_bytes()) != record["sha256"]:
+    known_paths = set()
+    for name, record in previous_rows.items():
+        path = ordinary_path(exported / name).resolve(strict=True)
+        if not path.is_relative_to(exported) or sha(path.read_bytes()) != record["sha256"]:
             raise ValueError("Previous build source changed outside its owner")
-    known = {record["path"] for record in old_records}
-    known_paths = {(exported / name).resolve(strict=True) for name in known}
+        known_paths.add(path)
     for path in exported.rglob("*") if exported.exists() else []:
         if path.is_symlink() or path.is_junction() or path.is_file() and path.resolve(strict=True) not in known_paths:
             raise ValueError("Unknown file in isolated source export")
     current = {record["path"] for record in records}
-    for relative in known - current:
+    for relative in previous_rows.keys() - current:
         (exported / relative).unlink()
     for record in records:
         destination = exported / record["path"]

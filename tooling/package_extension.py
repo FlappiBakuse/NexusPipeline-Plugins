@@ -26,13 +26,16 @@ def archive(members):
             entry.compress_type = zipfile.ZIP_DEFLATED
             package.writestr(entry, data, compresslevel=9)
     data = output.getvalue()
-    with zipfile.ZipFile(io.BytesIO(data)) as package:
-        if package.testzip() is not None or set(package.namelist()) != set(members):
-            raise ValueError("Package inventory verification failed")
-        for name, original in members.items():
-            if package.read(name) != original:
-                raise ValueError("Packaged bytes differ from their source")
+    verify_archive(data, members)
     return data
+
+
+def verify_archive(data, members, prefix="Package"):
+    with zipfile.ZipFile(io.BytesIO(data)) as package:
+        if sorted(package.namelist()) != sorted(members):
+            raise ValueError(prefix + " member inventory differs")
+        if any(package.read(name) != original for name, original in members.items()):
+            raise ValueError(prefix + " member bytes differ")
 
 
 def package_slot(output, manifest, members, rows):
@@ -49,15 +52,7 @@ def package_slot(output, manifest, members, rows):
         data = target.read_bytes()
         if len(data) != value["sizeBytes"] or sha(data) != digest:
             raise ValueError("Cached ZIP changed")
-        with zipfile.ZipFile(io.BytesIO(data)) as package:
-            entries = package.infolist()
-            expected = {row["path"]: row for row in rows}
-            if len(entries) != len(expected) or set(package.namelist()) != set(expected):
-                raise ValueError("Cached ZIP member inventory differs")
-            for entry in entries:
-                row = expected[entry.filename]
-                if entry.file_size != row["sizeBytes"] or sha(package.read(entry)) != row["sha256"]:
-                    raise ValueError("Cached ZIP member bytes differ")
+        verify_archive(data, members, "Cached ZIP")
         return {"path": str(target), "sizeBytes": len(data), "sha256": digest}, True
     data = archive(members)
     digest = sha(data)
@@ -80,10 +75,6 @@ def main():
 
 def package(root, args, *, sdk_input, production):
     output = external_directory(root, args.output)
-    if root == output or root in output.parents or output in root.parents:
-        raise ValueError("Package output must be disjoint from the repository")
-    for path in [output, *output.parents]:
-        if path.is_symlink() or path.is_junction(): raise ValueError("Package output cannot pass through links")
     if output.exists() and not (output / "package-owner.json").exists() and any(output.iterdir()):
         raise ValueError("Nonempty package output has no ownership marker")
     output.mkdir(parents=True, exist_ok=True)

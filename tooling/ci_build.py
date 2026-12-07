@@ -8,20 +8,40 @@ import sys
 import time
 
 from ci_plan import REPOSITORIES, full_sha, source_identity, verify_plan
+from source_snapshot import encode, external_directory
 
 
 def external(root, partner, output):
     output = output.absolute()
-    if any(path.is_symlink() or path.is_junction() for path in (output, *output.parents)):
-        raise ValueError("CI output cannot cross a link")
-    output = output.resolve()
     for source in (root, partner):
-        if source and (source == output or source in output.parents or output in source.parents):
-            raise ValueError("CI output must be disjoint from both input repositories")
+        if source:
+            output = external_directory(source, output)
     if output.exists() and any(output.iterdir()):
         raise ValueError("CI output must be new or empty")
     output.mkdir(parents=True, exist_ok=True)
     return output
+
+
+def command_report(output, filename, report, environment, failure):
+    def save():
+        (output / filename).write_bytes(encode(report))
+
+    def run(label, command, cwd):
+        started = time.monotonic()
+        log = output / (label + ".log")
+        with log.open("w", encoding="utf-8") as stream:
+            result = subprocess.run(command, cwd=cwd, env=environment, stdout=stream, stderr=subprocess.STDOUT)
+        report["commands"].append(dict(label=label, command=command, cwd=str(cwd), exitCode=result.returncode,
+                                       seconds=time.monotonic() - started, log=str(log)))
+        save()
+        if result.returncode:
+            raise ValueError(failure + label + "; see " + str(log))
+        return log.read_text(encoding="utf-8")
+
+    def python(label, repository, script, *arguments):
+        return run(label, [sys.executable, "-B", str(repository / script), *map(str, arguments)], repository)
+
+    return save, run, python
 
 
 def run_check(root, kind, plan, partner, output):
@@ -37,24 +57,7 @@ def run_check(root, kind, plan, partner, output):
     report = {"status": "IN_PROGRESS", "qualification": "pull-request-check-only", "publishable": False,
               "plan": plan, "commands": [], "startedAt": datetime.now(timezone.utc).isoformat()}
 
-    def save():
-        (output / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-
-    def run(label, command, cwd):
-        started = time.monotonic()
-        log = output / (label + ".log")
-        with log.open("w", encoding="utf-8") as stream:
-            result = subprocess.run(command, cwd=cwd, env=environment, stdout=stream, stderr=subprocess.STDOUT)
-        report["commands"].append({"label": label, "command": command, "cwd": str(cwd),
-            "exitCode": result.returncode, "seconds": time.monotonic() - started, "log": str(log)})
-        save()
-        if result.returncode:
-            raise ValueError("Production input failed: " + label + "; see " + str(log))
-        return log.read_text(encoding="utf-8")
-
-    def python(label, repository, script, *arguments):
-        return run(label, [sys.executable, "-B", str(repository / script), *map(str, arguments)], repository)
-
+    save, run, python = command_report(output, "report.json", report, environment, "Production input failed: ")
     save()
     try:
         python("source-check", root, "tooling/source_checks.py")

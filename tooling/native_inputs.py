@@ -3,22 +3,9 @@ import hashlib
 from io import BytesIO
 import json
 from pathlib import Path
-from tempfile import NamedTemporaryFile
 import urllib.request
 import zipfile
-from source_snapshot import ordinary_path
-
-
-def replace_bytes(target, data):
-    target.parent.mkdir(parents=True, exist_ok=True)
-    staging = NamedTemporaryFile(dir=target.parent, delete=False)
-    replacement = Path(staging.name)
-    try:
-        with staging:
-            staging.write(data)
-        replacement.replace(target)
-    finally:
-        replacement.unlink(missing_ok=True)
+from source_snapshot import ordinary_path, replace_file
 
 
 def download(url, target, digest, size):
@@ -36,7 +23,7 @@ def download(url, target, digest, size):
     if len(data) != size or hashlib.sha256(data).hexdigest() != digest:
         raise ValueError("Pinned binary input digest or size differs")
     if not cached:
-        replace_bytes(target, data)
+        replace_file(target, data)
     return target, data
 
 
@@ -87,7 +74,7 @@ def maa_runtime(plugins, output, *, offline_archive, release):
                 with target.open("rb") as existing:
                     matches = hashlib.file_digest(existing, "sha256").hexdigest() == digest
             if not matches:
-                replace_bytes(target, data)
+                replace_file(target, data)
             files.append({"path": relative, "sizeBytes": len(data), "sha256": digest})
     receipt = {"status": "VERIFIED_BINARY_INPUT_ONLY", "releaseId": pin["releaseId"], "tag": pin["tag"],
                "sourceCommit": pin["sourceCommit"], "asset": asset, "assetMetadataOrigin": metadata_origin, "archive": str(archive),
@@ -95,5 +82,5 @@ def maa_runtime(plugins, output, *, offline_archive, release):
     path = ordinary_path((output / "runtime-receipt.json").absolute())
     encoded = (json.dumps(receipt, indent=2) + "\n").encode("utf-8")
     if not path.is_file() or path.read_bytes() != encoded:
-        replace_bytes(path, encoded)
+        replace_file(path, encoded)
     return path

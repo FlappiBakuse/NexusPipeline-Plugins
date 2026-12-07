@@ -1,35 +1,50 @@
-"""Verify explicit SDK packages against contracts/sdk-source-lock.json."""
+"""Read verified SDK packages and bind them to the repository SDK lock."""
 import json
-from pathlib import Path
+from pathlib import PurePosixPath
 import zipfile
 from source_snapshot import sha, ordinary_path
 
 
-def verified_sdk(root, receipt):
-    receipt = ordinary_path(receipt)
-    raw = receipt.read_bytes()
+def load_sdk(receipt):
+    raw = ordinary_path(receipt).read_bytes()
     sdk = json.loads(raw)
     if sdk["status"] != "PASS" or not sdk.get("hostSource", {}).get("sourceSnapshotHash"):
         raise ValueError("SDK receipt lacks successful source-bound consumer proof")
     package = next(item for item in sdk["packages"] if item["path"].endswith(".nupkg"))
-    package_path = ordinary_path(package["path"]).resolve(strict=True)
-    if sha(package_path.read_bytes()) != package["sha256"]:
+    path = ordinary_path(package["path"]).resolve(strict=True)
+    if sha(path.read_bytes()) != package["sha256"]:
         raise ValueError("SDK package differs from its immutable receipt")
-    with zipfile.ZipFile(package_path) as archive:
+    with zipfile.ZipFile(path) as archive:
+        seen = set()
         fingerprint = None
-        for name in archive.namelist():
-            if name.startswith("contracts/") and not name.endswith("/"):
-                if ".." in Path(name).parts or Path(name).is_absolute() or "\\" in name or ":" in name:
-                    raise ValueError("Unsafe SDK contract path")
-                if name == "contracts/fingerprint.json":
-                    fingerprint = json.loads(archive.read(name))
+        for info in archive.infolist():
+            if not info.filename.startswith("contracts/") or info.is_dir():
+                continue
+            relative = PurePosixPath(info.filename)
+            if relative.is_absolute() or ".." in relative.parts or "\\" in info.filename or ":" in info.filename or info.file_size > 2097152:
+                raise ValueError("Unsafe SDK contract member")
+            folded = info.filename.casefold()
+            if folded in seen:
+                raise ValueError("SDK contract path collision")
+            seen.add(folded)
+            if info.filename == "contracts/fingerprint.json":
+                fingerprint = json.loads(archive.read(info))
         if fingerprint is None or fingerprint.get("contractFingerprint") != sdk["contractFingerprint"]:
-            raise ValueError("SDK package contract fingerprint differs from its receipt")
-    lock = json.loads((root / "contracts/sdk-source-lock.json").read_bytes())
-    extra = {p.relative_to(root).as_posix() for p in (root / "contracts").rglob("*")
-             if p.is_file() and p.name != "sdk-source-lock.json"}
+            raise ValueError("SDK fingerprint differs from consumer proof")
+    return raw, sdk, package, path
+
+
+def sdk_lock_path(root):
+    lock = ordinary_path(root / "contracts/sdk-source-lock.json")
+    extra = sorted(path.relative_to(root).as_posix() for path in lock.parent.rglob("*") if path.is_file() and path != lock)
     if extra:
-        raise ValueError("Repository contracts directory contains unexpected files: " + ", ".join(sorted(extra)))
+        raise ValueError("Repository contracts directory contains unexpected files: " + ", ".join(extra))
+    return lock
+
+
+def verified_sdk(root, receipt):
+    raw, sdk, package, package_path = load_sdk(receipt)
+    lock = json.loads(sdk_lock_path(root).read_bytes())
     if lock.get("contractFingerprint") != sdk["contractFingerprint"] or \
             lock.get("dotnetPackageSha256") != package["sha256"] or \
             lock.get("sourceSnapshotHash") != sdk["hostSource"]["sourceSnapshotHash"]:

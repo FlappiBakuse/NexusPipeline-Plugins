@@ -6,17 +6,15 @@ import json
 import os
 from pathlib import Path, PurePosixPath
 import re
-import shutil
 import subprocess
 from time import monotonic
-from tempfile import NamedTemporaryFile
 
 from build_inputs import declarations
 from generate_adapter import assemble_adapter
-from localization import locale_members, project_metadata
+from localization import locale_members, project_metadata, read_locales
 from native_inputs import maa_runtime
 from package_inputs import fixture_members
-from source_snapshot import encode, external_directory, ordinary_path, sha
+from source_snapshot import encode, external_directory, ordinary_path, replace_file, sha
 
 
 RESERVED_MEMBER = re.compile(r"(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\..*)?", re.IGNORECASE)
@@ -42,19 +40,8 @@ def unchanged(path, content):
 
 def publish(path, content):
     ordinary_path(path)
-    if unchanged(path, content):
-        return
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with NamedTemporaryFile(dir=path.parent, delete=False) as stream:
-        temporary = Path(stream.name)
-        if not isinstance(content, Path):
-            stream.write(content)
-    try:
-        if isinstance(content, Path):
-            shutil.copy2(content, temporary)
-        temporary.replace(path)
-    finally:
-        temporary.unlink(missing_ok=True)
+    if not unchanged(path, content):
+        replace_file(path, content)
 
 
 def member_directories(names):
@@ -160,7 +147,7 @@ def sync(directory, remove, writes):
                 break
             parent.rmdir()
     for name, source in writes.items():
-        publish(directory / name, source)
+        replace_file(directory / name, source)
 
 
 def member_records(directory, files, prior):
@@ -285,14 +272,15 @@ def stage_plugin(item, context, identity, frontend_keys, previous):
     started = monotonic()
     name, declaration = item
     plugin = context.root / "plugins" / declaration["kind"] / name
-    value = project_metadata(plugin, dict(format="nexus.extension.manifest", version=1, **identity,
-                                          **read(plugin / "extension.json")))
+    value = dict(format="nexus.extension.manifest", version=1, **identity, **read(plugin / "extension.json"))
+    dictionaries, _ = read_locales(plugin, value)
+    value = project_metadata(plugin, value, dictionaries=dictionaries)
     if value["extensionId"] != name:
         raise ValueError("Fast plugin identity differs from its directory")
     prior = previous.get(name, {})
     state = {}
     managed_status, adapter_status = "NOT_RUN", "NOT_RUN"
-    files = {"manifest.json": encode(value), **locale_members(plugin, value), **fixture_members(plugin, kind=value["kind"])}
+    files = {"manifest.json": encode(value), **locale_members(plugin, value, dictionaries=dictionaries), **fixture_members(plugin, kind=value["kind"])}
     if value.get("icon"):
         files[value["icon"]] = plugin / value["icon"]
     if declaration["kind"] == "managed":
@@ -330,7 +318,8 @@ def build(context):
     context.payload = external_directory(context.root, context.payload)
     if context.output.is_relative_to(context.payload) or context.payload.is_relative_to(context.output):
         raise ValueError("Fast plugin build and payload directories must be disjoint")
-    identity = {key: read(context.host / "contracts/fingerprint.json")[key] for key in ("sdkVersion", "contractFingerprint")}
+    fingerprint = read(context.host / "contracts/fingerprint.json")
+    identity = {key: fingerprint[key] for key in ("sdkVersion", "contractFingerprint")}
     sdk_lock = read(context.root / "contracts/sdk-source-lock.json")
     if any(sdk_lock[key] != value for key, value in identity.items()):
         raise ValueError("Fast plugin SDK fingerprint differs from its source lock")
