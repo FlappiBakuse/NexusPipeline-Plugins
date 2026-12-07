@@ -110,12 +110,10 @@ async function compileFrontend() {
     ...names.flatMap(name => fs.readdirSync(path.join(repository, `plugins/managed/${name}/frontend/src`))
       .filter(file => file.endsWith('.ts')).map(file => path.join(repository, `plugins/managed/${name}/frontend/src`, file)))];
   const sourceFiles = [fileURLToPath(import.meta.url), path.join(repository, 'tooling/frontend_inputs.mjs'), path.join(repository, 'tooling/frontend_syntax.mjs'),
-    path.join(repository, 'tooling/frontend_lint.mjs'), path.join(repository, 'tooling/artifact_paths.mjs'), ...inputs,
+    path.join(repository, 'tooling/artifact_paths.mjs'), ...inputs,
     path.join(repository, 'plugins/managed/frontend-ui/src/style.css'),
     ...names.flatMap(name => fs.readdirSync(path.join(repository, `plugins/managed/${name}/frontend/src`))
       .filter(file => file.endsWith('.css')).map(file => path.join(repository, `plugins/managed/${name}/frontend/src`, file)))];
-  const baseline = path.join(repository, 'tooling/lint-baseline.json');
-  if (fs.existsSync(baseline)) sourceFiles.push(baseline);
   const records = sourceFiles.map(file => ({ path: path.relative(repository, file).replaceAll('\\', '/'),
     sha256: hash(fs.readFileSync(file)) })).sort((a, b) => Buffer.compare(Buffer.from(a.path), Buffer.from(b.path)));
   const context = compilerContext(workRoot);
@@ -140,13 +138,6 @@ async function compileFrontend() {
   requireSuccess(syntax, 'Frontend lint');
   const run = path.join(output, 'runs');
   fs.mkdirSync(run, { recursive: true });
-  const lint = spawnSync(process.execPath, [path.join(repository, 'tooling/frontend_lint.mjs'),
-    '--root', repository, '--modules', path.join(workRoot, 'node_modules'), '--repo', 'plugins',
-    '--include', 'plugins/managed', '--include', 'adapter-runtime', '--include', 'plugins/specialized',
-    ...(fs.existsSync(baseline) ? ['--baseline', baseline] : []),
-    '--output', path.join(run, 'frontend-lint.json')], { encoding: 'utf8' });
-  if (lint.status !== 0) process.stderr.write((lint.stderr ?? '') + (lint.stdout ?? ''));
-  requireSuccess(lint, 'Frontend policy lint');
   responsibilities.lint = 'PASS';
   stage = 'typecheck';
   if (!compilationReused) {

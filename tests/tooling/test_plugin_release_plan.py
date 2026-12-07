@@ -12,7 +12,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tooling'))
 from plugin_release_plan import make_plan, retention
-from plugin_release_inputs import CATALOG, STATE, version
+from plugin_release_plan import CATALOG, STATE, version
 
 
 class PluginReleasePlanTests(unittest.TestCase):

@@ -9,9 +9,9 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tooling'))
 import test_plugin_candidate as candidate_fixture
-from plugin_preview_assemble import assemble
-from plugin_preview_payload import RELEASE, read_payload
-from plugin_release_inputs import CATALOG, STATE
+from plugin_release import assemble
+from plugin_preview import RELEASE, read_payload
+from plugin_release_plan import CATALOG, STATE
 
 
 class PluginPreviewTests(unittest.TestCase):
@@ -34,7 +34,7 @@ class PluginPreviewTests(unittest.TestCase):
         if environment:
             environment['GITHUB_WORKFLOW_REF'] = 'FlappiBakuse/NexusPipeline-Plugins/.github/workflows/publish-develop.yml@refs/heads/main'
         with patch.dict(os.environ, environment):
-            return assemble(self.args)
+            return assemble(self.args, channel='preview')
 
     def verified(self):
         candidate = json.loads((self.args.output / 'candidate.json').read_bytes())

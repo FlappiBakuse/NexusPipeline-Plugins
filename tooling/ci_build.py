@@ -71,7 +71,7 @@ def run_check(root, kind, plan, partner, output):
             raise ValueError("Isolated consumer differs from its fixed source")
         build = output / "host-build"
         python("host-production", partner, "tooling/nexus.py", "build", "--profile", "production", "--output", build,
-               "--project", "NexusPipeline.Extensibility", "--project", "NexusPipeline.Boundaries", "--git-commit", partner_commit)
+               "--project", "NexusPipeline.Extensibility", "--git-commit", partner_commit)
         package_plugins(python, run, partner, root, build, output, plan["scope"]["extensions"], report,
                         git_commit=plugin_commit, jobs=2, maa_archive=None, release=False)
         verify_plan(root, plan)

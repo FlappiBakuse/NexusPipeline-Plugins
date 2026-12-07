@@ -10,8 +10,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tooling'))
 import test_plugin_preview as preview_fixture
 import test_plugin_release_publish as stable_fixture
-from plugin_preview_assets import PREFIX
-from plugin_preview_publish import publish_preview
+from plugin_preview import PREFIX
+from plugin_preview import publish_preview
 
 
 class PreviewServer(stable_fixture.GitServer):

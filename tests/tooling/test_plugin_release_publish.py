@@ -16,13 +16,13 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tooling'))
 import test_plugin_release_plan as planning
 from package_extension import archive
-from plugin_release_bootstrap import bootstrap_stable
-from plugin_release_git import PREFIX, published, tree
-from plugin_release_inputs import CATALOG, STATE, tree_files
+from plugin_release import bootstrap_stable
+from plugin_release_publish import PREFIX, published, tree
+from plugin_release_plan import CATALOG, STATE, tree_files
 from plugin_release_publish import publish_stable
-from plugin_release_check import verify_original
+from plugin_release import verify_original
 from release_candidate import inventory
-from release_provenance import POLICIES
+from release_candidate import POLICIES
 
 
 class GitServer:
@@ -467,13 +467,13 @@ class PluginReleasePublishTests(unittest.TestCase):
                       'artifactDigest': 'sha256:' + hashlib.sha256(self.api.artifact).hexdigest(),
                       'writer': {**self.verified['candidate']['producer'], 'runId': 32}}
         args = SimpleNamespace(output=self.fixture.scope / 'original', run_id=31, writer_id=32, artifact_id=73, publish=False)
-        with patch('plugin_release_check.resolve_candidate', return_value=provenance), patch('package_extension.archive', side_effect=AssertionError('Writer must not build')):
+        with patch('plugin_release.resolve_candidate', return_value=provenance), patch('package_extension.archive', side_effect=AssertionError('Writer must not build')):
             result = verify_original(args, self.api)
         self.assertEqual('VERIFIED_NOT_PUBLISHED', result['status'])
         self.assertTrue(all(method in ['GET', 'DOWNLOAD'] for method, _, _ in self.api.events))
         args.output = self.fixture.scope / 'bad-original'
         self.api.artifact += b'Changed artifact'
-        with patch('plugin_release_check.resolve_candidate', return_value=provenance), self.assertRaisesRegex(ValueError, 'download bytes differ'):
+        with patch('plugin_release.resolve_candidate', return_value=provenance), self.assertRaisesRegex(ValueError, 'download bytes differ'):
             verify_original(args, self.api)
         self.assertEqual('FAIL', json.loads((args.output / 'result.json').read_bytes())['status'])
 
@@ -484,7 +484,7 @@ class PluginReleasePublishTests(unittest.TestCase):
         env = {'GITHUB_REPOSITORY': producer['repository'], 'GITHUB_EVENT_NAME': 'workflow_dispatch',
                'GITHUB_REF': 'refs/heads/main', 'GITHUB_WORKFLOW_REF': producer['repository'] + '/' + producer['workflow'] + '@refs/heads/main',
                'GITHUB_SHA': producer['workflowCommit'], 'GITHUB_RUN_ID': str(producer['runId']), 'GITHUB_RUN_ATTEMPT': '1'}
-        with patch.dict(os.environ, env), patch('plugin_release_check.resolve_candidate', return_value=provenance), self.assertRaises(ValueError):
+        with patch.dict(os.environ, env), patch('plugin_release.resolve_candidate', return_value=provenance), self.assertRaises(ValueError):
             verify_original(args, self.api)
         self.assertFalse(args.output.exists())
         self.assertEqual([], self.api.events)

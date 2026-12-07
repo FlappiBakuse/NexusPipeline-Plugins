@@ -96,7 +96,7 @@ jobs:
           HOST: ${{ inputs.host_commit }}
           DISTRIBUTION: ${{ inputs.distribution_commit }}
         run: |
-          python Control/tooling/plugin_release_build.py --channel preview --source-root "$env:GITHUB_WORKSPACE/Source" --host-root "$env:GITHUB_WORKSPACE/Host" --distribution-root "$env:GITHUB_WORKSPACE/Distribution" --source-commit $env:SOURCE --host-commit $env:HOST --distribution-commit $env:DISTRIBUTION --output "$env:RUNNER_TEMP/release"
+          python Control/tooling/plugin_release.py build --channel preview --source-root "$env:GITHUB_WORKSPACE/Source" --host-root "$env:GITHUB_WORKSPACE/Host" --distribution-root "$env:GITHUB_WORKSPACE/Distribution" --source-commit $env:SOURCE --host-commit $env:HOST --distribution-commit $env:DISTRIBUTION --output "$env:RUNNER_TEMP/release"
           exit $LASTEXITCODE
       - name: 保存原候选
         if: steps.build.outputs.candidate == 'true'
@@ -157,7 +157,7 @@ jobs:
         run: |
           if ($env:SOURCE -or $env:HOST -or $env:DISTRIBUTION) { throw 'Writer accepts original candidate identities only' }
           if ($env:RUN -notmatch '^[1-9][0-9]*$') { throw 'Original run ID required' }
-          $arguments = @('Control/tooling/plugin_preview_check.py', '--run-id', $env:RUN, '--writer-id', $env:GITHUB_RUN_ID, '--output', "$env:RUNNER_TEMP/publication")
+          $arguments = @('Control/tooling/plugin_release.py', 'verify', '--channel', 'preview', '--run-id', $env:RUN, '--writer-id', $env:GITHUB_RUN_ID, '--output', "$env:RUNNER_TEMP/publication")
           if ($env:ARTIFACT) {
             if ($env:ARTIFACT -notmatch '^[1-9][0-9]*$') { throw 'Invalid artifact ID' }
             $arguments += @('--artifact-id', $env:ARTIFACT)

@@ -15,8 +15,8 @@ import test_plugin_release_publish as publishing
 from import_sdk import import_sdk
 from package_extension import archive
 from package_inputs import inputs
-from plugin_release_assemble import assemble
-from plugin_release_inputs import CATALOG, STATE
+from plugin_release import assemble
+from plugin_release_plan import CATALOG, STATE
 from plugin_release_publish import publish_stable
 from release_candidate import validate
 from source_snapshot import encode, sha, snapshot
@@ -104,8 +104,8 @@ class PluginCandidateTests(unittest.TestCase):
             self.write(self.plugin / name, (header + '\n\n- Current authored release note.\n').encode())
 
     def sdk(self, profile):
-        build = {'exitCode': 0, 'profile': profile, 'sdkApi': {'exitCode': 0}, 'source': self.host_source,
-                 'componentInputs': {'projectNames': ['NexusPipeline.Extensibility', 'NexusPipeline.Boundaries']}}
+        build = {'exitCode': 0, 'profile': profile, 'source': self.host_source,
+                 'componentInputs': {'projectNames': ['NexusPipeline.Extensibility']}}
         self.write(self.host_receipt, build)
         sdk = {'status': 'PASS', 'hostSource': self.host_source, 'contractFingerprint': self.fingerprint,
                'hostBuildReceiptSha256': sha(self.host_receipt.read_bytes()), 'packages': [{'path': str(self.sdk_archive),
@@ -257,7 +257,7 @@ class PluginCandidateTests(unittest.TestCase):
         self.assertFalse(self.args.output.exists())
 
     def test_rejects_same_host_bytes_from_a_different_git_identity(self):
-        from plugin_candidate_inputs import sdk_producer
+        from plugin_release_publish import sdk_producer
         from ci_plan import source_identity
         expected = source_identity(self.host, self.host_commit)
         source = self.host_source

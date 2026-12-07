@@ -8,8 +8,6 @@ jobs:
   lint:
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    env:
-      DOTNET_ADD_GLOBAL_TOOLS_TO_PATH: "false"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -17,23 +15,5 @@ jobs:
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
         with:
           python-version: "3.13"
-      - run: |
-          test -f tooling/lint-baseline.json
-          python -B tooling/code_lint.py --repo plugins --baseline tooling/lint-baseline.json --json
+      - run: python -B tooling/source_checks.py
       - run: python -B tooling/check_shared_tooling.py
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-        with:
-          node-version: "24"
-      - name: Lint JavaScript and TypeScript
-        run: |
-          npm install --prefix "$RUNNER_TEMP/lint-modules" --no-audit --no-fund typescript@5.9.3
-          node tooling/frontend_lint.mjs --root . --modules "$RUNNER_TEMP/lint-modules/node_modules" --repo plugins --baseline tooling/lint-baseline.json --include plugins/managed --include adapter-runtime --include plugins/specialized
-      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
-        with:
-          dotnet-version: "10.0.x"
-          dotnet-quality: ga
-      - name: Lint C# syntax
-        run: |
-          git clone --depth 1 --single-branch --branch next https://github.com/FlappiBakuse/NexusPipeline.git "$RUNNER_TEMP/host"
-          dotnet build "$RUNNER_TEMP/host/tooling/boundaries/NexusPipeline.Boundaries.csproj" --configuration Release --output "$RUNNER_TEMP/lint-boundaries" -p:NexusArtifactsRoot="$RUNNER_TEMP/host-artifacts" -p:NexusPackagesRoot="$RUNNER_TEMP/host-packages"
-          dotnet "$RUNNER_TEMP/lint-boundaries/NexusPipeline.Boundaries.dll" --lint-syntax --repo plugins --root . --baseline tooling/lint-baseline.json
