@@ -4,9 +4,8 @@ import json
 import re
 import urllib.error
 from plugin_release_plan import ARTIFACT, version
-from plugin_release_publish import ancestor, blob, commit, identities, package, tree
-from release_candidate import inventory, parse
-from release_candidate import bind_producer, positive, require, sha
+from plugin_release_publish import ancestor, blob, candidate_payload, commit, tree
+from release_candidate import parse, positive, require, sha
 from source_snapshot import ordinary_path
 
 
@@ -43,46 +42,21 @@ def catalog_entries(catalog, source):
 
 
 def read_payload(directory, verified):
-    candidate = bind_producer(verified["candidate"], verified["provenance"])
-    require(candidate.get("kind") == "preview" and verified["provenance"].get("kind") == "preview" and
-            verified["provenance"].get("repository") == REPOSITORY, "Preview candidate owner differs")
-    release = candidate["release"]
-    require(type(release) is dict and set(release) == {"plan", "packageMetadata"}, "Preview release fields differ")
-    plan, facts = release["plan"], release["packageMetadata"]
-    require(type(plan) is dict, "Preview plan must be an object")
-    current, selected = identities(plan, "preview")
-    require(plan.get("source") == candidate["source"] and candidate["source"].get("sourceMode") == "git-commit" and
-            candidate["source"].get("sourceCommit") == verified["source"]["sourceCommit"] and
-            candidate["source"].get("sourceTree") == verified["source"]["sourceTree"] and
-            plan["removePackages"] == plan["removeArtifacts"] == [], "Preview source or retention differs")
-    require(type(facts) is dict and set(facts) == set(current) == set(selected),
-            "Preview package facts do not cover the complete catalog")
-    expected = {"catalog.json"}
-    for artifact, declaration in current.items():
-        fact = facts[artifact]
-        require(type(fact) is dict and fact.get("path") == "packages/" + package_name(artifact, declaration["version"], fact.get("sha256")),
-                "Preview package path differs from immutable naming")
-        expected.add(fact["path"])
-    actual = inventory(directory)
-    actual.pop("candidate.json", None)
-    require(set(actual) == expected and candidate["files"] == [actual[name] for name in sorted(actual)],
-            "Preview candidate exceeds its exact file whitelist")
-    entries = catalog_entries(parse((directory / "catalog.json").read_bytes()), candidate["source"]["sourceCommit"])
+    plan, facts, current, actual, manifests = candidate_payload(directory, verified, "preview", {"catalog.json"},
+        lambda artifact, version, fact: "packages/" + package_name(artifact, version, fact.get("sha256")))
+    require(plan["removePackages"] == plan["removeArtifacts"] == [] and set(facts) == set(current),
+            "Preview package facts or retention differ from the complete catalog")
+    entries = catalog_entries(parse((directory / "catalog.json").read_bytes()), plan["source"]["sourceCommit"])
     require(set(entries) == set(current), "Preview catalog declaration set differs")
-    manifests = {}
-    for artifact, declaration in current.items():
-        fact, entry = facts[artifact], entries[artifact]
-        require(all(actual[fact["path"]][key] == fact[key] for key in ("path", "sha256", "sizeBytes")),
-                "Preview package bytes differ from PackageMetadata")
-        manifest = package(directory / fact["path"], fact, declaration, profile="production")
-        require(manifest.get("artifactName") == artifact and entry.get("name") == declaration["extensionId"] and
-                entry.get("version") == declaration["version"] and entry.get("kind") == manifest["kind"] and
-                entry.get("sdkVersion") == manifest["sdkVersion"] and entry.get("minHostVersion") == manifest["minHostVersion"] and
-                entry.get("manifestSha256") == fact["manifestSha256"] and entry.get("sha256") == fact["sha256"] and
-                entry.get("sizeBytes") == fact["sizeBytes"], "Preview catalog identity differs from its original package")
-        for key, value in manifest.get("metadata", {}).items():
-            require(entry.get("metadata", {}).get(key) == value, "Preview catalog localization differs from its package")
-        manifests[artifact] = manifest
+    for artifact, manifest in manifests.items():
+        fact, entry, declaration = facts[artifact], entries[artifact], current[artifact]
+        expected = {"name": declaration["extensionId"], "version": declaration["version"],
+                    **{key: manifest[key] for key in ("kind", "sdkVersion", "minHostVersion")},
+                    **{key: fact[key] for key in ("manifestSha256", "sha256", "sizeBytes")}}
+        require(all(entry.get(key) == value for key, value in expected.items()),
+                "Preview catalog identity differs from its original package")
+        require(all(entry.get("metadata", {}).get(key) == value for key, value in manifest.get("metadata", {}).items()),
+                "Preview catalog localization differs from its package")
     return plan, facts, entries, actual, manifests
 
 

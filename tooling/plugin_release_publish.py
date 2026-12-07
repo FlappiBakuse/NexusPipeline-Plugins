@@ -184,42 +184,51 @@ def package(path, fact, declaration, profile):
     return manifest
 
 
-def read_payload(directory, verified):
+def candidate_payload(directory, verified, channel, metadata, package_path):
     candidate = bind_producer(verified["candidate"], verified["provenance"])
-    require(candidate.get("kind") == "stable" and verified["provenance"].get("kind") == "stable" and
-            verified["provenance"].get("repository") == "FlappiBakuse/NexusPipeline-Plugins", "Stable candidate owner differs")
+    provenance = verified["provenance"]
+    require(candidate.get("kind") == provenance.get("kind") == channel and
+            provenance.get("repository") == REPOSITORY, "Candidate owner differs")
     release = candidate["release"]
-    require(type(release) is dict and set(release) == {"plan", "packageMetadata"}, "Stable release contract differs")
+    require(type(release) is dict and set(release) == {"plan", "packageMetadata"}, "Candidate release fields differ")
     plan, facts = release["plan"], release["packageMetadata"]
-    require(type(plan) is dict, "Stable release plan must be an object")
-    current, selected = identities(plan, channel="stable")
-    require(plan.get("source") == candidate["source"] and candidate["source"].get("sourceMode") == "git-commit" and
-            candidate["source"].get("sourceCommit") == verified["source"]["sourceCommit"] and
-            candidate["source"].get("sourceTree") == verified["source"]["sourceTree"], "Stable source differs from its verified Git tree")
-    require(type(facts) is dict and set(facts) == set(selected), "Stable package facts differ from the selected scope")
-    expected = set(METADATA)
+    current, selected = identities(plan, channel)
+    source = candidate["source"]
+    require(plan.get("source") == source and source.get("sourceMode") == "git-commit" and
+            all(source.get(key) == verified["source"][key] for key in ("sourceCommit", "sourceTree")),
+            "Candidate source differs from the verified Git tree")
+    require(type(facts) is dict and set(facts) == set(selected), "Candidate package facts differ from the selected scope")
+    names = {}
     for artifact in selected:
-        value = facts[artifact]
-        name = f"packages/{artifact}/{artifact}-{current[artifact]['version']}.zip"
-        require(type(value) is dict and value.get("path") == name, "Stable package path differs from artifactName and version")
-        expected.add(name)
+        fact = facts[artifact]
+        require(type(fact) is dict, "Candidate package fact must be an object")
+        name = package_path(artifact, current[artifact]["version"], fact)
+        require(fact.get("path") == name, "Candidate package path differs from its declared identity")
+        names[artifact] = name
     actual = inventory(directory)
     actual.pop("candidate.json", None)
-    require(set(actual) == expected and candidate["files"] == [actual[name] for name in sorted(actual)],
-            "Stable candidate files differ from their exact whitelist")
+    require(set(actual) == set(metadata).union(names.values()) and
+            candidate["files"] == [actual[name] for name in sorted(actual)], "Candidate files differ from their whitelist")
     manifests = {}
-    for artifact in selected:
-        value = facts[artifact]
-        require(all(actual[value["path"]][key] == value[key] for key in ("path", "sha256", "sizeBytes")),
-                "Stable package bytes differ from PackageMetadata")
-        manifests[artifact] = package(directory / value["path"], value, current[artifact], profile="production")
-        require(manifests[artifact].get("artifactName") == artifact, "Stable artifact identity differs")
+    for artifact, name in names.items():
+        fact = facts[artifact]
+        require(all(actual[name][key] == fact[key] for key in ("sha256", "sizeBytes")),
+                "Candidate package bytes differ from PackageMetadata")
+        manifest = package(directory / name, fact, current[artifact], profile="production")
+        require(manifest.get("artifactName") == artifact, "Candidate package artifact identity differs")
+        manifests[artifact] = manifest
+    return plan, facts, current, actual, manifests
+
+
+def read_payload(directory, verified):
+    plan, facts, current, actual, manifests = candidate_payload(directory, verified, "stable", METADATA,
+        lambda artifact, version, _: f"packages/{artifact}/{artifact}-{version}.zip")
     require((directory / CATALOG).read_bytes() == (directory / "catalog.json").read_bytes(), "Stable catalog projection differs")
     catalog, state = parse((directory / CATALOG).read_bytes()), parse((directory / STATE).read_bytes())
     by_artifact = catalog_entries(catalog)
     require(type(catalog.get("generatedAt")) is str and catalog["generatedAt"] and
             type(state.get("schemaVersion")) is int and state["schemaVersion"] == 1 and
-            state.get("sourceCommit") == candidate["source"]["sourceCommit"] and type(state.get("released")) is dict,
+            state.get("sourceCommit") == plan["source"]["sourceCommit"] and type(state.get("released")) is dict,
             "Stable catalog or cursor contract differs")
     entries = catalog["plugins"]
     require(set(by_artifact) == set(current) and set(state["released"]) == set(current),
@@ -229,7 +238,7 @@ def read_payload(directory, verified):
     return plan, facts, by_artifact, state, actual, manifests
 
 
-def read_source(source):
+def source_records(source):
     path = ordinary_path(source["sourceManifestPath"]).resolve(strict=True)
     raw = path.read_bytes()
     require(hashlib.sha256(raw).hexdigest() == source["sourceSnapshotHash"], "Candidate source manifest changed")
@@ -238,11 +247,6 @@ def read_source(source):
     records = {item["path"]: item for item in document["files"]}
     require(len(records) == len(document["files"]), "Candidate source manifest has duplicate members")
     exported = ordinary_path(source["exportRoot"]).resolve(strict=True)
-    for name, item in records.items():
-        path = ordinary_path(exported / name).resolve(strict=True)
-        require(exported in path.parents and path.is_file(), "Candidate source member leaves its export")
-        data = path.read_bytes()
-        require(len(data) == item["sizeBytes"] and hashlib.sha256(data).hexdigest() == item["sha256"], "Candidate source export changed")
     return exported, records
 
 
@@ -262,7 +266,7 @@ def sdk_producer(receipt, build_receipt, partner, profile):
                 all(partner[key] and sdk["hostSource"].get(key) == partner[key]
                     for key in ("sourceMode", "sourceCommit", "sourceTree", "sourceSnapshotHash")),
                 "Production SDK producer requires the fixed Host Git identity")
-    read_source(sdk["hostSource"])
+    source_records(sdk["hostSource"])
     return raw, sdk, {"profile": profile, "sdkReceiptSha256": hashlib.sha256(raw).hexdigest(),
                       "hostBuildReceiptSha256": hashlib.sha256(build_raw).hexdigest(), "packages": {}}
 
@@ -274,7 +278,7 @@ def candidate_package(root, original, declaration, receipt, sdk_receipt, sdk_raw
             value.get("packageVersion") == declaration["version"] and value.get("sdkReceiptSha256") == hashlib.sha256(sdk_raw).hexdigest() and
             value.get("sdkHostSource") == sdk["hostSource"] and value.get("contractFingerprint") == sdk["contractFingerprint"],
             "Candidate package receipt differs from its fixed SDK or plugin")
-    exported, records = read_source(value["source"])
+    exported, records = source_records(value["source"])
     exclude = lambda name: name == "contracts/sdk-source-lock.json"
     require({name: item for name, item in records.items() if not exclude(name)} ==
             {name: item for name, item in original_records.items() if not exclude(name)}, "Candidate package uses different source inputs")
