@@ -19,16 +19,13 @@ export async function mountProject(page, surface, fresh, sourcePreviewAllowed = 
       global_option: ['Login', 'Mode'], preset: [{ name: 'daily-only', label: 'Daily only' }] };
     const state = { revision: fresh ? 0 : 1, selection: fresh ? null : selection,
       calls: [], attempts: [], commits: 0, previews: new Map() };
-    const inline = value => ({ kind: 'inline', value });
     const view = chosen => {
       const profile = { ...structuredClone(imported), ...structuredClone(chosen.Profile ?? {}) };
       for (const key of ['Tasks', 'Pretasks']) profile[key] = profile[key].map(row => ({ ...row,
         SourceId: row.SourceId || 'nexus-profile:' + row.Id, DefinitionKnown: true }));
       return { format: 'maa.editor.index', version: 1, selection: chosen,
-        compilation: { canExecute: true, snapshotFingerprint: 'a'.repeat(64), compilationFingerprint: 'b'.repeat(64) }, schema: inline(schema), translations: inline({}),
-        configurationBindings: inline([]), diagnostics: inline([]), profile: { ...profile,
-          Tasks: inline(profile.Tasks), Pretasks: inline(profile.Pretasks), GlobalOptions: inline(profile.GlobalOptions),
-          ResourceOptions: inline(profile.ResourceOptions), ControllerOptions: inline(profile.ControllerOptions) } };
+        compilation: { canExecute: true, snapshotFingerprint: 'a'.repeat(64), compilationFingerprint: 'b'.repeat(64) },
+        schema, translations: {}, configurationBindings: [], diagnostics: [], profile };
     };
     const listeners = new Set();
     state.wake = () => listeners.forEach(listener => listener());
@@ -44,16 +41,27 @@ export async function mountProject(page, surface, fresh, sourcePreviewAllowed = 
           if (input.selection?.SourcePreview && !sourcePreviewAllowed) throw Error('fixture_mounted_source_preview_forbidden');
           if (fresh && sourcePreviewAllowed && (!input.selection?.SourcePreview || input.selection.Source?.InstanceId !== 'one' ||
             input.selection.Runtime?.NativeDirectory !== 'native')) throw Error('fixture_unsaved_source_preview_unbound');
-          const bytes = new TextEncoder().encode(JSON.stringify(view(input.selection ?? state.selection)));
-          const sha = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map(value => value.toString(16).padStart(2, '0')).join('');
-          const previewId = crypto.randomUUID(), asset = { name: 'editor-index', kind: 'index', sizeBytes: bytes.length, sha256: sha };
-          state.previews.set(previewId, { name: asset.name, sha256: sha, contentBase64: btoa(String.fromCharCode(...bytes)) });
-          return { previewId, rootIndex: asset.name, expiresAt: new Date(Date.now() + 300000).toISOString(), assets: [asset] };
+          const encoder = new TextEncoder(), previewId = crypto.randomUUID(), rootIndex = 'editor-index';
+          const encode = value => encoder.encode(JSON.stringify(value));
+          const base64 = bytes => btoa(String.fromCharCode(...bytes));
+          const projection = view(input.selection ?? state.selection);
+          const assets = new Map([[rootIndex, encode(projection)]]);
+          if (fresh && sourcePreviewAllowed) {
+            projection.translations = { fixture: '跨页' };
+            const bytes = encode(projection);
+            const split = bytes.indexOf(encoder.encode('跨')[0]) + 1;
+            const pages = ['editor-data-0', 'editor-data-1'];
+            assets.set(rootIndex, encode({ pages }));
+            assets.set(pages[0], encode(base64(bytes.slice(0, split))));
+            assets.set(pages[1], encode(base64(bytes.slice(split))));
+          }
+          state.previews.set(previewId, assets);
+          return { previewId, rootIndex };
         }
         if (action === 'page') {
-          const value = state.previews.get(input.previewId);
-          if (!value || value.name !== input.asset) throw Error('fixture_preview_unbound');
-          return value;
+          const bytes = state.previews.get(input.previewId)?.get(input.asset);
+          if (!bytes) throw Error('fixture_preview_unbound');
+          return { contentBase64: btoa(String.fromCharCode(...bytes)) };
         }
         if (action === 'release') return { released: state.previews.delete(input.previewId) };
         if (action !== 'select' || !operationId) throw Error('fixture_operation_unbound');

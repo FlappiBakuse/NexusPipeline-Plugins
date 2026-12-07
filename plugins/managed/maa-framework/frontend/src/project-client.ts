@@ -18,11 +18,6 @@ interface Discovery {
   Sources: { Id: string; Name: string; Kind: string; Path: string; InstanceId: string }[];
 }
 
-type Node = { kind: 'inline'; value: unknown } | {
-  kind: 'object' | 'array' | 'string';
-  pages: readonly { sha256: string }[];
-};
-
 interface Preview {
   previewId: string;
   rootIndex: string;
@@ -79,33 +74,21 @@ export class MaaProjectClient {
     }
     const preview = await this.request<Preview>('preview', { ...this.revisionInput, selection: choice }, signal);
     this.previewId = preview.previewId;
-    const page = async <T>(asset: string): Promise<T> => {
+    const bytes = (base64: string) => Uint8Array.from(atob(base64), character => character.charCodeAt(0));
+    const readAsset = async (asset: string) => {
       const value = await this.request<{ contentBase64: string }>('page', { previewId: preview.previewId, asset }, signal);
-      const bytes = Uint8Array.from(atob(value.contentBase64), character => character.charCodeAt(0));
-      return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)) as T;
+      return bytes(value.contentBase64);
     };
-    const expand = async (node: Node): Promise<unknown> => {
-      if (node.kind === 'inline') return node.value;
-      const members: unknown[] = [];
-      for (const reference of node.pages) {
-        members.push(...await page<unknown[]>('editor-page-' + reference.sha256));
-      }
-      if (node.kind === 'string') return members.join('');
-      const values: unknown[] = [];
-      if (node.kind === 'array') {
-        for (const member of members as Node[]) values.push(await expand(member));
-        return values;
-      }
-      const object: Record<string, unknown> = Object.create(null);
-      for (const pair of members as { name: string; node: Node }[]) object[pair.name] = await expand(pair.node);
-      return object;
-    };
-    const root = await page<Record<string, unknown>>(preview.rootIndex);
-    if (root.format !== 'maa.editor.index' || root.version !== 1) throw new Error('maa_editor_format_unknown');
-    const profile = { ...root.profile as Record<string, unknown> };
-    for (const key of ['schema', 'translations', 'configurationBindings', 'diagnostics']) root[key] = await expand(root[key] as Node);
-    for (const key of ['Tasks', 'Pretasks', 'GlobalOptions', 'ResourceOptions', 'ControllerOptions']) profile[key] = await expand(profile[key] as Node);
-    return { ...root, profile };
+    const decoder = new TextDecoder('utf-8', { fatal: true });
+    const root = JSON.parse(decoder.decode(await readAsset(preview.rootIndex))) as Record<string, unknown>;
+    if (!root.pages) return root;
+    const fragments: string[] = [];
+    for (const asset of root.pages as string[]) {
+      const encoded = JSON.parse(new TextDecoder().decode(await readAsset(asset))) as string;
+      fragments.push(decoder.decode(bytes(encoded), { stream: true }));
+    }
+    fragments.push(decoder.decode());
+    return JSON.parse(fragments.join('')) as Record<string, unknown>;
   }
 
   async close(): Promise<void> {

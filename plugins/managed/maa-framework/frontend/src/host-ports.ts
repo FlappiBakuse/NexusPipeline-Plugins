@@ -13,7 +13,7 @@ export class MaaHostPorts implements MaaPorts {
   private sourceId = '';
   private name = '';
 
-  constructor(private readonly transport: FrontendTransport, private readonly context: SurfaceContext) {
+  constructor(transport: FrontendTransport, private readonly context: SurfaceContext) {
     this.client = new MaaProjectClient(transport, context);
   }
 
@@ -64,8 +64,8 @@ export class MaaHostPorts implements MaaPorts {
 
   async preview(profile: MaaProfile, signal: AbortSignal): Promise<unknown> {
     this.view = await this.client.editor(signal, selectionView(profile));
-    return { compilation: structuredClone(this.view.compilation), tasks: structuredClone((this.view.profile as Record<string, unknown>).Tasks),
-      pretasks: structuredClone((this.view.profile as Record<string, unknown>).Pretasks), diagnostics: structuredClone(this.view.diagnostics) };
+    const { Tasks: tasks, Pretasks: pretasks } = this.view.profile as Record<string, unknown>;
+    return { compilation: this.view.compilation, tasks, pretasks, diagnostics: this.view.diagnostics };
   }
 
   async previewImport(kind: string, path: string, instanceId: string, signal: AbortSignal): Promise<{ profile: MaaProfile; details: unknown }> {
@@ -77,8 +77,8 @@ export class MaaHostPorts implements MaaPorts {
       Source: { Kind: client, Path: path, InstanceId: instanceId } };
     this.view = await this.client.editor(signal, selection);
     return { profile: profileView(this.view, this.current.profileId, this.current.revision, this.name),
-      details: { compilation: structuredClone(this.view.compilation), configurationBindings: structuredClone(this.view.configurationBindings),
-        diagnostics: structuredClone(this.view.diagnostics) } };
+      details: { compilation: this.view.compilation, configurationBindings: this.view.configurationBindings,
+        diagnostics: this.view.diagnostics } };
   }
 
   async applyPreset(profile: MaaProfile, name: string, signal: AbortSignal): Promise<MaaProfile> {

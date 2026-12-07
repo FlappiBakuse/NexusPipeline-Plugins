@@ -55,13 +55,14 @@ internal static class CorpusCases
                 Save(projection.ArtifactSha256, projection.Artifact); Save(projection.ViewSha256, projection.View);
                 foreach (var page in projection.Pages) Save(page.Key, page.Value);
                 Save(bundle.ArtifactSha256, bundle.Artifact); Save(bundle.ExecutionSha256, bundle.Execution); Save(bundle.IndexSha256, bundle.Index);
-                var editor = MaaEditorProjection.Build(bundle, maximumIndexBytes: 524288); var publicEditor = MaaJson.Read(editor.Index);
+                var editor = MaaEditorProjection.Build(bundle, maximumIndexBytes: 524288);
+                var publicEditor = MaaJson.Read(editor.Pages.Length == 0 ? editor.Index :
+                    editor.Pages.SelectMany(page => JsonSerializer.Deserialize<byte[]>(page)!).ToArray());
                 var schema = publicEditor["schema"]!;
-                int SchemaCount(string member) => schema["value"] is JsonObject inline ? CountMembers(inline[member]!) :
-                    PackedCount(editor.Pages, PageRows(editor.Pages, schema).Single(row => row!["name"]!.GetValue<string>() == member)!["node"]!);
-                BundleCases.Assert(SchemaCount("task") == project.Tasks.Length && SchemaCount("option") == project.Options.Count &&
-                    PackedCount(editor.Pages, publicEditor["profile"]!["Tasks"]!) == project.Tasks.Length);
-                Save(editor.IndexSha256, editor.Index); foreach (var page in editor.Pages) Save(page.Key, page.Value);
+                BundleCases.Assert(CountMembers(schema["task"]!) == project.Tasks.Length && CountMembers(schema["option"]!) == project.Options.Count &&
+                    CountMembers(publicEditor["profile"]!["Tasks"]!) == project.Tasks.Length);
+                Save(editor.IndexSha256, editor.Index);
+                foreach (var page in editor.Pages) Save(MaaCompilationBundle.Hash(page), page);
                 rows.Add(new { project = name, status = "PASS", files = used.Count, rawBytes = used.Values.Sum(input => input.Content.Length),
                     largestInput = used.Values.Max(input => input.Content.Length), tasks = project.Tasks.Length, options = project.Options.Count,
                     compiledDeclarationBytes = json.Length, compiledDeclarationSha256 = Convert.ToHexStringLower(SHA256.HashData(json)),
@@ -73,25 +74,14 @@ internal static class CorpusCases
                     bundleArtifactBytes = bundle.Artifact.Length, bundleArtifactSha256 = bundle.ArtifactSha256, executionBytes = bundle.Execution.Length,
                     bundleIndexBytes = bundle.Index.Length, bundle.IndexSha256,
                     bundle.ExecutionSha256, bundle.SemanticFingerprint, bundleSnapshotFingerprint = bundle.SnapshotFingerprint,
-                    editorIndexBytes = editor.Index.Length, editorIndexSha256 = editor.IndexSha256, editorPages = editor.Pages.Count,
-                    editorPageBytes = editor.Pages.Values.Sum(page => page.Length), editorTranslationCount = PackedCount(editor.Pages, publicEditor["translations"]!),
+                    editorIndexBytes = editor.Index.Length, editorIndexSha256 = editor.IndexSha256, editorPages = editor.Pages.Length,
+                    editorPageBytes = editor.Pages.Sum(page => page.Length), editorTranslationCount = CountMembers(publicEditor["translations"]!),
                     bundle.CanExecute, bundle.BlockingDiagnostics,
                     qualification = "Read-only PI and SDK compilation with a synthetic saved profile and one enabled task" });
             });
         }
         File.WriteAllText(reportPath, JsonSerializer.Serialize(rows, new JsonSerializerOptions { WriteIndented = true }) + "\n");
     }
-
-    internal static int PackedCount(IReadOnlyDictionary<string, byte[]> pages, JsonNode node)
-    {
-        if (node["value"] is JsonNode inline) return CountMembers(inline);
-        var count = PageRows(pages, node).Count();
-        BundleCases.Assert(count == node["count"]!.GetValue<int>());
-        return count;
-    }
-
-    private static IEnumerable<JsonNode?> PageRows(IReadOnlyDictionary<string, byte[]> pages, JsonNode node) =>
-        node["pages"]!.AsArray().SelectMany(reference => JsonNode.Parse(pages[reference!["sha256"]!.GetValue<string>()])!.AsArray());
 
     private static int CountMembers(JsonNode node) => node is JsonArray rows ? rows.Count : node.AsObject().Count;
 }

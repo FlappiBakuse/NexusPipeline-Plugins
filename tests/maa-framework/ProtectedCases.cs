@@ -62,8 +62,11 @@ internal static class ProtectedCases
             var bound = MaaCompilationBundle.Build(sources, selection with { Profile = draft }, maximumExecutionBytes: 262144, cancellationToken: CancellationToken.None);
             Check(bound.CanExecute);
             var editor = MaaJson.Read(MaaEditorProjection.Build(bound, maximumIndexBytes: 524288).Index);
-            Check(MaaProtectedInput.ReadBinding(editor["profile"]!["GlobalOptions"]!["value"]!["Credentials"]!["token"]) == binding);
+            Check(MaaProtectedInput.ReadBinding(editor["profile"]!["GlobalOptions"]!["Credentials"]!["token"]) == binding);
             Check(!editor["privacy"]!["protectedInputValuesAvailable"]!.GetValue<bool>());
+            var paged = MaaEditorProjection.Build(bound, maximumIndexBytes: 128);
+            Check(paged.Pages.Length > 0 && JsonNode.DeepEquals(editor,
+                MaaJson.Read(paged.Pages.SelectMany(page => System.Text.Json.JsonSerializer.Deserialize<byte[]>(page)!).ToArray())));
             draft["GlobalOptions"]!["Credentials"]!["token"] = "secret:opaque-token";
             Reject(() => MaaCompilationBundle.Build(sources, selection with { Profile = draft }, maximumExecutionBytes: 262144, cancellationToken: CancellationToken.None));
         });

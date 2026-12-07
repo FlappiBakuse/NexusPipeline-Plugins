@@ -1,6 +1,10 @@
-using System.Text.Json;
 using NexusPipeline.Extensibility.Execution;
 using NexusPipeline.Extensibility.Protocol;
+using NexusPipeline.Extensibility.Secrets;
+using System.Security.Cryptography;
+using System.Text.Json.Nodes;
+using System.Text.Json;
+using System.Text;
 
 namespace NexusPipeline.Extensions.MaaFramework;
 
@@ -113,4 +117,177 @@ internal static class MaaWorkerRunner
         try { await channel.PublishTerminalAsync(outcome, reason, timeout.Token).ConfigureAwait(false); }
         catch (Exception error) when (error is IOException or OperationCanceledException or ObjectDisposedException) { }
     }
+}
+
+internal sealed class MaaProgramFacts(ExecutionProviderBootstrap bootstrap, MaaWorkerProject project)
+{
+    private int sequence;
+    internal async Task WriteAsync(string occurrence, bool succeeded)
+    {
+        if (sequence >= project.PreparationOccurrences.Count || project.PreparationOccurrences[sequence] != occurrence)
+            throw new IOException("maa_program_fact_unbound");
+        var text = JsonSerializer.Serialize(new { format = "nexus.maa.program-fact", version = 1,
+            runId = bootstrap.Identity.RunId, attemptId = bootstrap.Identity.AttemptId, planDigest = bootstrap.Identity.PlanDigest,
+            projectFingerprint = bootstrap.Project!.Fingerprint, consumerExtensionId = project.ConsumerExtensionId,
+            taskId = project.BusinessId(occurrence), executionTaskId = occurrence, sequence = ++sequence,
+            outcome = succeeded ? "succeeded" : "failed" });
+        if (text.Length > 2048) throw new IOException("maa_program_fact_budget");
+        await Console.Out.WriteLineAsync(text).ConfigureAwait(false);
+        await Console.Out.FlushAsync().ConfigureAwait(false);
+    }
+}
+
+internal static class MaaWorkerFacts
+{
+    internal static async Task WriteAsync(ExecutionProviderBootstrap bootstrap, MaaWorkerProject project,
+        IReadOnlyList<MaaNativeTaskFact> facts)
+    {
+        var tasks = project.Tasks.ToDictionary(task => task.OccurrenceId, StringComparer.Ordinal);
+        long sequence = 0, previous = 0;
+        foreach (var fact in facts)
+        {
+            if (!tasks.TryGetValue(fact.OccurrenceId, out var task) || fact.SourceId != task.SourceId ||
+                fact.Repetition < 1 || fact.Repetition > task.RepeatCount || fact.Status is not (3000 or 4000) ||
+                fact.NativeTaskId <= previous || fact.NativeTaskId > 9007199254740991) throw new IOException("maa_native_fact_invalid");
+            previous = fact.NativeTaskId;
+            var text = JsonSerializer.Serialize(new { format = "nexus.maa.native-fact", version = 1,
+                runId = bootstrap.Identity.RunId, attemptId = bootstrap.Identity.AttemptId, planDigest = bootstrap.Identity.PlanDigest,
+                projectFingerprint = bootstrap.Project!.Fingerprint, consumerExtensionId = project.ConsumerExtensionId,
+                taskId = project.BusinessId(fact.OccurrenceId), executionTaskId = fact.OccurrenceId, repetition = fact.Repetition,
+                nativeTaskId = fact.NativeTaskId, status = fact.Status, sequence = ++sequence });
+            if (text.Length > 2048) throw new IOException("maa_native_fact_budget");
+            await Console.Out.WriteLineAsync(text).ConfigureAwait(false);
+        }
+        await Console.Out.FlushAsync().ConfigureAwait(false);
+    }
+}
+
+internal sealed class MaaWorkerSecrets(ExecutionProjectReader reader)
+{
+    internal async ValueTask<MaaTaskPayload> PayloadAsync(MaaSessionItem task, CancellationToken cancellation)
+    {
+        using var payload = await ToJsonAsync(MaaJson.Read(Encoding.UTF8.GetBytes(task.Pipeline)), task.OccurrenceId, cancellation).ConfigureAwait(false);
+        MaaTaskPayload? result = null;
+        payload.Use(bytes => result = new MaaTaskPayload(bytes));
+        return result ?? throw new MaaInputFailure("maa_password_payload_unavailable");
+    }
+
+    internal async ValueTask<MaaSecretPayload> ToJsonAsync(JsonObject template, string occurrenceId, CancellationToken cancellation)
+    {
+        var secrets = new Dictionary<string, SecretDraft>(StringComparer.Ordinal);
+        byte[]? bytes = null;
+        try
+        {
+            foreach (var key in MaaProtectedInput.Keys(template))
+            {
+                cancellation.ThrowIfCancellationRequested();
+                secrets.Add(key, await reader.ReadSecretAsync(key, occurrenceId, cancellation).ConfigureAwait(false));
+            }
+            cancellation.ThrowIfCancellationRequested();
+            var expanded = MaaProtectedPipeline.Resolve(template, key =>
+            {
+                cancellation.ThrowIfCancellationRequested();
+                if (!secrets.TryGetValue(key, out var value)) throw new MaaInputFailure("maa_password_binding_unbound");
+                string? text = null;
+                value.Use(material => text = new string(material));
+                return text ?? throw new MaaInputFailure("maa_password_unavailable");
+            });
+            bytes = MaaCompilationBundle.Serialize(expanded, MaaCompilationBundle.MaximumBundleBytes);
+            cancellation.ThrowIfCancellationRequested();
+            var payload = new MaaSecretPayload(bytes); bytes = null;
+            return payload;
+        }
+        finally
+        {
+            foreach (var value in secrets.Values) value.Dispose();
+            if (bytes is not null) CryptographicOperations.ZeroMemory(bytes);
+        }
+    }
+}
+
+internal delegate void MaaSecretBytes(ReadOnlySpan<byte> bytes);
+
+internal sealed class MaaSecretPayload : IDisposable
+{
+    private readonly object gate = new();
+    private byte[]? bytes;
+    internal MaaSecretPayload(byte[] bytes) => this.bytes = bytes;
+
+    internal void Use(MaaSecretBytes action)
+    {
+        lock (gate)
+        {
+            ObjectDisposedException.ThrowIf(bytes is null, this);
+            action(bytes);
+        }
+    }
+
+    public void Dispose()
+    {
+        lock (gate)
+        {
+            if (bytes is not { } previous) return;
+            bytes = null; CryptographicOperations.ZeroMemory(previous);
+        }
+    }
+    public override string ToString() => "[protected-json]";
+}
+
+internal sealed class MaaDeviceController(ExecutionDeviceClient client) : IMaaController
+{
+    private ulong _features;
+    internal async Task ConfigureAsync(System.Text.Json.Nodes.JsonObject controller, CancellationToken cancellation)
+    {
+        if (MaaJson.Required(controller, "type") == "Adb")
+        {
+            var configured = await client.InvokeAsync(new() { Sequence = 1, Kind = "configure", CaptureMethod = "adb",
+                MouseMethod = "adb", KeyboardMethod = "adb" }, cancellation).ConfigureAwait(false);
+            if (!configured.Success) throw new IOException("maa_device_configuration_unavailable");
+            _features = 0; return;
+        }
+        var methods = controller["win32"]!.AsObject();
+        var capture = MaaJson.Required(methods, "screencap") switch {
+            "PrintWindow" => "printWindow", "GDI" => "gdi", "ScreenDC" => "screenDc", "FramePool" => "framePool",
+            _ => throw new MaaInputFailure("maa_controller_methods_unavailable") };
+        static string Input(string value) => value switch {
+            "SendMessage" => "sendMessage", "PostMessage" => "postMessage",
+            "SendMessageWithCursorPos" => "sendMessageWithCursorPos", "Seize" => "seize",
+            _ => throw new MaaInputFailure("maa_controller_methods_unavailable") };
+        var response = await client.InvokeAsync(new() { Sequence = 1, Kind = "configure", CaptureMethod = capture,
+            MouseMethod = Input(MaaJson.Required(methods, "mouse")), KeyboardMethod = Input(MaaJson.Required(methods, "keyboard")) }, cancellation).ConfigureAwait(false);
+        if (!response.Success) throw new IOException("maa_device_configuration_unavailable");
+        _features = 3;
+    }
+    public bool Connect(CancellationToken cancellation) => Call(new() { Sequence = 1, Kind = "connect" }, cancellation).Success;
+    public bool Connected(CancellationToken cancellation) => Call(new() { Sequence = 1, Kind = "connected" }, cancellation).Success;
+    public ulong Features(CancellationToken cancellation)
+    {
+        var response = Call(new() { Sequence = 1, Kind = "features" }, cancellation);
+        // Maa applies its configured press duration when Win32 input exposes separate down and up callbacks.
+        return response.Success && response.Features is >= 0 ? checked((ulong)response.Features.Value) | _features : throw new IOException("maa_device_features_unavailable");
+    }
+    public ReadOnlyMemory<byte> Capture(CancellationToken cancellation) => client.CaptureAsync(cancellation).GetAwaiter().GetResult();
+    public bool Click(int x, int y, CancellationToken cancellation) =>
+        Call(new() { Sequence = 1, Kind = "click", X = x, Y = y }, cancellation).Success;
+    public bool Swipe(int x1, int y1, int x2, int y2, int milliseconds, CancellationToken cancellation) =>
+        Call(new() { Sequence = 1, Kind = "swipe", X = x1, Y = y1, X2 = x2, Y2 = y2, DurationMilliseconds = milliseconds }, cancellation).Success;
+    public bool Touch(int phase, int contact, int x, int y, int pressure, CancellationToken cancellation) =>
+        Call(new() { Sequence = 1, Kind = "touch", Phase = phase, Contact = contact,
+            X = phase == 2 ? null : x, Y = phase == 2 ? null : y, Pressure = phase == 2 ? null : pressure }, cancellation).Success;
+    public bool Key(int phase, int code, CancellationToken cancellation) =>
+        Call(new() { Sequence = 1, Kind = "key", Phase = phase, KeyCode = code }, cancellation).Success;
+    public bool Text(string text, CancellationToken cancellation) => Call(new() { Sequence = 1, Kind = "text", Text = text }, cancellation).Success;
+    public bool Scroll(int dx, int dy, CancellationToken cancellation) => Call(new() { Sequence = 1, Kind = "scroll", Dx = dx, Dy = dy }, cancellation).Success;
+    public bool Move(int dx, int dy, CancellationToken cancellation) => Call(new() { Sequence = 1, Kind = "move", Dx = dx, Dy = dy }, cancellation).Success;
+    public bool Inactive(CancellationToken cancellation) => Call(new() { Sequence = 1, Kind = "inactive" }, cancellation).Success;
+    public bool StartApp(string intent, CancellationToken cancellation) => Call(new() { Sequence = 1, Kind = "startApp", Intent = intent }, cancellation).Success;
+    public bool StopApp(string intent, CancellationToken cancellation) => Call(new() { Sequence = 1, Kind = "stopApp", Intent = intent }, cancellation).Success;
+    public string? Shell(string command, long timeoutMilliseconds, CancellationToken cancellation)
+    {
+        var response = Call(new() { Sequence = 1, Kind = "shell", Command = command, TimeoutMilliseconds = timeoutMilliseconds }, cancellation);
+        return response.Success ? response.Text : null;
+    }
+    private ExecutionDeviceResponse Call(ExecutionDeviceRequest request, CancellationToken cancellation) =>
+        client.InvokeAsync(request, cancellation).GetAwaiter().GetResult();
+    public ValueTask DisposeAsync() => client.DisposeAsync();
 }

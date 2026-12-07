@@ -1,7 +1,8 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
-using System.Text;
 using System.Security.Cryptography;
+using System.Text.Json.Nodes;
+using System.Text;
 
 namespace NexusPipeline.Extensions.MaaFramework;
 
@@ -58,7 +59,7 @@ internal sealed class MaaTaskSession : IAsyncDisposable
     }
     internal async Task<IReadOnlyList<MaaNativeTaskFact>> RunAsync(IReadOnlyList<MaaSessionTask> tasks, CancellationToken cancellation)
     {
-        RequireCurrent(); var plan = MaaSessionPlan.Freeze(tasks, outputScope is not null);
+        var plan = MaaSessionPlan.Freeze(tasks, outputScope is not null);
         await GuardAsync(Start(() => RunCore(plan, cancellation), true)).ConfigureAwait(false);
         return Facts;
     }
@@ -106,7 +107,7 @@ internal sealed class MaaTaskSession : IAsyncDisposable
         }
         foreach (var path in resources)
         {
-            token.ThrowIfCancellationRequested(); RequireCurrent();
+            token.ThrowIfCancellationRequested();
             long id;
             lock (nativeGate) { ThrowStopping(); id = native.MaaResourcePostBundle(resource, MaaNativePath.Vendor(path)); if (id > 0) resourceOperations.Add(id); }
             Require(id > 0, "maa_resource_not_accepted");
@@ -114,7 +115,7 @@ internal sealed class MaaTaskSession : IAsyncDisposable
             Require(status == 3000 && native.MaaResourceLoaded(resource) != 0, "maa_resource_load_failed");
             lock (nativeGate) resourceOperations.Remove(id);
         }
-        token.ThrowIfCancellationRequested(); RequireCurrent();
+        token.ThrowIfCancellationRequested();
         lock (nativeGate)
         {
             ThrowStopping();
@@ -126,7 +127,7 @@ internal sealed class MaaTaskSession : IAsyncDisposable
         }
         Require(await WaitAsync(() => native.MaaControllerStatus(controller, connection), timer, token).ConfigureAwait(false) == 3000, "maa_connection_failed");
         Interlocked.Exchange(ref connection, 0);
-        token.ThrowIfCancellationRequested(); RequireCurrent();
+        token.ThrowIfCancellationRequested();
         lock (nativeGate)
         {
             ThrowStopping();
@@ -374,11 +375,162 @@ internal static class MaaSessionPlan
             if (!Identity(task.OccurrenceId, 120) || !Identity(task.SourceId, 120) || !Identity(task.Entry, 4096) || task.RepeatCount is < 1 or > 100 ||
                 task.CompletedRepetitions < 0 || task.CompletedRepetitions >= task.RepeatCount ||
                 task.Pipeline.Length is < 2 or > 32 * 1024 * 1024) throw new IOException("maa_session_task_invalid");
-            var bytes = task.Pipeline.ToArray(); var pipeline = MaaJson.Read(bytes); MaaPipelineGuard.CheckRoot(pipeline, outputScope);
+            var pipeline = MaaJson.Read(task.Pipeline); MaaPipelineGuard.CheckRoot(pipeline, outputScope);
             if (MaaWaitPolicy.Supports(task.Entry)) _ = MaaWaitPolicy.Parameters(task.Entry, pipeline);
-            return new MaaSessionItem(task.OccurrenceId, task.SourceId, task.Entry, new UTF8Encoding(false, true).GetString(bytes),
+            return new MaaSessionItem(task.OccurrenceId, task.SourceId, task.Entry, new UTF8Encoding(false, true).GetString(task.Pipeline.Span),
                 task.RepeatCount, task.CompletedRepetitions);
         }).ToArray();
     }
     private static bool Identity(string value, int maximum) => !string.IsNullOrWhiteSpace(value) && value.Length <= maximum && !value.Any(char.IsControl);
+}
+
+internal static class MaaPipelineGuard
+{
+    internal static void Check(JsonNode? value, bool outputScope)
+    {
+        if (value is JsonObject item)
+        {
+            if (item["action"] is { } action)
+            {
+                var type = action is JsonObject detail ? detail["type"] : action;
+                if (type is JsonValue scalar && scalar.TryGetValue<string>(out var name))
+                {
+                    if (name == "Command" || name == "Screencap" && !outputScope) throw new IOException("maa_native_action_requires_host_owner:" + name);
+                    if (name == "Screencap") MaaScreencapPolicy.Parameters(item);
+                }
+            }
+            foreach (var property in item) Check(property.Value, outputScope);
+        }
+        else if (value is JsonArray array) foreach (var child in array) Check(child, outputScope);
+    }
+    internal static void CheckRoot(JsonObject value, bool outputScope)
+    {
+        if (outputScope)
+            foreach (var row in value)
+            {
+                if (row.Value is not JsonObject node) continue;
+                var action = node["action"]; var type = action is JsonObject detail ? detail["type"] : action;
+                var inherited = type is null || type is JsonValue scalar && scalar.TryGetValue<string>(out var name) && name is "Default" or "Screencap";
+                if (inherited) { MaaScreencapPolicy.Name(row.Key); MaaScreencapPolicy.Parameters(node); }
+            }
+        Check(value, outputScope);
+    }
+    internal static void CheckResources(IReadOnlyList<string> resources, CancellationToken cancellation, bool outputScope)
+    {
+        var count = 0; long bytes = 0;
+        foreach (var resource in resources)
+        {
+            var pending = new Stack<string>(); pending.Push(resource);
+            while (pending.Count > 0)
+            {
+                var directory = MaaNativePath.Capture(pending.Pop(), true);
+                foreach (var entry in Directory.EnumerateFileSystemEntries(directory))
+                {
+                    cancellation.ThrowIfCancellationRequested(); if (++count > 32768) throw new IOException("maa_pipeline_entry_budget");
+                    var attributes = File.GetAttributes(entry);
+                    if ((attributes & FileAttributes.ReparsePoint) != 0) throw new IOException("maa_input_reparse_point");
+                    if ((attributes & FileAttributes.Directory) != 0) { pending.Push(entry); continue; }
+                    var relative = Path.GetRelativePath(resource, entry).Replace('\\', '/');
+                    var pipeline = relative.StartsWith("pipeline/", StringComparison.OrdinalIgnoreCase);
+                    var defaults = relative is "default_pipeline.json" or "default_pipeline.jsonc";
+                    if (!defaults && (!pipeline || !Path.GetExtension(entry).Equals(".json", StringComparison.OrdinalIgnoreCase) &&
+                        !Path.GetExtension(entry).Equals(".jsonc", StringComparison.OrdinalIgnoreCase))) continue;
+                    using var input = new FileStream(entry, FileMode.Open, FileAccess.Read, FileShare.Read);
+                    bytes += input.Length;
+                    if (input.Length > 32 * 1024 * 1024 || bytes > 32 * 1024 * 1024) throw new IOException("maa_pipeline_bytes_budget");
+                    using var buffer = new MemoryStream(); input.CopyTo(buffer); CheckRoot(MaaJson.Read(buffer.ToArray()), outputScope);
+                }
+            }
+        }
+    }
+}
+
+internal static class MaaScreencapPolicy
+{
+    internal static void Name(string name)
+    {
+        if (name.Length is < 1 or > 120 || name is "." or ".." || name.EndsWith('.') || name.EndsWith(' ') ||
+            name.Any(character => char.IsControl(character) || "<>:\"/\\|?*".Contains(character))) throw new IOException("maa_screencap_node_unsafe");
+    }
+    internal static void Parameters(JsonObject node)
+    {
+        var action = node["action"] as JsonObject;
+        var parameters = action?["param"] as JsonObject ?? action ?? node;
+        foreach (var value in new[] { node, parameters })
+        {
+            if (value.TryGetPropertyValue("filename", out var filename) && !Text(filename, "")) throw new IOException("maa_screencap_filename_rejected");
+            if (value.TryGetPropertyValue("format", out var format) && !Text(format, "png")) throw new IOException("maa_screencap_format_rejected");
+            if (value.TryGetPropertyValue("quality", out var quality) && (quality is not JsonValue scalar || !scalar.TryGetValue<int>(out var number) || number != 100))
+                throw new IOException("maa_screencap_quality_rejected");
+        }
+    }
+    private static bool Text(JsonNode? value, string expected) => value is JsonValue scalar && scalar.TryGetValue<string>(out var text) && text == expected;
+}
+
+internal sealed record MaaAgentLaunch(string Identifier, long TimeoutMilliseconds,
+    Func<string, CancellationToken, ValueTask<MaaProgramProcess>> Start);
+
+internal sealed class MaaAgentSession(string library,
+    IReadOnlyList<MaaAgentLaunch> launches, Action requireCurrent)
+{
+    private readonly List<(MaaAgentNative Client, MaaProgramProcess? Process)> owned = [];
+    private Task<bool>? connecting;
+    private bool started, stopped;
+
+    internal async Task StartAsync(MaaNative native, nint resource, nint controller, nint tasker, CancellationToken cancellation)
+    {
+        if (started || stopped || owned.Count != 0 || launches.Count is < 1 or > 16) throw new IOException("maa_agent_phase_invalid");
+        foreach (var launch in launches)
+        {
+            cancellation.ThrowIfCancellationRequested(); requireCurrent();
+            var client = new MaaAgentNative(native, library, launch.Identifier, launch.TimeoutMilliseconds);
+            owned.Add((client, null)); client.Bind(resource); client.RegisterSinks(resource, controller, tasker);
+            var process = await launch.Start(client.Identifier, cancellation).ConfigureAwait(false);
+            owned[^1] = (client, process);
+            process.RequireRunning();
+            connecting = Task.Run(client.Connect);
+            if (!await connecting.WaitAsync(cancellation).ConfigureAwait(false) || !client.Connected)
+                throw new IOException("maa_agent_connection_failed");
+            connecting = null; process.RequireRunning();
+        }
+        started = true;
+    }
+    internal void RequireRunning()
+    {
+        requireCurrent();
+        if (!started || stopped) throw new IOException("maa_agent_phase_invalid");
+        foreach (var item in owned)
+        {
+            item.Process!.RequireRunning();
+            if (!item.Client.Connected) throw new IOException("maa_agent_disconnected");
+        }
+    }
+    internal async Task StopAsync(TimeSpan timeout)
+    {
+        if (stopped) return;
+        var timer = Stopwatch.StartNew();
+        if (connecting is { } pending)
+        {
+            try { _ = await pending.WaitAsync(Remaining(timer, timeout)).ConfigureAwait(false); }
+            catch (Exception) when (pending.IsCompleted) { }
+            connecting = null;
+        }
+        foreach (var item in owned.AsEnumerable().Reverse())
+        {
+            item.Client.BoundStop();
+            var disconnect = Task.Run(item.Client.Disconnect);
+            await disconnect.WaitAsync(Remaining(timer, timeout)).ConfigureAwait(false);
+            if (item.Process is { } process)
+            {
+                try { _ = await process.WaitAsync(Minimum(Remaining(timer, timeout), TimeSpan.FromSeconds(1)), default, waitForFamily: true).ConfigureAwait(false); }
+                catch (TimeoutException) { await process.StopAsync(Remaining(timer, timeout)).ConfigureAwait(false); }
+                await process.DisposeAsync().ConfigureAwait(false);
+            }
+            item.Client.Dispose();
+        }
+        owned.Clear(); stopped = true;
+    }
+    private static TimeSpan Minimum(TimeSpan left, TimeSpan right) => left <= right ? left : right;
+    private static TimeSpan Remaining(Stopwatch timer, TimeSpan maximum) => maximum - timer.Elapsed is var remaining && remaining > TimeSpan.Zero
+        ? remaining : throw new TimeoutException("maa_agent_drain_unverified");
 }

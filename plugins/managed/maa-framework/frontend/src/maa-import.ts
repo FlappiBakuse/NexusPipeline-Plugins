@@ -21,7 +21,7 @@ export class MaaImport {
       const tray = panel.drafts.child('import').retain<{ restored?: ImportDraft; capture?: () => ImportDraft }>('tray:ordinary', () => ({}));
       const state = { kind: 'mxu', path: '', instance: '', mode: 'new' as ImportDraft['mode'],
         generation: 0, initialized: !!tray.restored,
-        pending: undefined as { profile?: MaaProfile; details: unknown; key: string } | undefined, ...tray.restored };
+        preview: undefined as { profile: MaaProfile; version: number } | undefined, ...tray.restored };
       delete tray.restored;
       tray.capture = () => ({ kind: state.kind, path: state.path, instance: state.instance, mode: state.mode });
       return state;
@@ -34,7 +34,7 @@ export class MaaImport {
     this.state.initialized = true;
   }
   invalidate(): void {
-    this.state.pending = undefined;
+    this.state.preview = undefined;
   }
 
   draw(panel: Panel, parent: HTMLElement, editor: MaaEditorState): void {
@@ -49,7 +49,7 @@ export class MaaImport {
     }, 'text');
     const changed = () => {
       this.state.generation++;
-      this.state.pending = undefined;
+      this.invalidate();
       this.output.textContent = '';
     };
     field(panel, parent, '导入源相对路径（只读）', this.state.path, (value) => {
@@ -93,41 +93,29 @@ export class MaaImport {
       );
   }
 
-  private key(): string {
-    return JSON.stringify([this.state.kind, this.state.path, this.state.instance, this.state.mode]);
-  }
-
   async preview(): Promise<void> {
     this.check();
-    const version = this.version(),
-      generation = ++this.state.generation,
-      key = this.key();
-    const [kind, path, instance] = [this.state.kind, this.state.path, this.state.instance];
-    this.state.pending = undefined;
+    const version = this.version(), generation = ++this.state.generation;
+    const { kind, path, instance } = this.state;
+    this.invalidate();
     const result = await this.ports.previewImport(kind, path, instance, this.panel.signal);
-    if (this.current(version) && generation === this.state.generation && key === this.key()) {
-      this.state.pending = { ...result, key };
+    if (this.current(version) && generation === this.state.generation) {
+      if (result.profile) this.state.preview = { profile: result.profile, version };
       this.output.textContent = JSON.stringify(result.details, null, 2);
     }
   }
 
   async apply(): Promise<void> {
     this.check();
-    if (!this.state.pending?.profile || this.state.pending.key !== this.key()) throw Error('请先预览当前导入选择');
-    const candidate = this.state.pending,
-      previous = JSON.stringify(this.profile());
+    const candidate = this.state.preview;
+    if (!candidate) throw Error('请先预览当前导入选择');
     if (!(await confirm(this.panel, this.panel.t('将此映射载入草稿？源配置不会写入。'), 'neutral', '确认'))) return;
-    if (
-      !this.panel.alive() ||
-      candidate !== this.state.pending ||
-      candidate.key !== this.key() ||
-      previous !== JSON.stringify(this.profile())
-    )
+    if (candidate !== this.state.preview || !this.current(candidate.version))
       throw Error('请先预览当前导入选择');
     const target = this.profile();
     if (this.state.mode === 'overwrite' && !target.revision)
       throw Error('覆盖导入需要已保存配置修订，不能覆盖未知目标');
-    const profile = structuredClone(candidate.profile!);
+    const profile = structuredClone(candidate.profile);
     profile.profileId = this.state.mode === 'new' ? createIdentity() : target.profileId;
     profile.revision = this.state.mode === 'new' ? '' : target.revision;
     this.applyProfile(profile);

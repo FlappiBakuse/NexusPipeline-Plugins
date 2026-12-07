@@ -28,7 +28,7 @@
 扩展激活仅注册 `IProjectCompiler`（`compilerId="project"`，任务会话归独立 worker）。`MaaProjectCompiler` 通过 `ISelectedSource` 有界读取（128 文件 / 8 MiB / 32 MiB / 128 目录 / 4,096 成员），支持 `MaaProfileDraft` 应用明确编辑与预设并保留未编辑进度与继承关系。
 
 - **私有编译闭包（`MaaCompilationBundle`）**：将完整 PI 页图、导入 profile（含 `SourceSnapshot`、每行 `Origin`/`Inheritance` 与 `configurationBindings`）、来源读集与语义计划绑定为闭合无孤儿资产图（总计 ≤ 32 MiB，超限拒绝，不截断也不抬高 Jint 限额）；执行 JSON 上限 262,144 字节，以精确 JSON pointer/SHA 引用大 artifact（例如 2,360,901 字节的单文件 `DeliveryJobs` 不直接进入 raw Jint）。`ResourceTrees` 按语义顺序去重声明最多 8 个相对只读资源目录（编译仅观察资源根和 pipeline 的直接成员）。`Compile` 启动前严格核对 `ISelectedSource.Configurations` 实际保存 mount（包括 MFA `appsettings`/全局配置与 CFA `multi_config`），不回退未保存磁盘文件，元数据变化或同字节不同修订均拒绝。业务设置阻断执行时返回 `CanExecute=false` 与 `blockingDiagnostics` 同时保留完整只读资产（源码/身份/预算错误则直接拒绝）。MFA 原生无 ID 的局部 `TaskItems` 使用内部冻结 index 映射（继承/缺失/默认任务须先 materialize 再重发现）。
-- **公开浏览器投影（`PreviewIndex="editor-index"`）**：公开子图仅含 `editor-index` 与可达 `editor-page-<sha>`（每页 ≤ 64 KiB，index ≤ 512 KiB，绝不引用 `Artifact`），保留已知编辑 schema、受支持选项、翻译文本、occurrence 身份与脱敏后的阻断诊断，严格隔离 `SourceSnapshot`、原始 pipeline、Agent/exec 参数、密码默认值与未知敏感扩展。生产绑定表面与脚本表面共用 `MaaEditor`（脚本表面独立授权、不借用绑定也不提供秘密写入），草稿与秘密均经 SDK 草稿作用域管理，丢回执自动核对原操作，普通保存可按冻结预览重试，受保护保存经「完成 Maa 配置保存」显式授权恢复。
+- **公开浏览器投影（`PreviewIndex="editor-index"`）**：512 KiB 以内的编辑 JSON 直接由索引承载。更大的 JSON 经索引声明的有序资产传输，每项为 ≤ 64 KiB 的 JSON 字符串，包含按 Base64 封装的 UTF-8 片段。投影保留编辑 schema、受支持选项、翻译文本、occurrence 身份与脱敏诊断，隔离 `SourceSnapshot`、原始 pipeline、Agent/exec 参数、密码默认值与未知敏感扩展。绑定和脚本共用 `MaaEditor`，脚本采用自己的授权。草稿和秘密由 SDK 草稿作用域管理，保存通过项目端口以修订号提交。
 
 - **首次读取绑定项目**：选择发现的来源后，「读取项目」与「只读执行预览」可在保存用户配置前显示任务与编译诊断。此时 Host 只收到可公开的编辑资产，保存与执行继续核对已保存的配置挂载。
 
