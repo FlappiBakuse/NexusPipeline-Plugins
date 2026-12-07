@@ -34,7 +34,7 @@ OkNTE 日常参数、BAAH 日志匹配规则与其他上游独立依据集中维
 
 MaaEnd 与 MaaStellaSora 专项直接调用用户本机已安装的上游程序，保持纯数据包形态（仅含 manifest、adapter、随包说明与本地化词典，无 DLL、worker、原生运行库或浏览器模块），也不依赖通用 MaaFramework 驱动插件。
 
-- 账号配置通过 Host 保存的快照管理，`interface` / `import` / `locale` 等只读资料按声明闭包冻结，与配置交换相互隔离。
+- 账号配置通过 Host 保存的快照管理。`interface`、`import` 和 `locale` 等资料按 `extension.json` 声明冻结，适配器装配时由同一声明生成只读来源清单。
 - 任务列表保留原始顺序、选项、自定义名称与未知原值：未知禁用项保留，未知启用项的诊断与重试限制遵循各插件自身实现。
 - 日志观察严格核对 `source`、`epoch`、`sequence` 与最终排空，真实进程与恢复事实归 Host；原生配置编辑沿用 Host 配置事务的启停、采集与还原闭环。各插件细节见对应项目页，专项与通用直驱的验证归属见[Maa 覆盖归属](../reference/maa-coverage.md)。
 
