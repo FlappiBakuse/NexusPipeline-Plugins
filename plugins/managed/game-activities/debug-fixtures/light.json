@@ -1,0 +1,121 @@
+{
+  "format": "nexus.extension.debug-fixtures",
+  "version": 1,
+  "extensionId": "game-activities",
+  "documents": [
+    {
+      "name": "settings",
+      "content": {
+        "formatVersion": 1,
+        "selectedGames": ["blue-archive", "genshin-impact", "neverness-to-everness"],
+        "gameOrder": ["blue-archive", "genshin-impact", "neverness-to-everness", "arknights-endfield", "stella-sora", "honkai-star-rail", "wuthering-waves", "zenless-zone-zero"],
+        "progressions": {
+          "blue-archive": "cn",
+          "neverness-to-everness": "global"
+        },
+        "rotationSeconds": 30,
+        "pauseOnInteraction": true
+      }
+    },
+    {
+      "name": "feed-ba-cn",
+      "content": {
+        "formatVersion": 1,
+        "feedId": "blue-archive/cn",
+        "content": {
+          "feedId": "blue-archive/cn",
+          "snapshotId": "93baf30f3ef00f26c348ab0af5ce0967635e452ed612b60816f6ebd2b2ff4481",
+          "overview": {"title": "Blue Archive winter preview", "number": "1.0", "start": {"instantUtc": "2026-12-01T00:00:00+00:00", "rawValue": "2026-12-01T00:00:00Z", "timeBasis": "explicit", "sourceZone": null}, "end": {"instantUtc": "2027-01-10T00:00:00+00:00", "rawValue": "2027-01-10T00:00:00Z", "timeBasis": "explicit", "sourceZone": null}, "coverUrl": "https://resource.starrailassistant.top/nexus-debug/ba-cn.png"},
+          "events": [
+            {"id": "b0c2d56c131c234c50cf1285c74c35e14c13e26c4af27f63955efe8b9ae1768b", "title": "Blue Archive - Countdown 1", "summary": "Synthetic offline activity preview.", "kind": "challenge", "start": {"instantUtc": "2026-12-09T00:00:00+00:00", "rawValue": "2026-12-09T00:00:00Z", "timeBasis": "explicit", "sourceZone": null}, "playEnd": {"instantUtc": "2026-12-20T00:00:00+00:00", "rawValue": "2026-12-20T00:00:00Z", "timeBasis": "explicit", "sourceZone": null}, "coverUrl": "https://resource.starrailassistant.top/nexus-debug/ba-cn.png"},
+            {"id": "17cc09a9a142ef8570cac11ddf0086898ff0c3b01f8aeddff8f0bc6a7ef0b1a7", "title": "Blue Archive - In Progress 2", "summary": "Synthetic offline activity preview.", "kind": "story", "start": {"instantUtc": "2026-12-01T00:00:00+00:00", "rawValue": "2026-12-01T00:00:00Z", "timeBasis": "explicit", "sourceZone": null}, "playEnd": {"instantUtc": "2026-12-28T00:00:00+00:00", "rawValue": "2026-12-28T00:00:00Z", "timeBasis": "explicit", "sourceZone": null}, "coverUrl": "https://resource.starrailassistant.top/nexus-debug/ba-cn.png"},
+            {"id": "d69b05837612980735fbed369aa53f3b211c507c31610b0ad60d6049c8e99229", "title": "Blue Archive - Ending Soon 3", "summary": "Synthetic offline activity preview.", "kind": "challenge", "start": {"instantUtc": "2026-12-03T00:00:00+00:00", "rawValue": "2026-12-03T00:00:00Z", "timeBasis": "explicit", "sourceZone": null}, "playEnd": {"instantUtc": "2026-12-07T23:59:00+00:00", "rawValue": "2026-12-07T23:59:00Z", "timeBasis": "explicit", "sourceZone": null}, "coverUrl": "https://resource.starrailassistant.top/nexus-debug/ba-cn.png"},
+            {"id": "5a40494c4e499ef330e9514bc07f7b20f6d1b2ade3755c98c3eb11be8978cbf5", "title": "Blue Archive - Archived 4", "summary": "Synthetic offline activity preview.", "kind": "story", "start": {"instantUtc": "2026-11-21T00:00:00+00:00", "rawValue": "2026-11-21T00:00:00Z", "timeBasis": "explicit", "sourceZone": null}, "playEnd": {"instantUtc": "2026-12-04T00:00:00+00:00", "rawValue": "2026-12-04T00:00:00Z", "timeBasis": "explicit", "sourceZone": null}, "coverUrl": "https://resource.starrailassistant.top/nexus-debug/ba-cn.png"}
+          ]
+        },
+        "lastGoodAt": "2026-12-07T00:00:00Z",
+        "lastCheckedAt": "2026-12-07T00:00:00Z",
+        "nextCheckAt": "2099-01-01T00:00:00Z",
+        "failureCount": 0,
+        "diagnostics": [],
+        "boundaryChecks": {}
+      }
+    },
+    {
+      "name": "feed-ys",
+      "content": {
+        "formatVersion": 1,
+        "feedId": "genshin-impact/default",
+        "content": {
+          "feedId": "genshin-impact/default",
+          "snapshotId": "b020e598b4a0683c83b005c2c3f61eb3a14da1aa55d1cb21750afa403ac10b5e",
+          "overview": {"title": "Genshin Impact winter preview", "number": "1.0", "start": {"instantUtc": "2026-12-01T00:00:00+00:00", "rawValue": "2026-12-01T00:00:00Z", "timeBasis": "explicit", "sourceZone": null}, "end": {"instantUtc": "2027-01-10T00:00:00+00:00", "rawValue": "2027-01-10T00:00:00Z", "timeBasis": "explicit", "sourceZone": null}, "coverUrl": "https://resource.starrailassistant.top/nexus-debug/ys.png"},
+          "events": [
+            {"id": "f0dedb17758ef3d27f7914b970b1482bf4d5fdc37bd32d43e079ca17656a354f", "title": "Genshin Impact - Countdown 1", "summary": "Synthetic offline activity preview.", "kind": "challenge", "start": {"instantUtc": "2026-12-09T00:00:00+00:00", "rawValue": "2026-12-09T00:00:00Z", "timeBasis": "explicit", "sourceZone": null}, "playEnd": {"instantUtc": "2026-12-20T00:00:00+00:00", "rawValue": "2026-12-20T00:00:00Z", "timeBasis": "explicit", "sourceZone": null}, "coverUrl": "https://resource.starrailassistant.top/nexus-debug/ys.png"},
+            {"id": "ce28eaba88885476acf570abb3f9a21e5f3b01e63bc4868357ca7d7e00fa1194", "title": "Genshin Impact - In Progress 2", "summary": "Synthetic offline activity preview.", "kind": "story", "start": {"instantUtc": "2026-12-01T00:00:00+00:00", "rawValue": "2026-12-01T00:00:00Z", "timeBasis": "explicit", "sourceZone": null}, "playEnd": {"instantUtc": "2026-12-28T00:00:00+00:00", "rawValue": "2026-12-28T00:00:00Z", "timeBasis": "explicit", "sourceZone": null}, "coverUrl": "https://resource.starrailassistant.top/nexus-debug/ys.png"},
+            {"id": "795a0ca216be7e80a463fd1139e2c3b4669078efbf59f60835758300d9780dda", "title": "Genshin Impact - Ending Soon 3", "summary": "Synthetic offline activity preview.", "kind": "challenge", "start": {"instantUtc": "2026-12-03T00:00:00+00:00", "rawValue": "2026-12-03T00:00:00Z", "timeBasis": "explicit", "sourceZone": null}, "playEnd": {"instantUtc": "2026-12-07T23:59:00+00:00", "rawValue": "2026-12-07T23:59:00Z", "timeBasis": "explicit", "sourceZone": null}, "coverUrl": "https://resource.starrailassistant.top/nexus-debug/ys.png"},
+            {"id": "32b53249f3ed4b702010e336fe6072fc1b8116000fa0c93a21beec37a1211e93", "title": "Genshin Impact - Archived 4", "summary": "Synthetic offline activity preview.", "kind": "story", "start": {"instantUtc": "2026-11-21T00:00:00+00:00", "rawValue": "2026-11-21T00:00:00Z", "timeBasis": "explicit", "sourceZone": null}, "playEnd": {"instantUtc": "2026-12-04T00:00:00+00:00", "rawValue": "2026-12-04T00:00:00Z", "timeBasis": "explicit", "sourceZone": null}, "coverUrl": "https://resource.starrailassistant.top/nexus-debug/ys.png"}
+          ]
+        },
+        "lastGoodAt": "2026-12-07T00:00:00Z",
+        "lastCheckedAt": "2026-12-07T00:00:00Z",
+        "nextCheckAt": "2099-01-01T00:00:00Z",
+        "failureCount": 0,
+        "diagnostics": [],
+        "boundaryChecks": {}
+      }
+    },
+    {
+      "name": "feed-nte-en-us",
+      "content": {
+        "formatVersion": 1,
+        "feedId": "neverness-to-everness/global",
+        "content": {
+          "feedId": "neverness-to-everness/global",
+          "snapshotId": "46d4c7a2581744cdb97308c3d142cd4b89e55663605854a674f94cb7c0988116",
+          "overview": {"title": "Neverness to Everness winter preview", "number": "1.0", "start": {"instantUtc": "2026-12-01T00:00:00+00:00", "rawValue": "2026-12-01T00:00:00Z", "timeBasis": "explicit", "sourceZone": null}, "end": {"instantUtc": "2027-01-10T00:00:00+00:00", "rawValue": "2027-01-10T00:00:00Z", "timeBasis": "explicit", "sourceZone": null}, "coverUrl": "https://resource.starrailassistant.top/nexus-debug/nte-en-us.png"},
+          "events": [
+            {"id": "498e270c5bb61868a563317d825e61f58a4642ca64715acb41e361ecd703aa06", "title": "Neverness to Everness - Countdown 1", "summary": "Synthetic offline activity preview.", "kind": "challenge", "start": {"instantUtc": "2026-12-09T00:00:00+00:00", "rawValue": "2026-12-09T00:00:00Z", "timeBasis": "explicit", "sourceZone": null}, "playEnd": {"instantUtc": "2026-12-20T00:00:00+00:00", "rawValue": "2026-12-20T00:00:00Z", "timeBasis": "explicit", "sourceZone": null}, "coverUrl": "https://resource.starrailassistant.top/nexus-debug/nte-en-us.png"},
+            {"id": "eb095e1c0f4dc6b447633dbcd3bd17494df370689861c0567574ce4009c51801", "title": "Neverness to Everness - In Progress 2", "summary": "Synthetic offline activity preview.", "kind": "story", "start": {"instantUtc": "2026-12-01T00:00:00+00:00", "rawValue": "2026-12-01T00:00:00Z", "timeBasis": "explicit", "sourceZone": null}, "playEnd": {"instantUtc": "2026-12-28T00:00:00+00:00", "rawValue": "2026-12-28T00:00:00Z", "timeBasis": "explicit", "sourceZone": null}, "coverUrl": "https://resource.starrailassistant.top/nexus-debug/nte-en-us.png"},
+            {"id": "2afcfd0ff3f8c562f0eab541d94d31c7e80bb2d1789632b0e683abe4c9feaed4", "title": "Neverness to Everness - Ending Soon 3", "summary": "Synthetic offline activity preview.", "kind": "challenge", "start": {"instantUtc": "2026-12-03T00:00:00+00:00", "rawValue": "2026-12-03T00:00:00Z", "timeBasis": "explicit", "sourceZone": null}, "playEnd": {"instantUtc": "2026-12-07T23:59:00+00:00", "rawValue": "2026-12-07T23:59:00Z", "timeBasis": "explicit", "sourceZone": null}, "coverUrl": "https://resource.starrailassistant.top/nexus-debug/nte-en-us.png"},
+            {"id": "0b629960e7ba529cef92336f6c8c5537ca2687cc9b4695b4c59781156c45c06b", "title": "Neverness to Everness - Archived 4", "summary": "Synthetic offline activity preview.", "kind": "story", "start": {"instantUtc": "2026-11-21T00:00:00+00:00", "rawValue": "2026-11-21T00:00:00Z", "timeBasis": "explicit", "sourceZone": null}, "playEnd": {"instantUtc": "2026-12-04T00:00:00+00:00", "rawValue": "2026-12-04T00:00:00Z", "timeBasis": "explicit", "sourceZone": null}, "coverUrl": "https://resource.starrailassistant.top/nexus-debug/nte-en-us.png"}
+          ]
+        },
+        "lastGoodAt": "2026-12-07T00:00:00Z",
+        "lastCheckedAt": "2026-12-07T00:00:00Z",
+        "nextCheckAt": "2099-01-01T00:00:00Z",
+        "failureCount": 0,
+        "diagnostics": [],
+        "boundaryChecks": {}
+      }
+    },
+    {
+      "name": "cover-cache",
+      "content": {
+        "formatVersion": 1,
+        "entries": [
+          {"coverId": "fe9623470004332744d4eaf3debdfb2a6fc5aa463970c8115ae49f4c36a87c8e", "imageId": "e9ab3c239058d5cb270a46a0dbe79dc1af4e150c0aa031058e1e5778212b41c0", "sizeBytes": 80},
+          {"coverId": "a50e5cc06aab004de7ba75de7a720995aa6f19f43f5de11568cca3b1d177c2e0", "imageId": "76ae5139e642a38a5b83c5a1a35008697815e77d398accdddcac961ab45835f8", "sizeBytes": 80},
+          {"coverId": "cdc3e88640e4e31cf6e0a45a1e604123bc24889caf252c4709d63587bd66323a", "imageId": "4c389fb83c0eac275c7cfe4d7e4d13a926f48634dbf5457d52a0d6e5193bb4a7", "sizeBytes": 80}
+        ]
+      }
+    }
+  ],
+  "images": [
+    {
+      "assetId": "e9ab3c239058d5cb270a46a0dbe79dc1af4e150c0aa031058e1e5778212b41c0",
+      "contentType": "image/png",
+      "file": "images/ba-cn.png"
+    },
+    {
+      "assetId": "76ae5139e642a38a5b83c5a1a35008697815e77d398accdddcac961ab45835f8",
+      "contentType": "image/png",
+      "file": "images/ys.png"
+    },
+    {
+      "assetId": "4c389fb83c0eac275c7cfe4d7e4d13a926f48634dbf5457d52a0d6e5193bb4a7",
+      "contentType": "image/png",
+      "file": "images/nte-en-us.png"
+    }
+  ]
+}

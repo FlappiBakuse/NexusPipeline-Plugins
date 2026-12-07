@@ -14,6 +14,7 @@ await ModelCases.SourceFieldsAsync(Run, fixtures);
 if (args.Length == 2)
 {
     await ModelCases.RunAsync(Run);
+    await DebugFixtureCases.RunAsync(Run);
     await CoordinatorCases.RunAsync(Run);
     await SdkCases.RunAsync(Run);
 }

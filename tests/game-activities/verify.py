@@ -18,6 +18,7 @@ def main():
     fixtures = tests / "fixtures"
     files = [*root.joinpath("plugins/managed/game-activities/src").rglob("*.cs"), *tests.rglob("*.cs"),
              *fixtures.glob("*.json"), Path(__file__)]
+    files.extend(path for path in (root / "plugins/managed/game-activities/debug-fixtures").rglob("*") if path.is_file())
     scenarios = [("fixtures", [str(fixtures)])]
     if args.source_fields:
         source = args.source_fields.resolve(strict=True)
