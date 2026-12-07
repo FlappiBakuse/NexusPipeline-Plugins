@@ -33,7 +33,7 @@ export function activityDetailReads(ports: ActivityPorts, feed: ActivityFeed, re
       const result = await ports.readFeed(feed.id, signal);
       signal.throwIfAborted();
       if (result.revision < revision) throw new Error('activity_feed_identity_invalid');
-      return result.feed;
+      return { ...result.feed, events: result.feed.events ?? [] };
     })().catch(error => { detail = undefined; throw error; });
   }
 
@@ -45,9 +45,7 @@ export function activityDetailReads(ports: ActivityPorts, feed: ActivityFeed, re
       const cached = prepared?.id === id ? await prepared.blob : undefined;
       signal.throwIfAborted();
       if (cached) return cached;
-      const candidate = await ports.readCover(id, signal);
-      signal.throwIfAborted();
-      const blob = await boundedImage(candidate, 8 * 1024 * 1024);
+      const blob = await boundedImage(await ports.readCover(id, signal), 8 * 1024 * 1024);
       signal.throwIfAborted();
       return blob;
     })();

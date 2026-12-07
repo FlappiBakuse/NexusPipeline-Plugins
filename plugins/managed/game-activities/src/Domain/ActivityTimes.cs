@@ -27,7 +27,8 @@ internal static class ActivityTimes
         return new(instant.ToUniversalTime(), raw, explicitOffset ? "explicit" : "source-default",
             explicitOffset ? null : fallback == 480 ? "UTC+8" : "UTC" + suffix);
     }
-    internal static string Hash(string value) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
+    internal static string Hash(string value) => Hash(Encoding.UTF8.GetBytes(value));
+    internal static string Hash(ReadOnlySpan<byte> value) => Convert.ToHexStringLower(SHA256.HashData(value));
     private static readonly TimeSpan BoundaryWindow = TimeSpan.FromMinutes(15);
 
     private static IEnumerable<(string Key, DateTimeOffset Due)> Boundaries(ActivitySource source, ActivityCache cache, DateTimeOffset now)

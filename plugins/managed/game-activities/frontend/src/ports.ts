@@ -82,28 +82,24 @@ export interface ActivityPorts {
 
 export function transportPorts(transport: FrontendTransport): ActivityPorts {
   const invalidations = transportInvalidations(transport);
-  const decode = (state: ActivityState): ActivityState =>
-    ({ ...state, feeds: state.feeds.map(feed => ({ ...feed, events: feed.events ?? [] })) });
   const readImage = async (operation: string, id: string, signal: AbortSignal): Promise<Blob> => {
     const image = await transport.image(operation, id, signal);
     try { return image.blob.slice(0, image.blob.size, image.blob.type); }
     finally { image.release(); }
   };
-  const readState = async (signal: AbortSignal): Promise<ActivityState> => {
-    const value = await transport.invoke('read-state', {}, signal);
-    signal.throwIfAborted(); return decode(value as ActivityState);
+  const read = async <T>(operation: string, input: object, signal: AbortSignal, id?: string): Promise<T> => {
+    const value = await transport.invoke(operation, input, signal, id);
+    signal.throwIfAborted();
+    return value as T;
   };
+  const readState = (signal: AbortSignal) => read<ActivityState>('read-state', {}, signal);
 
   return {
     readState,
     async readSettingsResult(operationId, signal) {
-      const result = await transport.invoke('read-settings-result', { operationId }, signal) as { operationId: string; committed: boolean };
-      return result.committed;
+      return (await read<{ committed: boolean }>('read-settings-result', { operationId }, signal)).committed;
     },
-    async readFeed(feedId, signal) {
-      const result = await transport.invoke('read-feed', { feedId }, signal) as { revision: number; feed: ActivityFeed };
-      return { revision: result.revision, feed: { ...result.feed, events: result.feed.events ?? [] } };
-    },
+    readFeed: (feedId, signal) => read('read-feed', { feedId }, signal),
     readCachedCover: (id, signal) => readImage('read-cached-cover', id, signal),
     async saveSettings(state, signal, id?: string) {
       if (id === undefined) id = createIdentity();
@@ -117,14 +113,10 @@ export function transportPorts(transport: FrontendTransport): ActivityPorts {
         formatVersion: 1, selectedGames: selected, gameOrder: state.gameOrder,
         progressions: state.progressions, rotationSeconds: state.rotationSeconds, pauseOnInteraction: true
       } }, signal, id);
-      try { signal.throwIfAborted(); return decode(result as ActivityState); }
+      try { signal.throwIfAborted(); return result as ActivityState; }
       catch (error) { throw Object.assign(error instanceof Error ? error : new Error('activity_save_outcome_unknown'), { uncertain: true }); }
     },
-    refreshAll: signal => invalidations.useReply(async () => {
-      const value = await transport.invoke('refresh-all', {}, signal, createIdentity());
-      signal.throwIfAborted();
-      return decode(value as ActivityState);
-    }),
+    refreshAll: signal => invalidations.useReply(() => read('refresh-all', {}, signal, createIdentity())),
     readCover: (id, signal) => readImage('read-cover', id, signal),
     subscribe: (listener, readFailed) => subscribeState(invalidations.subscribe, readState, listener, readFailed)
   };

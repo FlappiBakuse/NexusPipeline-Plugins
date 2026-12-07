@@ -35,14 +35,4 @@ internal static class ActivityJson
     internal static byte[] Bytes<T>(T value) => JsonSerializer.SerializeToUtf8Bytes(value, Options);
     internal static T Read<T>(ReadOnlyMemory<byte> bytes) =>
         JsonSerializer.Deserialize<T>(bytes.Span, Options) ?? throw new ActivityFailure("activity_document_invalid", retryAfter: null);
-    internal static void RequireUnique(JsonElement value)
-    {
-        if (value.ValueKind == JsonValueKind.Object)
-        {
-            var names = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var property in value.EnumerateObject())
-            { if (!names.Add(property.Name)) throw new ActivityFailure("activity_duplicate_json_property", retryAfter: null); RequireUnique(property.Value); }
-        }
-        else if (value.ValueKind == JsonValueKind.Array) foreach (var item in value.EnumerateArray()) RequireUnique(item);
-    }
 }

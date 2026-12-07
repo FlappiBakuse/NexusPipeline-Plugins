@@ -25,6 +25,7 @@ internal sealed record ActivityRefreshControl
 internal sealed class ActivityRefreshOperation
 {
     internal string Status { get; set; } = "running";
+    internal int Active { get; set; }
     internal int Checked { get; set; }
     internal int Changed { get; set; }
     internal int Failed { get; set; }

@@ -22,9 +22,8 @@ internal static class SraFeed
     internal static ParsedActivityContent Parse(ActivitySource source, ReadOnlyMemory<byte> bytes)
     {
         if (bytes.Length is < 1 or > 4194304) throw new ActivityFailure("activity_source_size_invalid", retryAfter: null);
-        using var document = JsonDocument.Parse(bytes, new() { MaxDepth = 32 });
+        using var document = JsonDocument.Parse(bytes, new() { MaxDepth = 32, AllowDuplicateProperties = false });
         var root = document.RootElement;
-        ActivityJson.RequireUnique(root);
         if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("activities", out var list) ||
             list.ValueKind != JsonValueKind.Array || list.GetArrayLength() > 250) throw new ActivityFailure("activity_source_shape_invalid", retryAfter: null);
         var title = Text(root, "versionName", 512) ?? ""; var version = Text(root, "version", 128);
@@ -47,6 +46,6 @@ internal static class SraFeed
         var content = new ActivityContent(source.Id, "", overview, events.ToArray());
         var encoded = ActivityJson.Bytes(content);
         if (encoded.Length > 850000) throw new ActivityFailure("activity_normalized_feed_too_large", retryAfter: null);
-        return new(content with { SnapshotId = ActivityTimes.Hash(System.Text.Encoding.UTF8.GetString(encoded)) }, diagnostics.ToArray());
+        return new(content with { SnapshotId = ActivityTimes.Hash(encoded) }, diagnostics.ToArray());
     }
 }

@@ -120,7 +120,7 @@ internal sealed class ActivityCoordinator(IActivityDocuments documents, IActivit
         }
         selection.Cancel();
         selection.Dispose();
-        selection = new();
+        selection = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
         settings = value;
         settingsRevision = documentRevision;
         operation = null;
@@ -145,50 +145,34 @@ internal sealed class ActivityCoordinator(IActivityDocuments documents, IActivit
 
     private void QueueRefresh(ActivitySource[] sources)
     {
-        var refresh = operation;
-        if (refresh?.Status == "running")
+        if (operation?.Status != "running")
         {
-            foreach (var source in sources)
-                if (refresh.FeedIds.Add(source.Id)) refresh.Pending.Enqueue(source);
-            return;
+            operation = new();
+            revision++;
+            Notify();
         }
-        operation = refresh = new();
         foreach (var source in sources)
-        {
-            refresh.FeedIds.Add(source.Id);
-            refresh.Pending.Enqueue(source);
-        }
-        revision++;
-        var token = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token, selection.Token);
-        workers.RemoveAll(task => task.IsCompleted);
-        workers.Add(Background(() => FetchAsync(refresh, token)));
-        Notify();
+            if (operation.FeedIds.Add(source.Id)) operation.Pending.Enqueue(source);
+        Dispatch(operation);
     }
 
-    private async Task FetchAsync(ActivityRefreshOperation refresh, CancellationTokenSource cancellation)
+    private void Dispatch(ActivityRefreshOperation refresh)
     {
-        using var owned = cancellation;
-        var token = cancellation.Token;
-        try
+        var token = selection.Token;
+        workers.RemoveAll(task => task.IsCompleted);
+        while (refresh.Active < 4 && refresh.Pending.TryDequeue(out var source))
         {
-            while (true)
-            {
-                var batch = await Locked(() => {
-                    var sources = refresh.Pending.Take(4).ToArray();
-                    foreach (var source in sources) refresh.Pending.Dequeue();
-                    if (sources.Length == 0)
-                    {
-                        refresh.Status = refresh.Failed == 0 ? "succeeded" : refresh.Failed == refresh.Checked ? "failed" : "partial";
-                        revision++;
-                        Notify();
-                    }
-                    return Task.FromResult(sources);
-                }, token);
-                if (batch.Length == 0) return;
-                await Task.WhenAll(batch.Select(source => FetchFeedAsync(refresh, source, token)));
-            }
+            var current = source;
+            refresh.Active++;
+            workers.Add(Background(async () => {
+                try { await FetchFeedAsync(refresh, current, token); }
+                catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+            }));
         }
-        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        if (refresh.Active != 0) return;
+        refresh.Status = refresh.Failed == 0 ? "succeeded" : refresh.Failed == refresh.Checked ? "failed" : "partial";
+        revision++;
+        Notify();
     }
 
     private async Task FetchFeedAsync(ActivityRefreshOperation refresh, ActivitySource source, CancellationToken token)
@@ -250,6 +234,8 @@ internal sealed class ActivityCoordinator(IActivityDocuments documents, IActivit
                 catch (Exception lookup) when (!token.IsCancellationRequested && lookup is not OutOfMemoryException) { Report(lookup); }
             }
             revision++;
+            refresh.Active--;
+            Dispatch(refresh);
         }, token);
     }
 
@@ -388,6 +374,7 @@ internal sealed class ActivityCoordinator(IActivityDocuments documents, IActivit
     public async ValueTask DisposeAsync()
     {
         lifetime.Cancel();
+        selection.Cancel();
         try { if (initialization is not null) await initialization; }
         catch (OperationCanceledException) { }
         if (scheduler is not null) await scheduler;
