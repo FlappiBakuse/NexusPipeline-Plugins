@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { createHash } from 'node:crypto';
-import { spawnSync } from 'node:child_process';
+import { assembleProbe } from './adapter-probe.mjs';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -17,14 +17,9 @@ const scripts = new Map(), adapters = [], results = [];
 let preparationError;
 try {
   for (const id of ['baah', 'bettergi', 'march7th', 'oknte', 'okww', 'zzzonedragon', 'maaend', 'maas', 'maa-framework']) {
-    const directory = path.join(output, id);
-    const assembly = spawnSync(process.env.NEXUS_TEST_PYTHON_EXE || 'python', ['-B',
-      path.join(root, 'tests/specialized/assemble.py'), root, id, directory], { encoding: 'utf8', timeout: 30000 });
-    if (assembly.status !== 0) throw Error(id + ': ' + (assembly.error || assembly.stderr || assembly.stdout));
-    const script = fs.readFileSync(path.join(directory, 'adapter.js'));
-    scripts.set(id, new vm.Script(script.toString('utf8'), { filename: id + '/adapter.js' }));
-    adapters.push({ extensionId: id, adapterSha256: createHash('sha256').update(script).digest('hex'),
-      sourceInputs: JSON.parse(assembly.stdout).records });
+    const { program, ...identity } = assembleProbe(root, id, path.join(output, id));
+    scripts.set(id, program);
+    adapters.push({ extensionId: id, ...identity });
   }
 } catch (error) {
   preparationError = String(error);
@@ -138,6 +133,16 @@ test('March7th uses launcher and requires separate worker', () => {
   assert.equal(discover('march7th', files, 'edit').editor.executable, 'March7th Launcher.exe');
   delete files['March7th Assistant.exe']; assert.equal(discover('march7th', files).candidates.length, 0);
 });
+function okInstallation(app, version, origin, sourcePaths, configPaths) {
+  const layout = 'data/apps/' + app + '/';
+  const appJson = { installed: true, current_version: version, current_profile: 'China',
+    profiles: [{ name: 'China', main_script: 'main.py', git_url: 'https://cnb.cool/' + origin }] };
+  const files = { [app + '.exe']: '', [layout + 'app.json']: JSON.stringify(appJson),
+    ...Object.fromEntries(configPaths.map(file => [file, '{}'])) };
+  for (const path of sourcePaths) for (const directory of ['working/', 'repo/']) files[layout + directory + path] = 'verified assignment';
+  return { files, appJson };
+}
+
 for (const [extension, app, task, version, origin, sourcePaths] of [
   ['oknte', 'ok-nte', 'DailyRoutineTask', 'v1.5.12', 'BnanZ0/ok-nte-update.git',
     ['requirements.txt', 'src/config.py', 'src/tasks/daily/DailyRoutineTask.py']],
@@ -148,12 +153,7 @@ for (const [extension, app, task, version, origin, sourcePaths] of [
   const directory = layout + 'working/configs/';
   const bindings = { main: directory + task + '.json', devices: directory + 'devices.json' };
   if (extension === 'oknte') bindings['routine-configs'] = directory + 'DailyRoutineTaskConfigs.json';
-  const files = Object.fromEntries(Object.values(bindings).map(file => [file, '{}']));
-  files[app + '.exe'] = '';
-  const appJson = { installed: true, current_version: version, current_profile: 'China',
-    profiles: [{ name: 'China', main_script: 'main.py', git_url: 'https://cnb.cool/' + origin }] };
-  files[layout + 'app.json'] = JSON.stringify(appJson);
-  for (const path of sourcePaths) for (const directory of ['working/', 'repo/']) files[layout + directory + path] = 'verified assignment';
+  const { files, appJson } = okInstallation(app, version, origin, sourcePaths, Object.values(bindings));
   if (extension === 'oknte') files[directory + 'CoffeeTask.json'] = '{}';
 
   test(extension + ' discovers the daily candidate with one listing per required directory', () => {
@@ -200,16 +200,9 @@ const okwwLayout = 'data/apps/ok-ww/';
 const okwwConfigs = okwwLayout + 'working/configs/';
 const okwwAccounts = okwwConfigs + 'MultiAccountConfig.json';
 const okwwMode = okwwConfigs + 'MultiAccountDailyTask.json';
-const okwwFiles = {
-  'ok-ww.exe': '',
-  [okwwLayout + 'app.json']: JSON.stringify({ installed: true, current_version: 'v3.8.14', current_profile: 'China',
-    profiles: [{ name: 'China', main_script: 'main.py', git_url: 'https://cnb.cool/ok-oldking/ok-ww-update2.git' }] }),
-  ...Object.fromEntries(['working/', 'repo/'].flatMap(directory =>
-    ['requirements.txt', 'config.py', 'src/task/DailyTask.py'].map(file => [okwwLayout + directory + file, 'fixture']))),
-  [okwwConfigs + 'DailyTask.json']: '{}',
-  [okwwConfigs + 'devices.json']: '{}',
-  [okwwMode]: '{"Per-account Configuration":true}'
-};
+const okwwFiles = { ...okInstallation('ok-ww', 'v3.8.14', 'ok-oldking/ok-ww-update2.git',
+  ['requirements.txt', 'config.py', 'src/task/DailyTask.py'], [okwwConfigs + 'DailyTask.json', okwwConfigs + 'devices.json']).files,
+  [okwwMode]: '{"Per-account Configuration":true}' };
 const sampleOkwwAccounts = [
   { account_key: 'fixture-account-first', task: { module: 'src.task.DailyTask', class: 'DailyTask' }, config: { private_value: 'do-not-return' } },
   { account_key: 'fixture-account-second', enabled: false, task: null, config: {} },

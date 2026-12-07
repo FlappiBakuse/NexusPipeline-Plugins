@@ -2,20 +2,10 @@
 
 const OKWW_FARMS = ['Tacet Suppression', 'Forgery Challenge', 'Simulation Challenge'];
 const OKWW_EXTRAS = ['Check Weekly Garden', 'Auto Farm all Nightmare Nest', 'Merge Echo If discarded > 1000', 'Teleport and Farm 4C Echo'];
-const okwwObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
-const okwwOwn = (value, key) => Object.prototype.hasOwnProperty.call(value, key);
 
 function okwwRead(input) {
-  if (!Array.isArray(input.resources) || new Set(input.resources.map(item => item.resourceId)).size !== input.resources.length)
-    throw new Error('okww_resource_identity_invalid');
-  const documents = {};
-  for (const resource of input.resources.filter(item => ['main', 'farm-4c', 'nightmare', 'devices'].includes(item.resourceId))) {
-    const value = resource.value ?? strictConfigurationJson(resource.content, 'okww');
-    if (!okwwObject(value)) throw new Error('okww_resource_object_required');
-    documents[resource.resourceId] = value;
-  }
-  const main = input.resources.find(item => item.resourceId === 'main'), document = documents.main;
-  if (!main || !document) throw new Error('okww_main_resource_required');
+  const documents = configurationDocuments(input, 'okww', ['main', 'farm-4c', 'nightmare', 'devices']);
+  const document = documents.main;
   const farm = document['Which to Farm'] ?? 'Tacet Suppression', echo = document['Farm Nightmare Nest for Daily Echo'] ?? true;
   const extras = document['Additional Tasks to Run After Daily Task'] ?? ['Check Weekly Garden'];
   if (!OKWW_FARMS.includes(farm) || typeof echo !== 'boolean' || !Array.isArray(extras) || extras.length > 64 || extras.some(value => typeof value !== 'string' || value.length > 90))

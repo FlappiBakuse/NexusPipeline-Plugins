@@ -36,11 +36,8 @@ function baahFail(state, root, reason) {
 }
 
 function baahObserve(input, config, tasks) {
-  const selected = tasks.filter(task => task.isSelected && task.isEnabled);
-  const ids = input.selectedTaskIds ?? selected.map(task => task.taskId);
-  if (!Array.isArray(ids) || new Set(ids).size !== ids.length || ids.some(id => !selected.some(task => task.taskId === id)))
-    throw new Error('baah_observation_selection_unbound');
-  const pool = selected.filter(task => ids.includes(task.taskId)), checkpoint = input.observationCheckpoint;
+  const pool = selectedObservationTasks({ selectedTaskIds: input.selectedTaskIds ?? undefined }, tasks, 'baah');
+  const checkpoint = input.observationCheckpoint;
   const selection = pool.map(task => task.taskId);
   const state = checkpoint ? strictConfigurationJson(checkpoint, 'baah') : { version: 1, runId: input.runId,
     attemptId: input.attemptId, planDigest: input.planDigest, epoch: -1, sequence: 0, ordered: false,
@@ -53,11 +50,7 @@ function baahObserve(input, config, tasks) {
     if (event.sourceId !== 'file:0') continue;
     if (!Number.isSafeInteger(event.epoch) || !Number.isSafeInteger(event.sequence) || event.sequence < 1 || typeof event.text !== 'string')
       throw new Error('baah_log_event_invalid');
-    if (event.epoch < state.epoch || event.epoch === state.epoch && event.sequence <= state.sequence) continue;
-    if (event.epoch !== state.epoch || event.sequence !== state.sequence + 1) {
-      state.stack = []; state.ordered = false; state.resume = null;
-    }
-    state.epoch = event.epoch; state.sequence = event.sequence;
+    if (!advanceObservation(state, event, () => { state.stack = []; state.ordered = false; state.resume = null; })) continue;
     const envelope = event.text.match(/^2\.5\.(?:1|12|15) - \d{2}:\d{2} - (INFO|WARN|WARNING|ERROR) : (.*)$/);
     if (!envelope) continue;
     const [, level, text] = envelope;
@@ -152,7 +145,5 @@ function baahObserve(input, config, tasks) {
       reasonCode: result.state === 'succeeded' && !input.logComplete ? 'baah_log_stream_not_complete' : result.reasonCode,
       ...(completionKind ? { completionKind } : {}) };
   });
-  const serialized = JSON.stringify(state);
-  if (serialized.length > 65536) throw new Error('baah_observation_checkpoint_limit');
-  return { observations, observationCheckpoint: serialized };
+  return observationResponse(observations, state, 'baah_observation_checkpoint_limit');
 }

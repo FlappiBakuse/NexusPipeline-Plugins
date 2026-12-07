@@ -1,30 +1,23 @@
-import { createHash } from 'node:crypto';
+import { resource, request as envelope, patch, okEvents, vectors } from '../protocol-fixture.mjs';
 
 const farms = ['Tacet Suppression', 'Forgery Challenge', 'Simulation Challenge'];
 const additions = ['Check Weekly Garden', 'Auto Farm all Nightmare Nest', 'Merge Echo If discarded > 1000', 'Teleport and Farm 4C Echo'];
 const ids = ['daily', 'nightmare', 'stamina', 'daily_reward', 'mail', 'battle_pass', 'garden', 'merge', 'farm_4c'];
-const resource = (document, resourceId = 'main') => { const content = typeof document === 'string' ? document : JSON.stringify(document);
-  return { resourceId, revision: 7, content, sha256: createHash('sha256').update(content).digest('hex') }; };
 const make = (farm = farms[0], extras = ['Check Weekly Garden'], echo = true) => ({ 'Which to Farm': farm,
   'Which Tacet Suppression to Farm': 1, 'Which Forgery Challenge to Farm': 1, 'Material Selection': 'Shell Credit',
   'Farm Nightmare Nest for Daily Echo': echo, 'Additional Tasks to Run After Daily Task': extras, nativeProgress: { date: '2026-10-25', usedStamina: 120 } });
 const child = () => ({ 'Teleport to Boss': 'Weekly Challenge', 'Boss Level': '80', Boss: 'Other', 'Repeat Farm Count': 3,
   'Combat Wait Time': 0, 'Echo Pickup Method': 'Walk', 'Use Liberation': true, 'Switch to Healer before and after Combat': true,
   'Which Weekly Boss to Teleport': 1, 'Which Boss Challenge to Teleport': 1, 'Which Special Nightmare to Teleport': 1, nativeCounter: 2 });
-const request = (phase, document = make(), extras = {}) => ({ format: 'nexus.task.adapter', version: 1, direction: 'request', phase,
-  extensionId: 'okww', operationId: '009ca3c5-6b90-40e2-a981-53a33ab5c43f', resources: [resource(document), resource(child(), 'farm-4c'),
-    resource({ 'Which to Farm': ['Nightmare Purification', 'Tacet Discord Nest'], preserved: { progress: 2 } }, 'nightmare')],
-  ...(['observe', 'retry'].includes(phase) ? { runId: '582d6b9e-afbe-4aa3-860e-dd208e1915de', attemptId: '05fe2eaf-95a7-49e1-a631-e7abdf73adfa', planDigest: 'a'.repeat(64) } : {}), ...extras });
-const events = (lines, { first = 1, epoch = 0, sourceId = 'file:0', thread = 'TaskExecutor', owner = 'DailyTask' } = {}) =>
-  lines.map((line, index) => ({ sourceId, epoch, sequence: first + index,
-    text: `2026-10-25 12:00:00,123 ${line.level ?? 'INFO'} ${line.thread ?? thread} ${line.owner ?? owner}:${line.text ?? line}` }));
+const request = (phase, document = make(), extras = {}) => envelope('okww', phase,
+  [resource(document), resource(child(), 'farm-4c'),
+    resource({ 'Which to Farm': ['Nightmare Purification', 'Tacet Discord Nest'], preserved: { progress: 2 } }, 'nightmare')], extras);
+const events = okEvents('DailyTask');
 const state = (id, value) => ({ ['observations.' + ids.indexOf(id) + '.state']: value });
-const patch = (input, edits, resourceId = 'main') => ({ format: 'nexus.config.patch', version: 1, operationId: input.operationId, resourceId,
-  sourceSha256: input.resources.find(item => item.resourceId === resourceId).sha256, expectedRevision: 7, edits });
 const outer = ['open_daily', 'claim daily reward via  coordinate', 'battle pass', 'Daily Task Completed'];
 
 export function cases(invoke) {
-  const rows = [], add = (name, input, expect = {}, error) => rows.push({ name, input, expect, ...(error ? { error } : {}) });
+  const { rows, add } = vectors();
   const observe = (document, lines, extras = {}) => request('observe', document, { tasks: invoke(request('discover', document)).tasks,
     logEvents: events(lines), logComplete: true, ...extras });
   for (const farm of farms) for (let bits = 0; bits < 16; bits++) for (const echo of [false, true]) {

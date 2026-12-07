@@ -27,12 +27,10 @@ function maaendObserve(input, config, tasks) {
     if (event.sourceId !== 'stdout') continue;
     if (!Number.isSafeInteger(event.epoch) || event.epoch < 0 || !Number.isSafeInteger(event.sequence) || event.sequence < 1 || typeof event.text !== 'string')
       throw new Error('maaend_log_event_invalid');
-    if (event.epoch < state.epoch || event.epoch === state.epoch && event.sequence <= state.sequence) continue;
-    if (event.epoch !== state.epoch || event.sequence !== state.sequence + 1) {
+    if (!advanceObservation(state, event, () => {
       state.active = [];
       if (state.epoch !== -1 || event.sequence !== 1) state.ordered = false;
-    }
-    state.epoch = event.epoch; state.sequence = event.sequence;
+    })) continue;
     const envelope = event.text.match(/^\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3}\] (.*)$/);
     if (!envelope) continue;
     for (const [pattern, outcome, pretask] of patterns) {
@@ -84,20 +82,12 @@ function maaendObserve(input, config, tasks) {
     return { taskId: result.taskId, state: result.state, reasonCode: result.reasonCode,
       ...(result.state === 'succeeded' ? { completionKind: 'completed' } : {}) };
   });
-  const serialized = JSON.stringify(state);
-  if (serialized.length > 65536) throw new Error('maaend_checkpoint_limit');
-  return { observations, observationCheckpoint: serialized };
+  return observationResponse(observations, state, 'maaend_checkpoint_limit');
 }
 
 function maaendNativeStop(trace, event, processId, limit) {
-  if (trace.invalid) return;
-  if (!Number.isSafeInteger(event.epoch) || event.epoch < 0 || event.sequence !== trace.sequence + 1 ||
-      typeof event.text !== 'string' || trace.epoch !== null && trace.epoch !== event.epoch) { trace.invalid = true; return; }
-  trace.epoch = event.epoch; trace.sequence = event.sequence;
-  const task = maaDataNativeTask(event.text, processId, 'maaend');
+  const task = maaDataNativeLog(trace, event, processId, 'maaend', 'invalid');
   if (!task) return;
-  if (trace.scope !== null && trace.scope !== task.scope) { trace.invalid = true; return; }
-  trace.scope = task.scope;
   if (task.entry === 'MaaTaskerPostStop') {
     if (task.kind === 'Starting' && trace.stopId === null && trace.active === null) trace.stopId = task.id;
     else if (task.kind === 'Succeeded' && task.id === trace.stopId && !trace.stopped) trace.stopped = true;

@@ -1,25 +1,19 @@
-import { createHash } from 'node:crypto';
+import { resource as fixtureResource, request as envelope, runIdentity, vectors } from '../protocol-fixture.mjs';
 
 export const builtins = ['领取邮件', '合成树脂', '自动秘境', '自动首领讨伐', '自动幽境危战', '自动地脉花', '领取每日奖励', '领取尘歌壶奖励'];
 const builtinEnglish = ['Claim mail', 'Craft Condensed Resin', 'Auto domains', 'Auto boss hunting',
   'Auto Stygian Onslaught', 'Auto Ley Line blossoms', 'Claim daily rewards', 'Claim Serenitea Pot rewards'];
-const sha = value => createHash('sha256').update(value).digest('hex');
-export const resource = (document, resourceId = 'one-dragon', revision = 7) => {
-  const content = typeof document === 'string' ? document : JSON.stringify(document);
-  return { resourceId, revision, content, sha256: sha(content) };
-};
+export const resource = (document, resourceId = 'one-dragon', revision = 7) => fixtureResource(document, resourceId, revision);
 export function configuration(names = ['领取邮件']) {
   return { Name: '日常', TaskDefinitions: Object.fromEntries(names.map((name, index) => ['id-' + index, name])),
     TaskOrder: names.map((_, index) => 'id-' + index), TaskEnabledList: Object.fromEntries(names.map((_, index) => ['id-' + index, true])),
     NextTaskId: '', CompletionAction: '', AutoBossCompletedRunCount: 3, AutoBossTotalRunCountLimit: 4,
     LeyLineRunCount: 2, MinResinToKeep: 60, UnknownExtension: { counter: 9, date: '2026-10-25' } };
 }
-export function request(phase, document, extras = {}) {
-  return { format: 'nexus.task.adapter', version: 1, direction: 'request', extensionId: 'bettergi', phase,
-    operationId: 'c2185eef-791a-445b-b94a-8e52733f6972', resources: [resource(document)],
-    ...(phase === 'observe' || phase === 'retry' ? { upstreamProcessId: 4401, runId: '96e94c7e-815c-490c-8c33-f0f3601b3dab',
-      attemptId: '1230b566-0c6e-494e-a9eb-00846d9b635b', planDigest: 'a'.repeat(64) } : {}), ...extras };
-}
+export const request = (phase, document, extras = {}) => envelope('bettergi', phase, [resource(document)],
+  { ...(['observe', 'retry'].includes(phase) ? { ...runIdentity, upstreamProcessId: 4401,
+    runId: '96e94c7e-815c-490c-8c33-f0f3601b3dab', attemptId: '1230b566-0c6e-494e-a9eb-00846d9b635b' } : {}), ...extras },
+  'c2185eef-791a-445b-b94a-8e52733f6972');
 export const message = (logger, text, level = 'INF', context = 'Primary:S1:P4401:T1792900000000') =>
   [`[12:00:00.123] [${level}] [${context}] BetterGenshinImpact.${logger}`, text];
 export const outer = text => message('ViewModel.Pages.OneDragonFlowViewModel', text);
@@ -31,7 +25,7 @@ const groupFlow = (name, ordinal = 1, total = 1, inside = []) => [...outer(`配�
   ...inside, ...message('Service.ScriptService', `配置组 ${JSON.stringify(name)} 执行结束`)];
 
 export function cases(invoke) {
-  const rows = [], add = (name, input, expect, error) => rows.push({ name, input, expect, ...(error ? { error } : {}) });
+  const { rows, add } = vectors();
   function observed(name, document, lines, states) {
     const tasks = invoke(request('discover', document)).tasks;
     add(name, request('observe', document, { tasks, logLines: lines }),

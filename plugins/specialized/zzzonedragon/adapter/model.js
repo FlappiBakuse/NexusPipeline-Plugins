@@ -1,26 +1,17 @@
 'use strict';
 
-const zzzObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
-const zzzOwn = (value, key) => Object.prototype.hasOwnProperty.call(value, key);
 const zzzTechnical = ['notify', 'one_dragon', 'auto_battle', 'dodge_assistant', 'operation_debug', 'screenshot_helper', 'mouse_sensitivity_checker', 'predefined_team_checker'];
 
-function zzzDocument(resource) {
-  if (resource.value !== undefined) return resource.value;
-  if (typeof resource.content !== 'string' || !resource.content.trimStart().startsWith('{')) throw new Error('zzzonedragon_yaml_semantic_owner_required');
-  return strictConfigurationJson(resource.content, 'zzzonedragon');
-}
-
 function zzzRead(input) {
-  if (!Array.isArray(input.resources) || new Set(input.resources.map(item => item.resourceId)).size !== input.resources.length)
-    throw new Error('zzzonedragon_resource_identity_invalid');
-  const modern = input.resources.filter(item => /^group:\d{2}$/.test(item.resourceId));
-  const legacy = input.resources.filter(item => /^legacy:\d{2}$/.test(item.resourceId));
+  const resources = configurationResources(input.resources, 'zzzonedragon_resource_identity_invalid');
+  const modern = resources.filter(item => /^group:\d{2}$/.test(item.resourceId));
+  const legacy = resources.filter(item => /^legacy:\d{2}$/.test(item.resourceId));
   if (modern.length > 1 || legacy.length > 1 || !modern.length && !legacy.length) throw new Error('zzzonedragon_explicit_instance_required');
   const main = modern[0] ?? legacy[0], id = main.resourceId.split(':')[1], documents = {};
   if (modern.length && legacy.length && legacy[0].resourceId.split(':')[1] !== id) throw new Error('zzzonedragon_instance_identity_conflict');
-  for (const resource of input.resources.filter(item => [main.resourceId, 'account:' + id, 'charge:' + id, 'global'].includes(item.resourceId))) {
-    const document = zzzDocument(resource);
-    if (!zzzObject(document)) throw new Error('zzzonedragon_configuration_object_required');
+  for (const resource of resources.filter(item => [main.resourceId, 'account:' + id, 'charge:' + id, 'global'].includes(item.resourceId))) {
+    const document = semanticYaml(resource, 'zzzonedragon');
+    if (!protocolObject(document)) throw new Error('zzzonedragon_configuration_object_required');
     documents[resource.resourceId] = document;
   }
   const document = documents[main.resourceId], defaults = ZZZ_APPS.filter(item => item.default);
@@ -36,7 +27,7 @@ function zzzRead(input) {
   if (!Array.isArray(apps) || apps.length > 256 || new Set(apps.map(item => item?.app_id)).size !== apps.length)
     throw new Error('zzzonedragon_application_identity_ambiguous');
   const rows = apps.map(saved => {
-    if (!zzzObject(saved) || typeof saved.app_id !== 'string' || !saved.app_id || saved.app_id.length > 64 || saved.enabled !== undefined && typeof saved.enabled !== 'boolean')
+    if (!protocolObject(saved) || typeof saved.app_id !== 'string' || !saved.app_id || saved.app_id.length > 64 || saved.enabled !== undefined && typeof saved.enabled !== 'boolean')
       throw new Error('zzzonedragon_application_invalid');
     const definition = ZZZ_APPS.find(item => item.id === saved.app_id), known = !!definition && (modern.length > 0 || definition.default);
     const enabled = saved.enabled ?? false, runtime = known && (definition.default || enabled);

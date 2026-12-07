@@ -9,27 +9,18 @@ const OKNTE_ITEMS = [
   { id: 'furniture', title: '异象家具', defaultEnabled: false }, { id: 'gift', title: '羁遇赠礼', defaultEnabled: false },
   { id: 'store_purchase', title: '商店购买', defaultEnabled: false }
 ];
-const oknteObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
-const oknteOwn = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
-const oknteTruth = value => Array.isArray(value) ? value.length > 0 : oknteObject(value) ? Object.keys(value).length > 0 : Boolean(value);
+const oknteTruth = value => Array.isArray(value) ? value.length > 0 : protocolObject(value) ? Object.keys(value).length > 0 : Boolean(value);
 
 function oknteRead(input) {
-  if (!Array.isArray(input.resources) || new Set(input.resources.map(item => item.resourceId)).size !== input.resources.length)
-    throw new Error('oknte_resource_identity_invalid');
-  const documents = {};
-  for (const resource of input.resources.filter(item => ['main', 'routine-configs', 'devices'].includes(item.resourceId))) {
-    const value = resource.value ?? strictConfigurationJson(resource.content, 'oknte');
-    if (!oknteObject(value)) throw new Error('oknte_resource_object_required');
-    documents[resource.resourceId] = value;
-  }
-  const main = input.resources.find(item => item.resourceId === 'main'), document = documents.main;
-  if (!main || !document) throw new Error('oknte_main_resource_required');
+  const documents = configurationDocuments(input, 'oknte', ['main', 'routine-configs', 'devices']);
+  const document = documents.main;
+  const main = input.resources.find(item => item.resourceId === 'main');
   const raw = document['Routine Items'], list = Array.isArray(raw) ? raw : [], seen = new Set(), rows = [], unknown = [];
   if (list.length > 256) throw new Error('oknte_routine_item_limit');
   for (let index = 0; index < list.length; index++) {
     const item = list[index], definition = OKNTE_ITEMS.find(entry => entry.id === item?.id);
     if (typeof item?.id === 'string' && item.id.length > 100) throw new Error('oknte_item_identity_limit');
-    if (!oknteObject(item) || !definition) { unknown.push({ item, index }); continue; }
+    if (!protocolObject(item) || !definition) { unknown.push({ item, index }); continue; }
     if (seen.has(item.id)) continue;
     rows.push({ ...definition, enabled: oknteTruth(item.enabled), savedIndex: index, known: true }); seen.add(item.id);
   }

@@ -1,8 +1,6 @@
 'use strict';
 
 const BGI_BUILTINS = ['领取邮件', '合成树脂', '自动秘境', '自动首领讨伐', '自动幽境危战', '自动地脉花', '领取每日奖励', '领取尘歌壶奖励'];
-const bgiOwn = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
-const bgiObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const bgiText = (value, length) => typeof value === 'string' && value.length > 0 && value.length <= length && !/[\u0000-\u001f\u007f]/.test(value);
 
 function readConfiguration(input) {
@@ -14,10 +12,10 @@ function readConfiguration(input) {
   const resource = resources.find(item => item.resourceId === 'one-dragon');
   if (!resource) throw new Error('bettergi_configuration_identity_required');
   const document = strictConfigurationJson(resource.content, 'bettergi'), enabled = document.TaskEnabledList;
-  if (!bgiObject(enabled) || Object.keys(enabled).some(key => !bgiText(key, 100) || typeof enabled[key] !== 'boolean'))
+  if (!protocolObject(enabled) || Object.keys(enabled).some(key => !bgiText(key, 100) || typeof enabled[key] !== 'boolean'))
     throw new Error('bettergi_configuration_unknown');
   const definitions = document.TaskDefinitions ?? {};
-  if (!bgiObject(definitions) || Object.keys(definitions).some(key => !bgiText(key, 100) || !bgiText(definitions[key], 256)))
+  if (!protocolObject(definitions) || Object.keys(definitions).some(key => !bgiText(key, 100) || !bgiText(definitions[key], 256)))
     throw new Error('bettergi_configuration_definitions_unknown');
   const named = Object.keys(definitions).length > 0, order = document.TaskOrder;
   if (order !== undefined && (!Array.isArray(order) || order.some(key => !bgiText(key, 100)) || new Set(order).size !== order.length))
@@ -25,7 +23,7 @@ function readConfiguration(input) {
   const ordered = order && order.length ? order : Object.keys(enabled);
   const keys = [...new Set([...ordered, ...Object.keys(enabled), ...Object.keys(definitions)])];
   if (keys.length > 4096) throw new Error('bettergi_configuration_task_limit');
-  const executable = ordered.filter(key => bgiOwn(enabled, key) && (!named || bgiOwn(definitions, key)));
+  const executable = ordered.filter(key => protocolOwn(enabled, key) && (!named || protocolOwn(definitions, key)));
   const cursor = document.NextTaskId ?? '';
   if (typeof cursor !== 'string' || cursor.length > 100) throw new Error('bettergi_configuration_cursor_unknown');
   if (document.CompletionAction !== undefined && typeof document.CompletionAction !== 'string')
@@ -38,13 +36,13 @@ function readConfiguration(input) {
 function discoverTasks(config) {
   const start = config.cursor ? config.executable.indexOf(config.cursor) : 0;
   return config.keys.map(key => {
-    const title = config.named && bgiOwn(config.definitions, key) ? config.definitions[key] : key;
-    const enabled = bgiOwn(config.enabled, key) && config.enabled[key];
+    const title = config.named && protocolOwn(config.definitions, key) ? config.definitions[key] : key;
+    const enabled = protocolOwn(config.enabled, key) && config.enabled[key];
     return { taskId: 'bettergi:' + key, title, isEnabled: enabled, dependencies: [],
       ...(BGI_BUILTINS.includes(title) ? { titleLocales: nexusTaskLocales(title) } : {}),
       isSelected: enabled && !config.cursorUnknown && config.executable.includes(key) && config.executable.indexOf(key) >= start,
       retrySafety: BGI_BUILTINS.includes(title) && !config.cursor ? 'safe' : 'unknown',
-      ...(bgiOwn(config.enabled, key) ? { projection: { resourceId: config.resource.resourceId,
+      ...(protocolOwn(config.enabled, key) ? { projection: { resourceId: config.resource.resourceId,
         relativePath: config.resource.relativePath ?? '', selector: ['TaskEnabledList', key] } } : {}) };
   });
 }
@@ -61,9 +59,9 @@ function assertFrozenTasks(input, current) {
 
 function bgiConfiguration(input, config) {
   const diagnostics = [], configPatches = [];
-  const add = (code, severity, resourceId) => diagnostics.push({ code, resourceId, severity });
+  const add = configurationDiagnostics(diagnostics, 'one-dragon');
   if (config.cursorUnknown) add('bettergi_cursor_unknown', 'blocking', 'one-dragon');
-  if (config.named && config.keys.some(key => !bgiOwn(config.definitions, key) || !bgiOwn(config.enabled, key)))
+  if (config.named && config.keys.some(key => !protocolOwn(config.definitions, key) || !protocolOwn(config.enabled, key)))
     add('bettergi_undeclared_tasks_preserved', 'warning', 'one-dragon');
   if (config.keys.some(key => !config.executable.includes(key))) add('bettergi_omitted_tasks_preserved', 'warning', 'one-dragon');
   if (config.user) {
@@ -82,7 +80,7 @@ function bgiConfiguration(input, config) {
     if (!input.configurationIntents?.length && Number.isSafeInteger(resource.revision) && resource.revision >= 1)
       configPatches.push(configPatch(input, resource, [{ selector: ['CompletionAction'], expected: action, value: '无' }]));
   }
-  const intents = bgiConfigurationIntents(input, config);
+  const intents = jsonConfigIntents(input, config, bgiEdits);
   return { diagnostics, configPatches: intents.length ? intents : configPatches };
 }
 
@@ -102,31 +100,12 @@ function bgiEditAllowed(config, resourceId, selector, value) {
   const [field, key] = selector;
   if (selector.length !== 2 || !config.executable.includes(key)) return false;
   if (field === 'TaskEnabledList') return typeof value === 'boolean';
-  return field === 'TaskDefinitions' && bgiOwn(config.definitions, key) && bgiText(value, 256) &&
+  return field === 'TaskDefinitions' && protocolOwn(config.definitions, key) && bgiText(value, 256) &&
     (BGI_BUILTINS.includes(value) || Object.values(config.definitions).includes(value));
 }
 
-function bgiConfigurationIntents(input, config) {
-  const resources = input.resources.map(resource => ({ ...resource }));
-  const intents = visitConfigPatches(input, 'bettergi', 2, (patch, resource) => {
-    const document = strictConfigurationJson(resource.content, 'bettergi');
-    visitConfigEdits(patch, 'bettergi', (selector, value) => bgiEditAllowed(config, resource.resourceId, selector, value), edit => {
-      const selector = edit.selector;
-      let parent = document;
-      for (const step of selector.slice(0, -1)) {
-        if (!bgiObject(parent) || !bgiOwn(parent, step)) throw new Error('bettergi_configuration_edit_missing');
-        parent = parent[step];
-      }
-      const last = selector[selector.length - 1];
-      if (!bgiObject(parent) || !bgiOwn(parent, last) || JSON.stringify(parent[last]) !== JSON.stringify(edit.expected))
-        throw new Error('bettergi_configuration_edit_conflict');
-      parent[last] = edit.value;
-    });
-    resources.find(item => item.resourceId === resource.resourceId).content = JSON.stringify(document);
-  }, { duplicateError: 'intent_duplicate_resource' });
-  if (intents.length) readConfiguration({ resources });
-  return intents;
-}
+const bgiEdits = { id: 'bettergi', maximum: 2, read: readConfiguration,
+  allowed: bgiEditAllowed, missing: 'bettergi_configuration_edit_missing' };
 
 function retryTasks(input, config, tasks) {
   if (config.cursor) return [];

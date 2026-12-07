@@ -1,3 +1,4 @@
+import { vectors } from '../protocol-fixture.mjs';
 import { resource, request, events, intent } from '../maa-fixture.mjs';
 import { localizedTasks } from './title-cases.mjs';
 
@@ -11,8 +12,7 @@ const input = (phase, doc = document(), extra = {}) => request('maaend', phase, 
 const selector = field => ['instances', { match: { property: 'id', value: 'stable' } }, 'tasks', { match: { property: 'id', value: 't' } }, field];
 
 export function cases(invoke) {
-  const rows = [], sources = metadata();
-  const add = (name, value, expect, error, sourceFiles = sources) => rows.push({ name, input: value, sourceFiles, expect, ...(error ? { error } : {}) });
+  const sources = metadata(), { rows, add } = vectors(sources);
   const current = localizedTasks;
   const localizedMetadata = metadata();
   localizedMetadata['interface.json'].task = current.map(([name, entry]) => ({ name, entry }));

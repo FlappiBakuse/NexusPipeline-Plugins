@@ -3,8 +3,7 @@
 function maasObserve(input, config, tasks) {
   tasks = maaObservationTasks(input, tasks, 'maas');
   const offsets = maasRepetitionOffsets(input.repetitionOffsets ?? [], tasks);
-  const binding = JSON.stringify([input.runId, input.attemptId, input.planDigest, config.id, config.cfg,
-    input.selectedTaskIds ?? null, input.upstreamProcessId ?? null, [...offsets]]);
+  const binding = observationBinding(input, config.id, config.cfg, input.selectedTaskIds ?? null, input.upstreamProcessId ?? null, [...offsets]);
   const expected = config.rows.map((row, index) => ({ row, index, count: row.count - (offsets.get(tasks[index].taskId) ?? 0) }))
     .filter(({ row, index }) => tasks[index].isSelected && !row.special);
   const hasNativeRepetitions = expected.some(({ index }) => tasks[index].projection?.repetitionSelector) &&
@@ -38,8 +37,7 @@ function maasObserve(input, config, tasks) {
       maasNativeEvent(state.native, event, expected, input.upstreamProcessId);
       continue;
     }
-    if (event.sourceId !== 'file:0') continue;
-    if (!Number.isSafeInteger(event.sequence) || event.sequence < 1 || typeof event.text !== 'string') throw new Error('maas_log_event_invalid');
+    if (!isLogEvent(event, 'file:0', 'maas')) continue;
     if (state.epoch !== event.epoch) { if (state.epoch !== null) reset(); state.epoch = event.epoch; state.sequence = 0; }
     if (event.sequence <= state.sequence) continue;
     if (event.sequence !== state.sequence + 1) reset();
@@ -97,9 +95,8 @@ function maasObserve(input, config, tasks) {
     return { taskId: task.taskId, state: outcome, reasonCode: row.failed ? 'maas_named_or_queue_failure' :
       outcome === 'succeeded' ? 'maas_native_order_repeat_queue_drained' : 'maas_native_scope_incomplete' };
   });
-  const observationCheckpoint = JSON.stringify({ ...state, rows: state.rows.map(row => [row.started, row.closed, row.failed, row.proven]) });
-  if (observationCheckpoint.length > 65536) throw new Error('maas_checkpoint_limit');
-  return { observations, observationCheckpoint };
+  return observationResponse(observations, { ...state, rows: state.rows.map(row => [row.started, row.closed, row.failed, row.proven]) },
+    'maas_checkpoint_limit');
 }
 
 function maasStoppedQueue(state, expected, config, logComplete) {
@@ -132,17 +129,10 @@ function maasNativeState(count) {
 }
 
 function maasNativeEvent(trace, event, expected, pid) {
-  if (trace.broken) return;
-  if (!Number.isSafeInteger(event.epoch) || event.epoch < 0 || !Number.isSafeInteger(event.sequence) || event.sequence < 1 ||
-      typeof event.text !== 'string' || trace.epoch !== null && trace.epoch !== event.epoch || event.sequence !== trace.sequence + 1) {
-    trace.broken = true; return;
-  }
-  trace.epoch = event.epoch; trace.sequence = event.sequence;
-  const details = maaDataNativeTask(event.text, pid, 'maas');
+  const details = maaDataNativeLog(trace, event, pid, 'maas', 'broken');
   if (!details) return;
   const entry = expected[trace.pointer];
-  if (!entry || details.entry !== entry.row.entry || trace.scope !== null && trace.scope !== details.scope) { trace.broken = true; return; }
-  trace.scope = details.scope;
+  if (!entry || details.entry !== entry.row.entry) { trace.broken = true; return; }
   if (details.kind === 'Starting') {
     if (trace.active !== null || details.id <= trace.lastId) { trace.broken = true; return; }
     trace.active = details.id; trace.lastId = details.id;

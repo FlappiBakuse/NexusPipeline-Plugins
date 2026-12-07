@@ -21,34 +21,3 @@ const MAAS_ENTRIES = {
   "自动爬塔": "星塔_入口_agent",
   "灾变防线": "灾变防线_入口"
 };
-
-const MAAS_IMPORTS = [
-  "interface/tasks/climb_tower_neural.json",
-  "interface/tasks/climb_tower_vita.json",
-  "interface/presets/daily_weekly.json",
-  "interface/presets/ascension_and_other.json",
-  "interface/tasks/common.json",
-  "interface/tasks/login.json",
-  "interface/tasks/shop.json",
-  "interface/tasks/tyrants_tower.json",
-  "interface/tasks/talk.json",
-  "interface/tasks/invite.json",
-  "interface/tasks/invite_select_cn.json",
-  "interface/tasks/activity.json",
-  "interface/tasks/activity_challenge.json",
-  "interface/tasks/fight.json",
-  "interface/tasks/quest.json",
-  "interface/tasks/friend.json",
-  "interface/tasks/task.json",
-  "interface/tasks/mail.json",
-  "interface/tasks/grant.json",
-  "interface/tasks/operation.json",
-  "interface/tasks/proving_grounds.json",
-  "interface/tasks/climb_tower.json",
-  "interface/tasks/climb_tower_shop.json",
-  "interface/tasks/climb_tower_shop_enhance.json",
-  "interface/tasks/climb_tower_target.json",
-  "interface/tasks/cataclysm_survivor.json",
-  "i18n/zh_cn.json",
-  "i18n/ko_kr.json"
-];

@@ -1,3 +1,4 @@
+import { runIdentity, vectors } from '../protocol-fixture.mjs';
 import { request } from '../maa-fixture.mjs';
 
 const compilation = (repeat = 1, preparation = false) => ({ fingerprint: 'a'.repeat(64),
@@ -7,15 +8,15 @@ const compilation = (repeat = 1, preparation = false) => ({ fingerprint: 'a'.rep
 const input = (phase, compiled = compilation(), extra = {}) => request('maa-framework', phase, [], { compiled, ...extra });
 const event = (body, sequence = 1, epoch = 0, sourceId = 'stdout') => ({ sourceId, sequence, epoch, text: JSON.stringify(body) });
 const native = (extra = {}) => ({ format: 'nexus.maa.native-fact', version: 1,
-  runId: '582d6b9e-afbe-4aa3-860e-dd208e1915de', attemptId: '05fe2eaf-95a7-49e1-a631-e7abdf73adfa', planDigest: 'a'.repeat(64),
+  ...runIdentity,
   projectFingerprint: 'a'.repeat(64), consumerExtensionId: 'maa-framework', taskId: 'daily', executionTaskId: 'daily',
   repetition: 1, nativeTaskId: 1, status: 3000, sequence: 1, ...extra });
 const program = (outcome = 'succeeded') => ({ format: 'nexus.maa.program-fact', version: 1,
-  runId: '582d6b9e-afbe-4aa3-860e-dd208e1915de', attemptId: '05fe2eaf-95a7-49e1-a631-e7abdf73adfa', planDigest: 'a'.repeat(64),
+  ...runIdentity,
   projectFingerprint: 'a'.repeat(64), consumerExtensionId: 'maa-framework', taskId: 'launch', executionTaskId: 'launch', sequence: 1, outcome });
 
 export function cases(invoke) {
-  const rows = [], add = (name, value, expect, error) => rows.push({ name, input: value, expect, ...(error ? { error } : {}) });
+  const { rows, add } = vectors();
   const compiled = compilation(), tasks = invoke(input('discover')).tasks;
   const observe = (logEvents = [], extra = {}) => input('observe', compiled, { tasks, logEvents, logComplete: true, ...extra });
   add('current direct driver exposes frozen native occurrence', input('discover'), { 'tasks.0.executionTaskId': 'daily', 'tasks.0.retrySafety': 'unknown' });

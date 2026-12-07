@@ -19,7 +19,7 @@ function baahEditAllowed(config, resourceId, selector, value) {
     if (selector[0] === 'TARGET_PORT') return Number.isInteger(value) && value >= 1 && value <= 65535;
     if (selector[0] === 'TARGET_IP_PATH') return typeof value === 'string' && value.length > 0 && value.length <= 255 && !/[\s\u0000-\u001f]/.test(value);
     const current = config.document[selector[0]];
-    return BAAH_BEHAVIOR_FIELDS.includes(selector[0]) && baahOwn(config.document, selector[0]) &&
+    return BAAH_BEHAVIOR_FIELDS.includes(selector[0]) && protocolOwn(config.document, selector[0]) &&
       typeof value === typeof current && (typeof value === 'boolean' || typeof value === 'string' && value.length <= 4096 ||
         typeof value === 'number' && Number.isFinite(value) && value >= 0);
   }
@@ -29,31 +29,13 @@ function baahEditAllowed(config, resourceId, selector, value) {
   if (!prefix.every((part, index) => selector[index] === part)) return false;
   if (selector.length === 4 && selector[3] === 'TASK_ONOFF')
     return Array.isArray(value) && value.length === config.pipeline.TASK_ONOFF.length && value.every((enabled, index) =>
-      typeof enabled === 'boolean' && (baahOwn(BAAH_CLASSES, config.pipeline.TASK_PIPELINE[index]) || enabled === config.pipeline.TASK_ONOFF[index]));
+      typeof enabled === 'boolean' && (protocolOwn(BAAH_CLASSES, config.pipeline.TASK_PIPELINE[index]) || enabled === config.pipeline.TASK_ONOFF[index]));
   return selector.length === 5 && selector[3] === 'TASK_ONOFF' && Number.isInteger(selector[4]) && selector[4] >= 0 &&
-    selector[4] < config.pipeline.TASK_ONOFF.length && baahOwn(BAAH_CLASSES, config.pipeline.TASK_PIPELINE[selector[4]]) && typeof value === 'boolean';
+    selector[4] < config.pipeline.TASK_ONOFF.length && protocolOwn(BAAH_CLASSES, config.pipeline.TASK_PIPELINE[selector[4]]) && typeof value === 'boolean';
 }
 
-function baahIntents(input, config) {
-  const resources = input.resources.map(item => ({ ...item }));
-  const intents = visitConfigPatches(input, 'baah', Infinity, (patch, resource) => {
-    const document = strictConfigurationJson(resource.content, 'baah');
-    visitConfigEdits(patch, 'baah', (selector, value) => baahEditAllowed(config, resource.resourceId, selector, value), edit => {
-      let parent = document;
-      for (const part of edit.selector.slice(0, -1)) {
-        if (parent === null || !baahOwn(parent, part)) throw new Error('baah_configuration_selector_missing');
-        parent = parent[part];
-      }
-      const key = edit.selector[edit.selector.length - 1];
-      if (!parent || !baahOwn(parent, key) || JSON.stringify(parent[key]) !== JSON.stringify(edit.expected))
-        throw new Error('baah_configuration_edit_conflict');
-      parent[key] = edit.value;
-    });
-    resources.find(item => item.resourceId === resource.resourceId).content = JSON.stringify(document);
-  }, { duplicateError: 'intent_duplicate_resource', maximumEdits: Infinity });
-  if (intents.length) baahRead({ resources });
-  return intents;
-}
+const baahEdits = { id: 'baah', maximum: Infinity, maximumEdits: Infinity, read: baahRead,
+  allowed: baahEditAllowed, missing: 'baah_configuration_selector_missing' };
 
 function baahConfiguration(input, config) {
   const diagnostics = [], automatic = [];
@@ -62,7 +44,7 @@ function baahConfiguration(input, config) {
     if (input.configurationIntents?.length || !Number.isSafeInteger(resource?.revision) || resource.revision < 1) return;
     automatic.push(configPatch(input, resource, [{ selector, expected, value }]));
   };
-  if (config.pipeline.TASK_PIPELINE.some(name => !baahOwn(BAAH_CLASSES, name))) add('baah_unknown_pipeline_task', 'main', 'warning');
+  if (config.pipeline.TASK_PIPELINE.some(name => !protocolOwn(BAAH_CLASSES, name))) add('baah_unknown_pipeline_task', 'main', 'warning');
   if (!config.software) add('baah_software_configuration_required', 'main', 'blocking');
   else if (config.softwareDocument.SAVE_LOG_TO_FILE !== true) {
     add('baah_file_logging_required', 'software-config', 'blocking');
@@ -75,6 +57,6 @@ function baahConfiguration(input, config) {
   if (document.TARGET_PORT !== undefined && (!Number.isInteger(document.TARGET_PORT) || document.TARGET_PORT < 1 || document.TARGET_PORT > 65535)) add('baah_target_port_invalid', 'main', 'blocking');
   if (document.ADB_DIRECT_USE_SERIAL_NUMBER === true) add('baah_direct_adb_serial_not_endpoint_proof', 'main', 'warning');
   else if (document.ADB_DIRECT_USE_SERIAL_NUMBER !== undefined && typeof document.ADB_DIRECT_USE_SERIAL_NUMBER !== 'boolean') add('baah_adb_mode_invalid', 'main', 'blocking');
-  const intents = baahIntents(input, config);
+  const intents = jsonConfigIntents(input, config, baahEdits);
   return { diagnostics, configPatches: intents.length ? intents : automatic };
 }

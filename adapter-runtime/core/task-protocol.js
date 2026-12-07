@@ -28,6 +28,16 @@ function configPatch(input, resource, edits) {
     resourceId: resource.resourceId, sourceSha256: resource.sha256, expectedRevision: resource.revision, edits };
 }
 
+function proposedConfigPatch(input, resource, edits) {
+  return edits.length && Number.isSafeInteger(resource?.revision) && resource.revision > 0
+    ? [configPatch(input, resource, edits)] : [];
+}
+
+function configurationDiagnostics(diagnostics, resourceId = 'main', severity = 'blocking') {
+  return (code, level = severity, resource = resourceId) =>
+    diagnostics.push({ code, resourceId: resource, severity: level });
+}
+
 function matchesConfigPatch(input, resource, patch, maximumEdits) {
   return resource && patch?.format === 'nexus.config.patch' && patch.version === 1 && patch.operationId === input.operationId &&
     patch.resourceId === resource.resourceId && Number.isSafeInteger(resource.revision) && resource.revision > 0 &&
@@ -77,6 +87,49 @@ function resolveConfigSelector(value, selector, id) {
   return value;
 }
 
+function applySelectorEdit(document, edit, id) {
+  if (JSON.stringify(resolveConfigSelector(document, edit.selector, id)) !== JSON.stringify(edit.expected))
+    throw new Error(id + '_configuration_edit_conflict');
+  resolveConfigSelector(document, edit.selector.slice(0, -1), id)[edit.selector.at(-1)] = edit.value;
+}
+
+function sameConfigItems(before, after) {
+  if (!Array.isArray(after) || before?.length !== after.length) return false;
+  const counts = new Map();
+  for (const item of before) {
+    const key = JSON.stringify(item);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  for (const item of after) {
+    const key = JSON.stringify(item), count = counts.get(key);
+    if (!count) return false;
+    counts.set(key, count - 1);
+  }
+  return true;
+}
+
+function jsonConfigIntents(input, config, { id, maximum, allowed, read, missing, maximumEdits }) {
+  if (!input.configurationIntents?.length && (input.configurationIntents == null || Array.isArray(input.configurationIntents))) return [];
+  const updates = new Map();
+  const intents = visitConfigPatches(input, id, maximum, (patch, resource) => {
+    const document = strictConfigurationJson(resource.content, id);
+    visitConfigEdits(patch, id, (selector, value) => allowed(config, resource.resourceId, selector, value), edit => {
+      let parent = document;
+      for (const step of edit.selector.slice(0, -1)) {
+        if (parent == null || !Object.prototype.hasOwnProperty.call(parent, step)) throw new Error(missing);
+        parent = parent[step];
+      }
+      const key = edit.selector.at(-1);
+      if (parent == null || !Object.prototype.hasOwnProperty.call(parent, key) ||
+          JSON.stringify(parent[key]) !== JSON.stringify(edit.expected)) throw new Error(id + '_configuration_edit_conflict');
+      parent[key] = edit.value;
+    });
+    updates.set(resource.resourceId, { ...resource, content: JSON.stringify(document) });
+  }, { duplicateError: 'intent_duplicate_resource', maximumEdits });
+  if (intents.length) read({ resources: input.resources.map(resource => updates.get(resource.resourceId) ?? resource) });
+  return intents;
+}
+
 function requireFrozenTasks(input, tasks, extensionId, extraFields, structuredFields) {
   const fields = ['taskId', 'title', 'isSelected', 'isEnabled', 'retrySafety', 'workflowRole', ...extraFields];
   if (!Array.isArray(input.tasks) || input.tasks.length !== tasks.length || input.tasks.some((task, index) => {
@@ -89,6 +142,98 @@ function requireFrozenTasks(input, tasks, extensionId, extraFields, structuredFi
 
 function taskProjection(resource, selector) {
   return { resourceId: resource.resourceId, relativePath: resource.relativePath ?? '', selector };
+}
+
+function protocolOwn(object, key) {
+  return Object.prototype.hasOwnProperty.call(object, key);
+}
+
+function protocolObject(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function configurationResources(resources, error) {
+  if (!Array.isArray(resources) || new Set(resources.map(item => item.resourceId)).size !== resources.length)
+    throw new Error(error);
+  return resources;
+}
+
+function configurationDocuments(input, id, allowed) {
+  const documents = {};
+  for (const resource of configurationResources(input.resources, id + '_resource_identity_invalid')) {
+    if (!allowed.includes(resource.resourceId)) continue;
+    const value = resource.value ?? strictConfigurationJson(resource.content, id);
+    if (!protocolObject(value)) throw new Error(id + '_resource_object_required');
+    documents[resource.resourceId] = value;
+  }
+  if (!documents.main) throw new Error(id + '_main_resource_required');
+  return documents;
+}
+
+function semanticYaml(resource, id) {
+  if (resource.value !== undefined) return resource.value;
+  if (typeof resource.content !== 'string' || !resource.content.trimStart().startsWith('{'))
+    throw new Error(id + '_yaml_semantic_owner_required');
+  return strictConfigurationJson(resource.content, id);
+}
+
+function observationBinding(input, ...extra) {
+  return JSON.stringify([input.runId, input.attemptId, input.planDigest, ...extra]);
+}
+
+function selectedObservationTasks(input, tasks, id) {
+  const selected = tasks.filter(task => task.isSelected && task.isEnabled);
+  const ids = input.selectedTaskIds;
+  if (ids === undefined) return selected;
+  if (!Array.isArray(ids) || new Set(ids).size !== ids.length ||
+      ids.some(key => !selected.some(task => task.taskId === key))) throw new Error(id + '_observation_selection_unbound');
+  return selected.filter(task => ids.includes(task.taskId));
+}
+
+function advanceObservation(state, event, reset) {
+  if (event.epoch < state.epoch || event.epoch === state.epoch && event.sequence <= state.sequence) return false;
+  if (event.epoch !== state.epoch || event.sequence !== state.sequence + 1) reset();
+  state.epoch = event.epoch;
+  state.sequence = event.sequence;
+  return true;
+}
+
+function fileObservations(input, id, initial, valid, reset, accept) {
+  let state = initial();
+  if (input.observationCheckpoint) {
+    const saved = strictConfigurationJson(input.observationCheckpoint, id);
+    if (saved.binding !== state.binding || !valid(saved)) throw new Error(id + '_checkpoint_unbound');
+    state = saved;
+  }
+  for (const event of input.logEvents ?? []) {
+    if (!isLogEvent(event, 'file:0', id)) continue;
+    if (state.epoch !== event.epoch || event.sequence > state.sequence + 1) {
+      state = reset(state, initial());
+      state.epoch = event.epoch;
+    }
+    if (event.sequence <= state.sequence) continue;
+    state.sequence = event.sequence;
+    accept(state, event);
+  }
+  return state;
+}
+
+function retainObservations(results, retain) {
+  return Object.fromEntries(Object.entries(results).filter(([, item]) => retain(item)));
+}
+
+function observationResult(taskId, result, complete, reasonCode, completionKind) {
+  if (result?.state === 'failed')
+    return { taskId, state: result.state, reasonCode: result.reasonCode };
+  if (result?.state === 'succeeded' && complete)
+    return { taskId, state: result.state, reasonCode: result.reasonCode, completionKind: result.completionKind };
+  return { taskId, state: 'unknown', reasonCode, ...(completionKind ? { completionKind } : {}) };
+}
+
+function observationResponse(observations, state, limitError) {
+  const observationCheckpoint = JSON.stringify(state);
+  if (limitError && observationCheckpoint.length > 65536) throw new Error(limitError);
+  return { observations, observationCheckpoint };
 }
 
 function isLogEvent(event, sourceId, extensionId) {

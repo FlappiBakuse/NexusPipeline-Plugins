@@ -18,3 +18,21 @@ function okScriptInstallation(directory, extensionId, version, origins, inputs) 
       return extensionId + '_runtime_working_source_unverified';
   return null;
 }
+
+function defineOkScriptDiscovery({ id, app, task, version, origins, inputs, configs, accountPreview }) {
+  const directory = 'data/apps/' + app, executable = app + '.exe', root = directory + '/working/configs/';
+  return discoverFromSource(input => {
+    const issue = okScriptInstallation(directory, id, version, origins, inputs);
+    const editor = sourceEditor(input, executable, [root.slice(0, -1)], false, false);
+    const candidates = [];
+    if (!issue && sourceExists(executable, 'file')) {
+      const resources = configs.filter(([, file, optional]) => !optional || sourceExists(root + file, 'file'))
+        .map(([key, file]) => sourceResource(key, root + file, 'json'));
+      candidates.push(sourceCandidate('daily', '单账号日常', executable, ['-u', 'manual', '-t', task, '-e'],
+        resources, [directory + '/working/logs/ok-script.log']));
+    }
+    const result = sourceResult(input, candidates, issue ? [issue] : [], editor);
+    if (editor && accountPreview) result.accountPreview = accountPreview(root);
+    return result;
+  });
+}

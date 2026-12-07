@@ -165,35 +165,25 @@ function zzzLine(state, config, parsed, event) {
 }
 
 function zzzObserve(input, config, tasks) {
-  const binding = JSON.stringify([input.runId, input.attemptId, input.planDigest, config.id]);
-  let state = zzzInitial(binding);
-  if (input.observationCheckpoint) {
-    state = strictConfigurationJson(input.observationCheckpoint, 'zzzonedragon');
-    if (state.binding !== binding || !zzzObject(state.results) || !Array.isArray(state.incidents) || state.incidents.length > 64 ||
-        !Number.isInteger(state.index) || state.index < 0 || state.index > config.runtime.length) throw new Error('zzzonedragon_checkpoint_unbound');
-  }
-  for (const event of input.logEvents ?? []) {
-    if (!isLogEvent(event, 'file:0', 'zzzonedragon')) continue;
-    if (state.epoch !== event.epoch || event.sequence > state.sequence + 1) {
-      const results = Object.fromEntries(Object.entries(state.results).filter(([, item]) => ['failed', 'partial'].includes(item.state) || state.rootEnded));
-      const previous = state;
-      state = { ...zzzInitial(binding), epoch: event.epoch, results, incidents: previous.incidents,
-        ...(previous.groupSeen ? { groupSeen: true, broken: !previous.rootEnded, rootEnded: previous.rootEnded, rootFailed: previous.rootFailed,
-          groupCompleted: previous.groupCompleted } : {}) };
-    }
-    if (event.sequence <= state.sequence) continue;
-    state.sequence = event.sequence;
-    const parsed = zzzLog(event.text);
-    if (parsed) zzzLine(state, config, parsed, event);
-  }
-  const observations = tasks.map(task => {
+  const binding = observationBinding(input, config.id);
+  const state = fileObservations(input, 'zzzonedragon', () => zzzInitial(binding),
+    saved => protocolObject(saved.results) && Array.isArray(saved.incidents) && saved.incidents.length <= 64 &&
+      Number.isInteger(saved.index) && saved.index >= 0 && saved.index <= config.runtime.length,
+    (previous, fresh) => {
+      const { groupSeen, rootEnded, rootFailed, groupCompleted, incidents } = previous;
+      return { ...fresh, incidents,
+        results: retainObservations(previous.results, item => item.state === 'failed' || item.state === 'partial' || rootEnded),
+        ...(groupSeen ? { groupSeen, broken: !rootEnded, rootEnded, rootFailed, groupCompleted } : {}) };
+    },
+    (state, event) => {
+      const parsed = zzzLog(event.text);
+      if (parsed) zzzLine(state, config, parsed, event);
+    });
+  const complete = input.logComplete === true && state.rootEnded && !state.rootFailed && !state.broken;
+  const reason = state.rootFailed ? 'zzzonedragon_root_failed_scope_unqualified' : 'zzzonedragon_outer_group_receipt_missing';
+  return observationResponse(tasks.map(task => {
     const result = state.results[task.taskId];
-    if (result && ['failed', 'partial'].includes(result.state)) return { taskId: task.taskId, state: result.state, reasonCode: result.reasonCode };
-    if (result?.state === 'succeeded' && input.logComplete === true && state.rootEnded && !state.rootFailed && !state.broken)
-      return { taskId: task.taskId, state: 'succeeded', reasonCode: result.reasonCode, completionKind: result.completionKind };
-    return { taskId: task.taskId, state: 'unknown', reasonCode: state.rootFailed ? 'zzzonedragon_root_failed_scope_unqualified' : 'zzzonedragon_outer_group_receipt_missing' };
-  });
-  const observationCheckpoint = JSON.stringify(state);
-  if (observationCheckpoint.length > 65536) throw new Error('zzzonedragon_checkpoint_limit');
-  return { observations, observationCheckpoint };
+    if (result?.state === 'partial') return { taskId: task.taskId, state: result.state, reasonCode: result.reasonCode };
+    return observationResult(task.taskId, result, complete, reason);
+  }), state, 'zzzonedragon_checkpoint_limit');
 }

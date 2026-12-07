@@ -1,10 +1,6 @@
-import { createHash } from 'node:crypto';
+import { resource, request as envelope, patch, events as logEvents, vectors } from '../protocol-fixture.mjs';
 import { sourceTasks } from './source-tasks.mjs';
 
-const resource = (document, resourceId = 'main') => {
-  const content = typeof document === 'string' ? document : JSON.stringify(document);
-  return { resourceId, revision: 7, content, sha256: createHash('sha256').update(content).digest('hex') };
-};
 const make = (keys = ['daily_enable']) => {
   const document = Object.fromEntries(sourceTasks.map(([key]) => [key, false]));
   for (const key of keys) { document[key] = true; const parent = sourceTasks.find(row => row[0] === key)?.[2]; if (parent) document[parent] = true; }
@@ -12,20 +8,16 @@ const make = (keys = ['daily_enable']) => {
     last_run_timestamp: '2026-10-24T04:00:00', universe_count: 2, divergent_universe_daily_completed_count: 1,
     power_plan: [{ instance_type: '侵蚀隧洞', instance_name: '目标A', count: 6 }], already_used_codes: ['saved'] };
 };
-const request = (phase, document = make(), extras = {}) => ({ format: 'nexus.task.adapter', version: 1,
-  direction: 'request', phase, extensionId: 'march7th', operationId: '009ca3c5-6b90-40e2-a981-53a33ab5c43f', resources: [resource(document)],
-  ...(['observe', 'retry'].includes(phase) ? { runId: '582d6b9e-afbe-4aa3-860e-dd208e1915de',
-    attemptId: '05fe2eaf-95a7-49e1-a631-e7abdf73adfa', planDigest: 'a'.repeat(64) } : {}), ...extras });
-const events = (lines, first = 1, epoch = 0, sourceId = 'file:0') => lines.map((line, index) => ({ sourceId, epoch, sequence: first + index,
-  text: typeof line === 'object' ? `2026-10-25 12:00:00,123 | ${line.level ?? 'INFO'} | ${line.text}` :
-    /^[|=+-]/.test(line) ? line : '2026-10-25 12:00:00,123 | INFO | ' + line }));
-const patch = (input, edits) => ({ format: 'nexus.config.patch', version: 1, operationId: input.operationId, resourceId: 'main',
-  sourceSha256: input.resources[0].sha256, expectedRevision: 7, edits });
+const request = (phase, document = make(), extras = {}) => envelope('march7th', phase,
+  [resource(document)], extras);
+const events = (lines, first = 1, epoch = 0, sourceId = 'file:0') => logEvents(lines.map(line =>
+  typeof line === 'object' ? `2026-10-25 12:00:00,123 | ${line.level ?? 'INFO'} | ${line.text}` :
+    /^[|=+-]/.test(line) ? line : '2026-10-25 12:00:00,123 | INFO | ' + line), first, epoch, sourceId);
 const title = text => '| ' + text + ' |', stop = title('停止运行'), done = '--- 完成 ---';
 const index = key => sourceTasks.findIndex(row => row[0] === key), outcome = (key, state) => ({ ['observations.' + index(key) + '.state']: state });
 
 export function cases(invoke) {
-  const rows = [], add = (name, input, expect = {}, error) => rows.push({ name, input, expect, ...(error ? { error } : {}) });
+  const { rows, add } = vectors();
   const observe = (keys, lines, extra = {}) => {
     const document = make(Array.isArray(keys) ? keys : [keys]), tasks = extra.tasks ?? invoke(request('discover', document)).tasks;
     return request('observe', document, { tasks, logEvents: events(lines), logComplete: true, ...extra });

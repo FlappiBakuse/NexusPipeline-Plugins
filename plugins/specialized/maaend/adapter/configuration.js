@@ -48,7 +48,7 @@ function maaendReachableOptions(config, row, values) {
 
 function maaendValidOption(config, key, value) {
   const definition = config.options[key];
-  if (!definition || !maaendObject(value)) return false;
+  if (!definition || !protocolObject(value)) return false;
   if (definition.type === 'switch') return value.type === 'switch' && typeof value.value === 'boolean';
   if (!definition.type || definition.type === 'select')
     return value.type === 'select' && definition.cases?.some(item => item.name === value.caseName);
@@ -61,7 +61,7 @@ function maaendValidOption(config, key, value) {
   }
   if (['input', 'hotkey'].includes(definition.type)) {
     const fields = definition.inputs ?? definition.hotkeys ?? [];
-    return value.type === definition.type && maaendObject(value.values) && Object.keys(value.values).every(name => fields.some(item => item.name === name)) &&
+    return value.type === definition.type && protocolObject(value.values) && Object.keys(value.values).every(name => fields.some(item => item.name === name)) &&
       fields.every(field => typeof value.values[field.name] === 'string' && value.values[field.name].length <= 4096 &&
         maaendInputConstraint(key, field, value.values[field.name]));
   }
@@ -79,7 +79,7 @@ function maaendInputConstraint(option, field, value) {
 }
 
 function maaendOptionEdits(config, row, value) {
-  if (!maaendObject(value)) return false;
+  if (!protocolObject(value)) return false;
   const previous = row.saved.optionValues ?? {}, reachable = maaendReachableOptions(config, row, value);
   const keys = new Set([...Object.keys(previous), ...Object.keys(value)]);
   for (const key of keys) {
@@ -116,9 +116,7 @@ function maaendIntents(input, config) {
   return visitConfigPatches(input, 'maaend', 1, patch => {
     const document = JSON.parse(JSON.stringify(config.document)), changedSelection = new Set();
     visitConfigEdits(patch, 'maaend', (selector, value) => maaendAllowedEdit(config, selector, value), edit => {
-      const previous = resolveConfigSelector(document, edit.selector, 'maaend');
-      if (JSON.stringify(previous) !== JSON.stringify(edit.expected)) throw new Error('maaend_configuration_edit_conflict');
-      resolveConfigSelector(document, edit.selector.slice(0, -1), 'maaend')[edit.selector.at(-1)] = edit.value;
+      applySelectorEdit(document, edit, 'maaend');
       if (['enabled', 'enabledByController'].includes(edit.selector[4])) changedSelection.add(edit.selector[3].match.value);
     }, JSON.stringify);
     const instance = document.instances.find(item => item.id === config.instance.id);
@@ -131,7 +129,7 @@ function maaendIntents(input, config) {
 
 function maaendConfiguration(input, config) {
   const diagnostics = maaDataDiagnostics(config, 'maaend'), configPatches = [], edits = [];
-  const add = (code, severity) => diagnostics.push({ code, resourceId: config.main.resourceId, severity });
+  const add = configurationDiagnostics(diagnostics, config.main.resourceId);
   if (config.instance.controllerName !== config.controller.name) add('maaend_controller_default_used', 'warning');
   if (config.instance.resourceName !== config.resource.name) add('maaend_resource_default_used', 'warning');
   for (const row of config.rows) {

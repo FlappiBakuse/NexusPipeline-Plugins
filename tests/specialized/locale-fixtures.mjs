@@ -1,9 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import vm from 'node:vm';
 import crypto from 'node:crypto';
-import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
+import { assembleProbe, taskProbe } from './adapter-probe.mjs';
 import { request } from './maa-fixture.mjs';
 
 const selections = {
@@ -13,19 +12,8 @@ const selections = {
   maaend: 'repeated entries retain separate stable ids and custom titles', maas: 'custom name and duplicate occurrences retained'
 };
 async function prepareFixture(root, output, extensionId, selection) {
-  const directory = path.join(output, extensionId);
-  const built = spawnSync(process.env.NEXUS_TEST_PYTHON_EXE || 'python', ['-B', path.join(root, 'tests/specialized/assemble.py'),
-    root, extensionId, directory], { encoding: 'utf8' });
-  if (built.status !== 0) throw built.error ?? Error(built.stderr || built.stdout);
-  const assembly = JSON.parse(built.stdout);
-  const script = fs.readFileSync(path.join(directory, 'adapter.js'), 'utf8');
-  const program = new vm.Script(script);
-  const invoke = (input, sources = {}) => {
-    const context = vm.createContext({ input: structuredClone(input), nexusReadSource: name =>
-      Object.hasOwn(sources, name) ? JSON.stringify(sources[name]) : 'null' }, { codeGeneration: { strings: false, wasm: false } });
-    program.runInContext(context, { timeout: 2000 });
-    return JSON.parse(JSON.stringify(vm.runInContext('nexusTaskAdapter(input)', context, { timeout: 2000 })));
-  };
+  const { program, sourceInputs, adapterSha256 } = assembleProbe(root, extensionId, path.join(output, extensionId));
+  const invoke = taskProbe(program);
   const module = await import(pathToFileURL(path.join(root, 'tests/specialized', extensionId, 'cases.mjs')).href);
   const rows = module.cases(invoke);
   const row = structuredClone(rows.find(item => item.name === selection));
@@ -56,9 +44,9 @@ async function prepareFixture(root, output, extensionId, selection) {
   if (!response.tasks.some(task => task.titleLocales?.['zh-CN'] && task.titleLocales?.['en-US']))
     throw Error('No bilingual task in fixture: ' + extensionId);
   if (response.diagnostics?.some(item => item.severity === 'blocking')) throw Error('Blocked fixture: ' + extensionId);
-  const fixture = { extensionId, name: selection, adapterSha256: crypto.createHash('sha256').update(script).digest('hex'),
+  const fixture = { extensionId, name: selection, adapterSha256,
     resources, sourceFiles: row.sourceFiles ?? {}, tasks: response.tasks,
-    diagnostics: response.diagnostics ?? [], sourceInputs: assembly.records };
+    diagnostics: response.diagnostics ?? [], sourceInputs };
   return { fixture, rows, invoke };
 }
 

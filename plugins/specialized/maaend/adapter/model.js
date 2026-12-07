@@ -1,13 +1,12 @@
 'use strict';
 
-const maaendObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
-const maaendOwn = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
 const maaendTechnical = ['AndroidOpenGame', 'LaunchGameLinux', '__MXU_LAUNCH__', '__MXU_SLEEP__', '__MXU_WAITUNTIL__', '__MXU_NOTIFY__', '__MXU_WEBHOOK__'];
 const maaendCleanup = ['CloseGame', 'CloseGamePC', 'CloseGamePlayCover', '__MXU_POWER__', '__MXU_KILLPROC__'];
 
 function maaendRead(input) {
-  const main = maaDataResource(input, 'main', 'maaend'), document = strictConfigurationJson(main.content, 'maaend');
-  const metadata = maaDataMetadata('maaend', 'MaaEnd', MAAEND_IMPORTS), { pi, pretasks, translations } = metadata;
+  const [main] = maaDataResources(input, 'maaend', 'main');
+  const document = strictConfigurationJson(main.content, 'maaend');
+  const metadata = maaDataMetadata('maaend', 'MaaEnd'), { pi, pretasks, translations } = metadata;
   if (document.version !== '1.0' || !Array.isArray(document.instances)) throw new Error('maaend_profile_invalid');
   const id = document.settings?.autoStartInstanceId;
   const instances = document.instances.filter(item => item.id === id);
@@ -23,12 +22,12 @@ function maaendRead(input) {
   const controller = pi.controller?.find(item => item.name === instance.controllerName) ?? pi.controller?.[0];
   const resources = pi.resource?.filter(item => !item.controller?.length || item.controller.includes(controller?.name)) ?? [];
   const resource = resources.find(item => item.name === instance.resourceName) ?? resources[0];
-  if (!controller || !resource || !maaendObject(options)) throw new Error('maaend_controller_resource_required');
+  if (!controller || !resource || !protocolObject(options)) throw new Error('maaend_controller_resource_required');
   const rows = instance.tasks.map(task => {
     if (typeof task.id !== 'string' || !task.id || task.id.length > 50 || /[\/\u0000-\u001f]/.test(task.id) ||
         typeof task.taskName !== 'string' || typeof task.enabled !== 'boolean' ||
-        task.optionValues !== undefined && !maaendObject(task.optionValues) || task.enabledByController !== undefined &&
-          (!maaendObject(task.enabledByController) || Object.values(task.enabledByController).some(value => typeof value !== 'boolean')))
+        task.optionValues !== undefined && !protocolObject(task.optionValues) || task.enabledByController !== undefined &&
+          (!protocolObject(task.enabledByController) || Object.values(task.enabledByController).some(value => typeof value !== 'boolean')))
       throw new Error('maaend_saved_task_invalid');
     const matches = definitions.filter(definition => definition.name === task.taskName);
     const special = maaendTechnical.includes(task.taskName) || maaendCleanup.includes(task.taskName);
@@ -59,7 +58,7 @@ function maaendTasks(config) {
       ...(row.known && !row.saved.customName ? { titleLocales: nexusTaskLocales(row.saved.taskName) } : {}),
       isSelected: row.saved.enabled && row.compatible, retrySafety: row.known && (row.role === 'business' || launch) ? 'safe' : 'unknown',
       dependencies: row.role === 'business' ? dependencies.slice() : [], workflowRole: row.role,
-      ...(row.known ? { projection: { resourceId: config.main.resourceId, relativePath: config.main.relativePath ?? '', selector: maaendTaskSelector(config, row, 'enabled') } } : {}),
+      ...(row.known ? { projection: taskProjection(config.main, maaendTaskSelector(config, row, 'enabled')) } : {}),
       ...(row.role === 'business' && preparation.length ? { retryPrerequisites: preparation.slice().sort() } : {}) };
     if (row.saved.enabled && row.compatible && (pretask(row) || launch)) dependencies.push(row.taskId);
     if (row.saved.enabled && row.compatible && launch) preparation.push(row.taskId);

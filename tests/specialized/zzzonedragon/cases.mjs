@@ -1,16 +1,13 @@
-import { createHash } from 'node:crypto';
+import { resource, request as envelope, patch as configPatch, vectors } from '../protocol-fixture.mjs';
 import { sourceApps } from './source-apps.mjs';
 
 const defaults = sourceApps.filter(row => row[2]), known = id => sourceApps.find(row => row[0] === id);
 const technical = ['notify', 'one_dragon', 'auto_battle', 'dodge_assistant', 'operation_debug', 'screenshot_helper', 'mouse_sensitivity_checker', 'predefined_team_checker'];
-const resource = (document, resourceId) => { const content = typeof document === 'string' ? document : JSON.stringify(document);
-  return { resourceId, revision: 7, content, sha256: createHash('sha256').update(content).digest('hex') }; };
 const make = (ids = ['email']) => ({ app_list: ids.map(app_id => ({ app_id, enabled: true, preserved: { progress: 4 } })), nativeStamp: '2026-10-25' });
-const request = (phase, document = make(), extras = {}) => ({ format: 'nexus.task.adapter', version: 1, direction: 'request', phase,
-  extensionId: 'zzzonedragon', operationId: '009ca3c5-6b90-40e2-a981-53a33ab5c43f', resources: [resource(document, 'group:01'),
+const request = (phase, document = make(), extras = {}) => envelope('zzzonedragon', phase,
+  [resource(document, 'group:01'),
     resource({ game_path: 'D:\\Games\\ZZZ.exe', anotherAccountSetting: 'keep' }, 'account:01'), resource({ instance_run: '仅运行当前', after_done: '无',
-      instance_list: [{ idx: 1, name: 'selected', active: true, active_in_od: true }, { idx: 2, name: 'other', active: false, active_in_od: true }] }, 'global')],
-  ...(['observe', 'retry'].includes(phase) ? { runId: '582d6b9e-afbe-4aa3-860e-dd208e1915de', attemptId: '05fe2eaf-95a7-49e1-a631-e7abdf73adfa', planDigest: 'a'.repeat(64) } : {}), ...extras });
+      instance_list: [{ idx: 1, name: 'selected', active: true, active_in_od: true }, { idx: 2, name: 'other', active: false, active_in_od: true }] }, 'global')], extras);
 const node = (name, path, status = '成功') => `指令[ ${name} ] 节点 ${path} 返回状态 ${status}`;
 const terminal = (name, success = true, status = success ? '成功' : '失败') => ({ text: `指令[ ${name} ] 执行${success ? '成功' : '失败'} 返回状态 ${status}`, level: success ? 'INFO' : 'ERROR' });
 const events = (lines, { first = 1, epoch = 0, sourceId = 'file:0', file = 'operation.py' } = {}) => lines.map((line, index) => ({
@@ -19,12 +16,11 @@ const group = (status, path = '执行应用') => node('执行应用组 one_drago
 const prefix = document => [group('成功', '获取应用组配置'), ...defaults.filter(([id]) => !document.app_list.some(row => row.app_id === id)).map(([, name]) => group('应用未启用 ' + name))];
 const suffix = [group('全部结束'), terminal('执行应用组 one_dragon'), terminal('一条龙')];
 const appFlow = (id, success = true) => [node(known(id)[1], '检测游戏窗口'), terminal(known(id)[1], success), group('下一个')];
-const patch = (input, edits, resourceId = 'group:01') => ({ format: 'nexus.config.patch', version: 1, operationId: input.operationId, resourceId,
-  sourceSha256: input.resources.find(item => item.resourceId === resourceId).sha256, expectedRevision: 7, edits });
+const patch = (input, edits, resourceId = 'group:01') => configPatch(input, edits, resourceId);
 const select = id => ['app_list', { match: { property: 'app_id', value: id } }, 'enabled'];
 
 export function cases(invoke) {
-  const rows = [], add = (name, input, expect = {}, error) => rows.push({ name, input, expect, ...(error ? { error } : {}) });
+  const { rows, add } = vectors();
   const observe = (document, lines, extras = {}) => request('observe', document, { tasks: extras.tasks ?? invoke(request('discover', document)).tasks,
     logEvents: events(lines), logComplete: true, ...extras });
   for (const [id, name, isDefault] of sourceApps) {

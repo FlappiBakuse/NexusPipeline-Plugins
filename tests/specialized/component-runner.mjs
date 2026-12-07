@@ -1,9 +1,7 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import vm from 'node:vm';
+import { assembleProbe, taskProbe } from './adapter-probe.mjs';
 
 function assertResponse(row, response) {
   for (const [selector, expected] of Object.entries(row.expect)) {
@@ -28,20 +26,11 @@ export async function runComponent(root, extensionId, output, select, details) {
   const results = [];
   let rows, invoke, error, assembledInputs, adapterSha256;
   try {
-    const assembled = spawnSync(process.env.NEXUS_TEST_PYTHON_EXE || 'python', ['-B',
-      path.join(root, 'tests/specialized/assemble.py'), root, extensionId, output], { encoding: 'utf8' });
-    if (assembled.status !== 0) throw assembled.error ?? Error(assembled.stderr || assembled.stdout || 'Adapter assembly failed');
-    assembledInputs = JSON.parse(assembled.stdout).records;
-    const script = fs.readFileSync(path.join(output, 'adapter.js'));
-    const program = new vm.Script(script.toString('utf8'));
-    adapterSha256 = createHash('sha256').update(script).digest('hex');
+    const { program, sourceInputs, adapterSha256: digest } = assembleProbe(root, extensionId, output);
+    assembledInputs = sourceInputs;
+    adapterSha256 = digest;
     preparation.assembly = 'PASS';
-    invoke = (input, sourceFiles = {}) => {
-      const context = vm.createContext({ input: structuredClone(input), nexusReadSource: name =>
-        Object.hasOwn(sourceFiles, name) ? JSON.stringify(sourceFiles[name]) : 'null' }, { codeGeneration: { strings: false, wasm: false } });
-      program.runInContext(context, { timeout: 2000 });
-      return JSON.parse(JSON.stringify(vm.runInContext('nexusTaskAdapter(input)', context, { timeout: 2000 })));
-    };
+    invoke = taskProbe(program);
     rows = await select(invoke);
     if (!Array.isArray(rows) || !rows.length || rows.some(row => typeof row?.name !== 'string'))
       throw Error('Missing or invalid component vectors');

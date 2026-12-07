@@ -1,11 +1,9 @@
 import { configuration, request, resource, builtinFlow, outer, runner, message } from './cases.mjs';
 
-const events = (lines, first = 1, epoch = 0, sourceId = 'file:0') =>
-  lines.map((text, index) => ({ sourceId, epoch, sequence: first + index, text }));
+import { events, vectors } from '../protocol-fixture.mjs';
 
 export function streamCases(invoke) {
-  const rows = [], document = configuration(), tasks = invoke(request('discover', document)).tasks;
-  const add = (name, input, expect, error) => rows.push({ name, input, expect, ...(error ? { error } : {}) });
+  const { rows, add } = vectors(), document = configuration(), tasks = invoke(request('discover', document)).tasks;
   const observe = (records, checkpoint, extras = {}) => request('observe', document,
     { tasks, logEvents: records, logComplete: true, ...(checkpoint ? { observationCheckpoint: checkpoint } : {}), ...extras });
   const lines = builtinFlow(), first = observe(events(lines.slice(0, 1)), undefined, { logComplete: false });

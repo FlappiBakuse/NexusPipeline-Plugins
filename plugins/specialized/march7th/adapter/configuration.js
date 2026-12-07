@@ -16,13 +16,13 @@ function march7thIntents(input, config) {
   return visitConfigPatches(input, 'march7th', 1, patch =>
     visitConfigEdits(patch, 'march7th', (selector, value) => march7thAllowed(config, selector, value), edit => {
       const key = edit.selector[0];
-      if (!march7thOwn(config.document, key) || JSON.stringify(config.document[key]) !== JSON.stringify(edit.expected))
+      if (!protocolOwn(config.document, key) || JSON.stringify(config.document[key]) !== JSON.stringify(edit.expected))
         throw new Error('march7th_configuration_edit_conflict');
     }), { resource: config.main });
 }
 
 function march7thConfiguration(input, config) {
-  const diagnostics = [], edits = [], add = (code, severity) => diagnostics.push({ code, resourceId: 'main', severity });
+  const diagnostics = [], edits = [], add = configurationDiagnostics(diagnostics);
   if (config.rows.some(row => !row.known && row.enabled)) add('march7th_unknown_enabled_task_preserved', 'warning');
   const finish = config.get('after_finish');
   if (!['None', 'Exit', '无操作', '退出程序'].includes(finish)) {
@@ -31,7 +31,7 @@ function march7thConfiguration(input, config) {
   }
   if (config.get('cloud_game_enable') !== true && (typeof config.get('game_path') !== 'string' || !config.get('game_path').trim())) add('march7th_game_path_required', 'blocking');
   if (!march7thFailurePatterns(config).length) add('march7th_failure_notification_template_unrecognized', 'blocking');
-  if (config.rows.some(row => row.selected && !march7thOwn(config.document, row.key))) add('march7th_default_selection_requires_projection', 'warning');
+  if (config.rows.some(row => row.selected && !protocolOwn(config.document, row.key))) add('march7th_default_selection_requires_projection', 'warning');
   const intents = march7thIntents(input, config);
-  return { diagnostics, configPatches: intents.length ? intents : edits.length && Number.isSafeInteger(config.main.revision) && config.main.revision > 0 ? [configPatch(input, config.main, edits)] : [] };
+  return { diagnostics, configPatches: intents.length ? intents : proposedConfigPatch(input, config.main, edits) };
 }

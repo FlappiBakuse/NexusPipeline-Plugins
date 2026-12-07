@@ -11,16 +11,16 @@ function maaDataSame(left, right) {
     Object.prototype.hasOwnProperty.call(right, key) && maaDataSame(left[key], right[key]));
 }
 
-function maaDataResource(input, id, prefix) {
-  const resources = input.resources ?? [];
-  if (!Array.isArray(resources) || new Set(resources.map(item => item.resourceId)).size !== resources.length)
-    throw new Error(prefix + '_resource_identity_invalid');
-  const matches = resources.filter(item => item.resourceId === id);
-  if (matches.length !== 1) throw new Error(prefix + '_resource_required');
-  return matches[0];
+function maaDataResources(input, prefix, ...ids) {
+  const resources = configurationResources(input.resources ?? [], prefix + '_resource_identity_invalid');
+  const byId = new Map(resources.map(resource => [resource.resourceId, resource]));
+  return ids.map(id => {
+    if (!byId.has(id)) throw new Error(prefix + '_resource_required');
+    return byId.get(id);
+  });
 }
 
-function maaDataMetadata(prefix, project, imports) {
+function maaDataMetadata(prefix, project) {
   if (typeof nexusReadSource !== 'function') throw new Error(prefix + '_readonly_source_required');
   const found = MaaInterfacePaths.map(path => ({ path, text: nexusReadSource(path) })).filter(item => item.text !== 'null');
   if (found.length !== 1) throw new Error(prefix + '_interface_ambiguous_or_missing');
@@ -29,8 +29,10 @@ function maaDataMetadata(prefix, project, imports) {
   if (pi.name !== project) throw new Error(prefix + '_interface_project_unbound');
   const tasks = [...(pi.task ?? [])], presets = [...(pi.preset ?? [])], options = { ...(pi.option ?? {}) };
   const pretasks = [].concat(pi.pretask ?? []);
+  const declared = path => typeof path === 'string' && !MaaInterfacePaths.includes(path) &&
+    !path.startsWith('assets/') && nexusReadOnlySources.has(root + path);
   const read = path => {
-    if (typeof path !== 'string' || !imports.includes(path)) {
+    if (!declared(path)) {
       diagnostics.push(prefix + '_unknown_import_preserved');
       return null;
     }
@@ -57,7 +59,7 @@ function maaDataMetadata(prefix, project, imports) {
     throw new Error(prefix + '_task_definition_ambiguous');
   let translations = {};
   const language = pi.languages?.zh_cn;
-  if (typeof language === 'string' && imports.includes(language)) {
+  if (declared(language)) {
     const text = nexusReadSource(root + language);
     if (text !== 'null') translations = JSON.parse(text);
   }
@@ -68,6 +70,25 @@ function maaDataDiagnostics(config, prefix) {
   const diagnostics = (config.sourceDiagnostics ?? []).map(code => ({ code, severity: 'warning', resourceId: config.main.resourceId }));
   if (config.rows.some(row => !row.known)) diagnostics.push({ code: prefix + '_unknown_task_preserved', severity: 'warning', resourceId: config.main.resourceId });
   return diagnostics;
+}
+
+function maaDataNativeLog(trace, event, processId, prefix, failed) {
+  if (trace[failed]) return null;
+  if (!Number.isSafeInteger(event.epoch) || event.epoch < 0 || !Number.isSafeInteger(event.sequence) ||
+      event.sequence !== trace.sequence + 1 || typeof event.text !== 'string' ||
+      trace.epoch !== null && trace.epoch !== event.epoch) {
+    trace[failed] = true;
+    return null;
+  }
+  trace.epoch = event.epoch;
+  trace.sequence = event.sequence;
+  const task = maaDataNativeTask(event.text, processId, prefix);
+  if (task && trace.scope !== null && trace.scope !== task.scope) {
+    trace[failed] = true;
+    return null;
+  }
+  if (task) trace.scope = task.scope;
+  return task;
 }
 
 function maaDataNativeTask(text, processId, prefix) {

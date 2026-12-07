@@ -53,47 +53,39 @@ function okwwClose(state, config) {
 }
 
 function okwwObserve(input, config, tasks) {
-  const binding = JSON.stringify([input.runId, input.attemptId, input.planDigest]), fresh = () => ({ binding, epoch: null, sequence: 0,
-    active: false, started: false, completed: false, aborted: false, broken: false, results: {}, markers: {} });
-  let state = fresh();
-  if (input.observationCheckpoint) {
-    state = strictConfigurationJson(input.observationCheckpoint, 'okww');
-    if (state.binding !== binding || !okwwObject(state.results) || !okwwObject(state.markers) ||
-        typeof state.active !== 'boolean' || typeof state.completed !== 'boolean' || typeof state.broken !== 'boolean') throw new Error('okww_checkpoint_unbound');
-  }
-  for (const event of input.logEvents ?? []) {
-    if (!isLogEvent(event, 'file:0', 'okww')) continue;
-    if (state.epoch !== event.epoch || event.sequence > state.sequence + 1) {
-      const previous = state, results = Object.fromEntries(Object.entries(state.results).filter(([, item]) => item.state === 'failed' || state.completed));
-      state = { ...fresh(), epoch: event.epoch, results, broken: state.started && !state.completed && !state.aborted,
-        ...(state.completed ? { completed: true, started: true, markers: previous.markers } : {}) };
-    }
-    if (event.sequence <= state.sequence) continue;
-    state.sequence = event.sequence;
-    const log = okScriptLog(event.text);
-    if (!log || log.thread !== 'TaskExecutor') continue;
-    if (log.owner === 'DailyTask' && log.level === 'INFO' && log.message === 'open_daily') {
-      if (state.started) state.broken = true;
-      state.active = true; state.started = true; state.completed = false;
-    }
-    if (log.owner === 'TaskExecutor' && log.level === 'ERROR' && /^📅 Daily Task exception stopped(?: |$)/.test(log.message)) {
-      state.aborted = true; state.active = false; okwwRecordOutcome(state, 'daily', 'failed', 'okww_daily_executor_exception', 'completed');
-    }
-    if (!state.active && !state.completed) continue;
-    okwwChildLine(state, config, log);
-    if (log.owner === 'DailyTask' && log.level === 'INFO' && log.message === 'Daily Task Completed') okwwClose(state, config);
-  }
+  const binding = observationBinding(input);
+  const state = fileObservations(input, 'okww',
+    () => ({ binding, epoch: null, sequence: 0, active: false, started: false, completed: false,
+      aborted: false, broken: false, results: {}, markers: {} }),
+    saved => protocolObject(saved.results) && protocolObject(saved.markers) &&
+      ['active', 'completed', 'broken'].every(key => typeof saved[key] === 'boolean'),
+    (previous, fresh) => ({ ...fresh, broken: previous.started && !previous.completed && !previous.aborted,
+      results: retainObservations(previous.results, item => item.state === 'failed' || previous.completed),
+      ...(previous.completed ? { completed: true, started: true, markers: previous.markers } : {}) }),
+    (state, event) => {
+      const log = okScriptLog(event.text);
+      if (!log || log.thread !== 'TaskExecutor') return;
+      if (log.owner === 'DailyTask' && log.level === 'INFO' && log.message === 'open_daily') {
+        if (state.started) state.broken = true;
+        state.active = true; state.started = true; state.completed = false;
+      }
+      if (log.owner === 'TaskExecutor' && log.level === 'ERROR' && /^📅 Daily Task exception stopped(?: |$)/.test(log.message)) {
+        state.aborted = true; state.active = false; okwwRecordOutcome(state, 'daily', 'failed', 'okww_daily_executor_exception', 'completed');
+      }
+      if (!state.active && !state.completed) return;
+      okwwChildLine(state, config, log);
+      if (log.owner === 'DailyTask' && log.level === 'INFO' && log.message === 'Daily Task Completed') okwwClose(state, config);
+    });
   const childFailure = config.rows.some(row => row.id !== 'daily' && row.enabled && state.results[row.id]?.state === 'failed');
   const observations = tasks.map(task => {
     const id = task.taskId.slice(5), result = state.results[id];
     if (id === 'daily' && state.completed && (childFailure || result?.state === 'failed'))
       return { taskId: task.taskId, state: 'partial', reasonCode: 'okww_parent_completed_child_failure_retry_forbidden' };
-    if (result?.state === 'failed') return { taskId: task.taskId, state: 'failed', reasonCode: result.reasonCode };
-    if (id === 'daily' && state.completed && !state.broken && input.logComplete === true)
+    const complete = state.completed && !state.broken && input.logComplete === true;
+    if (id === 'daily' && complete && result?.state !== 'failed')
       return { taskId: task.taskId, state: 'succeeded', reasonCode: 'okww_authoritative_daily_completed', completionKind: 'completed' };
-    if (result?.state === 'succeeded' && state.completed && !state.broken && input.logComplete === true)
-      return { taskId: task.taskId, state: 'succeeded', reasonCode: result.reasonCode, completionKind: result.completionKind };
-    return { taskId: task.taskId, state: 'unknown', reasonCode: state.aborted && id !== 'daily' ? 'okww_daily_aborted_child_unproven' : 'okww_daily_flow_incomplete' };
+    return observationResult(task.taskId, result, complete,
+      state.aborted && id !== 'daily' ? 'okww_daily_aborted_child_unproven' : 'okww_daily_flow_incomplete');
   });
-  return { observations, observationCheckpoint: JSON.stringify(state) };
+  return observationResponse(observations, state);
 }

@@ -1,28 +1,26 @@
 'use strict';
 
-const maasObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
-const maasOwn = (value, key) => Object.prototype.hasOwnProperty.call(value, key);
 const maasSpecial = ['CountdownAction', 'TimedWaitAction', 'SystemNotificationAction', 'CustomProgramAction',
   'KillProcessAction', 'ComputerOperationAction', 'WebhookAction', 'SwitchInstanceAction'];
 const maasArray = value => value === undefined || value === null ? [] : typeof value === 'string' ? [value] : value;
 const maasKey = task => task.name + '<|||>' + task.entry;
 
 function maasRead(input) {
-  const main = maaDataResource(input, 'main', 'maas'), globalResource = maaDataResource(input, 'global', 'maas');
+  const [main, globalResource, settingsResource] = maaDataResources(input, 'maas', 'main', 'global', 'settings');
   const instance = strictConfigurationJson(main.content, 'maas'), global = strictConfigurationJson(globalResource.content, 'maas');
-  const settings = strictConfigurationJson(maaDataResource(input, 'settings', 'maas').content, 'maas');
+  const settings = strictConfigurationJson(settingsResource.content, 'maas');
   const path = main.sourcePath ?? main.relativePath ?? '', match = path.match(/(?:^|\/)instances\/([A-Za-z0-9_-]{1,128})\.json$/);
   if (!match) throw new Error('maas_stable_instance_required');
-  const id = match[1], metadata = maaDataMetadata('maas', 'MaaStellaSora', MAAS_IMPORTS), { pi, translations: locale } = metadata;
+  const id = match[1], metadata = maaDataMetadata('maas', 'MaaStellaSora'), { pi, translations: locale } = metadata;
   const get = (key, fallback) => {
-    if (maasOwn(instance, key) && instance[key] !== null) return instance[key];
+    if (protocolOwn(instance, key) && instance[key] !== null) return instance[key];
     for (const name of ['Instance.' + id + '.' + key, ...(id === 'default' ? [] : ['Instance.default.' + key]), key])
-      if (maasOwn(global, name) && global[name] !== null) return global[name];
+      if (protocolOwn(global, name) && global[name] !== null) return global[name];
     return fallback;
   };
   const definitions = pi.task ?? [], options = pi.option ?? {}, byKey = new Map();
   for (const definition of definitions) {
-    if (!maasObject(definition) || typeof definition.name !== 'string' || typeof definition.entry !== 'string') throw new Error('maas_task_definition_invalid');
+    if (!protocolObject(definition) || typeof definition.name !== 'string' || typeof definition.entry !== 'string') throw new Error('maas_task_definition_invalid');
     byKey.set(maasKey(definition), definition);
   }
   const controllers = (pi.controller ?? []).filter(item => !/playcover|macos|wlroots/i.test(item.type ?? ''));
@@ -31,21 +29,21 @@ function maasRead(input) {
     controllers.find(item => same(item.type, get('CurrentController'))) ?? controllers[0];
   const resources = (pi.resource ?? []).filter(item => !maasArray(item.controller).length || maasArray(item.controller).includes(controller?.name));
   const resource = resources.find(item => same(item.name, get('Resource'))) ?? resources[0];
-  if (!controller || !resource || !maasObject(options)) throw new Error('maas_controller_resource_required');
+  if (!controller || !resource || !protocolObject(options)) throw new Error('maas_controller_resource_required');
   const prefixes = id === 'default' ? ['Instance.default.', ''] : ['Instance.' + id + '.', 'Instance.default.', ''];
-  const localTasks = maasOwn(instance, 'TaskItems');
-  const queuePrefix = localTasks ? undefined : prefixes.find(prefix => maasOwn(global, prefix + 'TaskItems'));
-  const queueState = key => maasOwn(instance, key) ? instance[key] :
+  const localTasks = protocolOwn(instance, 'TaskItems');
+  const queuePrefix = localTasks ? undefined : prefixes.find(prefix => protocolOwn(global, prefix + 'TaskItems'));
+  const queueState = key => protocolOwn(instance, key) ? instance[key] :
     queuePrefix === undefined ? undefined : global[queuePrefix + key];
   const saved = localTasks || queuePrefix !== undefined ? queueState('TaskItems') : [];
   const currentTasks = queueState('CurrentTasks') ?? [], deleted = queueState('DeletedTaskNames') ?? [];
   const keepEmpty = queueState('KeepEmptyTaskQueue');
   if (!localTasks && queuePrefix === undefined && ['CurrentTasks', 'DeletedTaskNames', 'MissingTaskSessions', 'KeepEmptyTaskQueue']
-    .some(key => maasOwn(instance, key) || prefixes.some(prefix => maasOwn(global, prefix + key))))
+    .some(key => protocolOwn(instance, key) || prefixes.some(prefix => protocolOwn(global, prefix + key))))
     throw new Error('maas_task_items_invalid');
   if (!Array.isArray(saved) || !Array.isArray(currentTasks) || !Array.isArray(deleted) ||
       keepEmpty !== undefined && typeof keepEmpty !== 'boolean' ||
-      saved.length > 4096 || saved.some(item => item !== null && !maasObject(item))) throw new Error('maas_task_items_invalid');
+      saved.length > 4096 || saved.some(item => item !== null && !protocolObject(item))) throw new Error('maas_task_items_invalid');
   const rows = saved.flatMap((item, index) => item === null ? [] : [{ item, index }]);
   const preserveEmpty = !rows.length && (keepEmpty ?? (localTasks || queuePrefix !== undefined));
   const existing = new Set(rows.map(({ item }) => maasKey(item))), presetKey = get('InstancePresetKey', ''),
@@ -71,7 +69,7 @@ function maasRead(input) {
 }
 
 function maasRow({ item, index, position, id, byKey, controller, resource, locale }) {
-  if (!maasObject(item) || typeof item.name !== 'string' || typeof item.entry !== 'string' ||
+  if (!protocolObject(item) || typeof item.name !== 'string' || typeof item.entry !== 'string' ||
       item.default_check !== undefined && item.default_check !== null && typeof item.default_check !== 'boolean')
     throw new Error('maas_saved_task_invalid');
   const definition = byKey.get(maasKey(item)), special = maasSpecial.includes(item.entry);

@@ -1,3 +1,4 @@
+import { vectors } from '../protocol-fixture.mjs';
 import { resource, request, events, intent } from '../maa-fixture.mjs';
 
 const name = '领取每日奖励', entry = '采购_入口', key = name + '<|||>' + entry;
@@ -10,8 +11,7 @@ const input = (phase, doc = document(), global = {}, extra = {}) => request('maa
 const logs = (texts, instance = 'stable', first = 1) => events(texts, 'file:0', '[INF] [cfg=Default][inst=' + instance + '][src=Monitor][op=MonitorLog] ', first);
 
 export function cases(invoke) {
-  const rows = [], sources = metadata();
-  const add = (name, value, expect, error, sourceFiles = sources) => rows.push({ name, input: value, sourceFiles, expect, ...(error ? { error } : {}) });
+  const sources = metadata(), { rows, add } = vectors(sources);
   add('stable file id owns configuration', input('discover'), { 'tasks.0.taskId': 'maas:stable/0', 'tasks.0.isSelected': true });
   const snapshot = input('discover');
   snapshot.resources = snapshot.resources.map(row => ({ ...row, sourcePath: row.relativePath, relativePath: '' }));

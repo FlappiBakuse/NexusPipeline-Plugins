@@ -10,12 +10,7 @@ function zzzAllowed(config, resourceId, selector, value) {
     const row = config.rows.find(item => item.id === selector[1].match.value);
     return row?.known && (row.id !== 'one_dragon' || value === false);
   }
-  if (selector.length === 1 && selector[0] === 'app_list' && Array.isArray(value) && value.length === config.document.app_list?.length) {
-    const remaining = config.document.app_list.map(item => JSON.stringify(item));
-    for (const item of value) { const index = remaining.indexOf(JSON.stringify(item)); if (index < 0) return false; remaining.splice(index, 1); }
-    return true;
-  }
-  return false;
+  return selector.length === 1 && selector[0] === 'app_list' && sameConfigItems(config.document.app_list, value);
 }
 
 function zzzIntents(input, config) {
@@ -27,29 +22,29 @@ function zzzIntents(input, config) {
 }
 
 function zzzConfiguration(input, config) {
-  const diagnostics = [], patches = [], add = (code, resourceId, severity) => diagnostics.push({ code, resourceId, severity });
-  if (config.rows.some(row => !row.known && row.enabled)) add('zzzonedragon_unknown_enabled_application_preserved', config.main.resourceId, 'blocking');
-  if (config.rows.some(row => row.id === 'one_dragon' && row.enabled)) add('zzzonedragon_recursive_group_application_unsupported', config.main.resourceId, 'blocking');
-  if (!config.modern) add('zzzonedragon_legacy_group_read_only', config.main.resourceId, 'warning');
+  const diagnostics = [], patches = [], add = configurationDiagnostics(diagnostics);
+  if (config.rows.some(row => !row.known && row.enabled)) add('zzzonedragon_unknown_enabled_application_preserved', 'blocking', config.main.resourceId);
+  if (config.rows.some(row => row.id === 'one_dragon' && row.enabled)) add('zzzonedragon_recursive_group_application_unsupported', 'blocking', config.main.resourceId);
+  if (!config.modern) add('zzzonedragon_legacy_group_read_only', 'warning', config.main.resourceId);
   const global = config.documents.global, account = config.documents['account:' + config.id];
-  if (!account || typeof account.game_path !== 'string' || !account.game_path.trim()) add('zzzonedragon_bound_game_path_required', 'account:' + config.id, 'blocking');
-  if (!global) add('zzzonedragon_single_instance_global_required', 'global', 'blocking');
+  if (!account || typeof account.game_path !== 'string' || !account.game_path.trim()) add('zzzonedragon_bound_game_path_required', 'blocking', 'account:' + config.id);
+  if (!global) add('zzzonedragon_single_instance_global_required', 'blocking', 'global');
   else {
-    if (zzzOwn(global, 'instance_list')) {
+    if (protocolOwn(global, 'instance_list')) {
       const instances = global.instance_list;
       const active = Array.isArray(instances) ? instances.filter(item => item?.active === true) : [];
       if (active.length !== 1 || active[0].idx !== Number(config.id))
-        add('zzzonedragon_bound_instance_inactive', 'global', 'blocking');
+        add('zzzonedragon_bound_instance_inactive', 'blocking', 'global');
     }
     const edits = [];
     if ((global.instance_run ?? '全部实例') !== '仅运行当前') {
-      add('zzzonedragon_single_current_instance_required', 'global', 'blocking');
-      const exists = zzzOwn(global, 'instance_run');
+      add('zzzonedragon_single_current_instance_required', 'blocking', 'global');
+      const exists = protocolOwn(global, 'instance_run');
       edits.push({ selector: ['instance_run'], expected: exists ? global.instance_run : null,
         ...(exists ? {} : { expectedExists: false }), value: '仅运行当前' });
     }
     if (!['无', '关闭游戏'].includes(global.after_done ?? '无')) {
-      add('zzzonedragon_finish_action_requires_host_policy', 'global', 'blocking');
+      add('zzzonedragon_finish_action_requires_host_policy', 'blocking', 'global');
       if (typeof global.after_done === 'string') edits.push({ selector: ['after_done'], expected: global.after_done, value: '无' });
     }
     const resource = input.resources.find(item => item.resourceId === 'global');

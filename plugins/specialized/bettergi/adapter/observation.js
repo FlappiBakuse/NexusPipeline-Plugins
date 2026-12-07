@@ -162,12 +162,7 @@ function bgiObserveRecords(input, tasks, events, checkpoint) {
 }
 
 function observeTasks(input, tasks) {
-  if (input.selectedTaskIds !== undefined) {
-    const ids = input.selectedTaskIds;
-    if (!Array.isArray(ids) || new Set(ids).size !== ids.length || ids.some(id => !tasks.some(task => task.taskId === id && task.isEnabled && task.isSelected)))
-      throw new Error('bettergi_observation_selection_unbound');
-    tasks = tasks.filter(task => ids.includes(task.taskId));
-  }
+  tasks = selectedObservationTasks(input, tasks, 'bettergi');
   if (!Number.isSafeInteger(input.upstreamProcessId) || input.upstreamProcessId < 1)
     return { observations: tasks.filter(task => task.isSelected && task.isEnabled).map(task =>
       ({ taskId: task.taskId, state: 'unknown', reasonCode: 'bettergi_upstream_process_identity_required' })) };

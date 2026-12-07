@@ -56,39 +56,28 @@ function oknteRoutineLine(state, selected, log) {
 }
 
 function oknteObserve(input, config, tasks) {
-  const ids = input.selectedTaskIds ?? tasks.filter(task => task.isSelected && task.isEnabled).map(task => task.taskId);
-  if (!Array.isArray(ids) || new Set(ids).size !== ids.length || ids.some(id => !tasks.some(task => task.taskId === id && task.isSelected && task.isEnabled)))
-    throw new Error('oknte_observation_selection_unbound');
-  const selected = config.rows.filter(row => row.known && row.enabled && ids.includes('oknte:' + row.id));
-  const binding = JSON.stringify([input.runId, input.attemptId, input.planDigest, selected.map(row => row.id)]), fresh = () => ({ binding, epoch: null, sequence: 0,
-    active: false, started: false, ended: false, aborted: false, cursor: 0, current: null, broken: false, visited: [], results: {}, notExecuted: [] });
-  let state = fresh();
-  if (input.observationCheckpoint) {
-    state = strictConfigurationJson(input.observationCheckpoint, 'oknte');
-    if (state.binding !== binding || !oknteObject(state.results) || !Array.isArray(state.visited) || !Array.isArray(state.notExecuted) ||
-        state.visited.length > 8 || state.notExecuted.length > 8) throw new Error('oknte_checkpoint_unbound');
-  }
-  for (const event of input.logEvents ?? []) {
-    if (!isLogEvent(event, 'file:0', 'oknte')) continue;
-    if (state.epoch !== event.epoch || event.sequence > state.sequence + 1) {
-      const finished = state.ended || state.aborted;
-      const results = Object.fromEntries(Object.entries(state.results).filter(([, item]) => item.state === 'failed' || finished && item.state === 'succeeded'));
-      const broken = state.started && !state.ended && !state.aborted;
-      state = { ...fresh(), results, epoch: event.epoch, broken, ...(finished ? { started: state.started, ended: state.ended,
-        aborted: state.aborted, visited: state.visited, notExecuted: state.notExecuted } : {}) };
-    }
-    if (event.sequence <= state.sequence) continue;
-    state.sequence = event.sequence;
-    const log = okScriptLog(event.text);
-    if (log?.thread === 'TaskExecutor') oknteRoutineLine(state, selected, log);
-  }
-  const observations = tasks.map(task => {
-    const id = task.taskId.slice(6), result = state.results[id];
-    if (result?.state === 'failed') return { taskId: task.taskId, state: 'failed', reasonCode: result.reasonCode };
-    if (result?.state === 'succeeded' && input.logComplete === true && (state.ended || state.aborted) && !state.broken)
-      return { taskId: task.taskId, state: 'succeeded', reasonCode: result.reasonCode, completionKind: result.completionKind };
-    return { taskId: task.taskId, state: 'unknown', reasonCode: state.notExecuted.includes(id) ? 'oknte_aborted_before_item' : 'oknte_item_scope_incomplete',
-      ...(state.notExecuted.includes(id) ? { completionKind: 'notExecuted' } : {}) };
-  });
-  return { observations, observationCheckpoint: JSON.stringify(state) };
+  const chosen = selectedObservationTasks({ selectedTaskIds: input.selectedTaskIds ?? undefined }, tasks, 'oknte');
+  const selected = config.rows.filter(row => row.known && row.enabled && chosen.some(task => task.taskId === 'oknte:' + row.id));
+  const binding = observationBinding(input, selected.map(row => row.id));
+  const state = fileObservations(input, 'oknte',
+    () => ({ binding, epoch: null, sequence: 0, active: false, started: false, ended: false, aborted: false,
+      cursor: 0, current: null, broken: false, visited: [], results: {}, notExecuted: [] }),
+    saved => protocolObject(saved.results) && Array.isArray(saved.visited) && Array.isArray(saved.notExecuted) &&
+      saved.visited.length <= 8 && saved.notExecuted.length <= 8,
+    (previous, fresh) => {
+      const { started, ended, aborted, visited, notExecuted } = previous, finished = ended || aborted;
+      return { ...fresh, broken: started && !finished,
+        results: retainObservations(previous.results, item => item.state === 'failed' || finished && item.state === 'succeeded'),
+        ...(finished ? { started, ended, aborted, visited, notExecuted } : {}) };
+    },
+    (state, event) => {
+      const log = okScriptLog(event.text);
+      if (log?.thread === 'TaskExecutor') oknteRoutineLine(state, selected, log);
+    });
+  const complete = input.logComplete === true && (state.ended || state.aborted) && !state.broken;
+  return observationResponse(tasks.map(task => {
+    const id = task.taskId.slice(6), skipped = state.notExecuted.includes(id);
+    return observationResult(task.taskId, state.results[id], complete,
+      skipped ? 'oknte_aborted_before_item' : 'oknte_item_scope_incomplete', skipped ? 'notExecuted' : undefined);
+  }), state);
 }

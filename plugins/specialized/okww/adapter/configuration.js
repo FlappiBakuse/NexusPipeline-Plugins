@@ -36,7 +36,7 @@ function okwwIntents(input, config) {
     visitConfigEdits(patch, 'okww', (selector, value) => Array.isArray(selector) && selector.length === 1 &&
       okwwAllowed(config, resource.resourceId, selector[0], value), edit => {
       const key = edit.selector[0], document = after[resource.resourceId];
-      if (!document || !okwwOwn(document, key) || JSON.stringify(document[key]) !== JSON.stringify(edit.expected))
+      if (!document || !protocolOwn(document, key) || JSON.stringify(document[key]) !== JSON.stringify(edit.expected))
         throw new Error('okww_configuration_edit_conflict');
       document[key] = edit.value;
     }));
@@ -51,19 +51,19 @@ function okwwIntents(input, config) {
 }
 
 function okwwConfiguration(input, config) {
-  const diagnostics = [], add = code => diagnostics.push({ code, resourceId: 'main', severity: 'blocking' });
+  const diagnostics = [], add = configurationDiagnostics(diagnostics);
   if (config.rows.some(row => !row.known)) diagnostics.push({ code: 'okww_unknown_daily_addition_preserved', resourceId: 'main', severity: 'warning' });
   if (config.extras.includes('Teleport and Farm 4C Echo') && !config.finite4c) add('okww_finite_4c_configuration_required');
   if (config.allNightmares && !config.validNightmare) add('okww_nightmare_selection_required');
   const requiredMain = config.farm === 'Tacet Suppression' ? ['Which Tacet Suppression to Farm'] :
     config.farm === 'Forgery Challenge' ? ['Which Forgery Challenge to Farm'] : ['Material Selection'];
-  for (const key of requiredMain) if (okwwOwn(config.document, key) && !okwwAllowed(config, 'main', key, config.document[key]))
+  for (const key of requiredMain) if (protocolOwn(config.document, key) && !okwwAllowed(config, 'main', key, config.document[key]))
     add('okww_stamina_option_invalid');
   if (config.extras.includes('Teleport and Farm 4C Echo')) {
     const document = config.documents['farm-4c'] ?? {}, indexKey = { 'Weekly Challenge': 'Which Weekly Boss to Teleport',
       'Boss Challenge': 'Which Boss Challenge to Teleport' }[config.teleport];
     for (const key of [indexKey, 'Boss Level', 'Boss', 'Combat Wait Time', 'Echo Pickup Method', 'Use Liberation', 'Switch to Healer before and after Combat'].filter(Boolean))
-      if (okwwOwn(document, key) && !okwwAllowed(config, 'farm-4c', key, document[key])) add('okww_4c_option_invalid');
+      if (protocolOwn(document, key) && !okwwAllowed(config, 'farm-4c', key, document[key])) add('okww_4c_option_invalid');
   }
   if (config.documents.devices && (typeof config.documents.devices.pc_full_path !== 'string' || !config.documents.devices.pc_full_path.trim()))
     diagnostics.push({ code: 'okww_game_target_path_required', resourceId: 'devices', severity: 'blocking' });

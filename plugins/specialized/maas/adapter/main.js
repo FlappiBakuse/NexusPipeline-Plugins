@@ -9,8 +9,9 @@ globalThis.nexusTaskAdapter = defineTaskAdapter('maas', {
     && row.completedRepetitions >= 0 && row.completedRepetitions < task.repetitionLimit,
   beforeRead(input) {
     if (input.phase !== 'configuration' || !['editPrepare', 'editCommit'].includes(input.purpose)) return;
-    const resource = maaDataResource(input, 'settings', 'maas'), settings = strictConfigurationJson(resource.content, 'maas');
-    const exists = maasOwn(settings, 'NoAutoStart'), value = input.purpose === 'editPrepare' ? 'True' : 'False';
+    const [resource] = maaDataResources(input, 'maas', 'settings');
+    const settings = strictConfigurationJson(resource.content, 'maas');
+    const exists = protocolOwn(settings, 'NoAutoStart'), value = input.purpose === 'editPrepare' ? 'True' : 'False';
     return { diagnostics: [], configPatches: [configPatch(input, resource, [
       { selector: ['NoAutoStart'], expected: exists ? settings.NoAutoStart : null,
         ...(exists ? {} : { expectedExists: false }), value }

@@ -11,8 +11,6 @@ const BAAH_CLASSES = {
   '普通推图': 'InQuest', '困难关卡': 'InQuest', '困难推图': 'InQuest', '主线剧情': 'AutoStory',
   '主线剧情第二部': 'AutoStory', '短篇剧情': 'AutoStory', '支线剧情': 'AutoStory', '挑战任务': 'SolveChallenge', '自定义任务': 'UserTask'
 };
-const baahOwn = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
-const baahObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 
 function baahRead(input) {
   if (!Array.isArray(input.resources) || new Set(input.resources.map(item => item.resourceId)).size !== input.resources.length ||
@@ -20,11 +18,11 @@ function baahRead(input) {
   const resource = input.resources.find(item => item.resourceId === 'main');
   if (!resource) throw new Error('baah_resource_identity_required');
   const document = strictConfigurationJson(resource.content, 'baah'), group = document.TASK_ORDER_GROUP;
-  if (!baahObject(group) || !Array.isArray(group.ALL_PIPELINES) || group.ALL_PIPELINES.length > 64 ||
+  if (!protocolObject(group) || !Array.isArray(group.ALL_PIPELINES) || group.ALL_PIPELINES.length > 64 ||
       !Number.isInteger(group.ACTIVATE_IND) || group.ACTIVATE_IND < 0 || group.ACTIVATE_IND >= group.ALL_PIPELINES.length)
     throw new Error('baah_pipeline_identity_invalid');
   const index = group.ACTIVATE_IND, pipeline = group.ALL_PIPELINES[index];
-  if (!baahObject(pipeline) || !Array.isArray(pipeline.TASK_PIPELINE) || !Array.isArray(pipeline.TASK_ONOFF) ||
+  if (!protocolObject(pipeline) || !Array.isArray(pipeline.TASK_PIPELINE) || !Array.isArray(pipeline.TASK_ONOFF) ||
       pipeline.TASK_PIPELINE.length !== pipeline.TASK_ONOFF.length || pipeline.TASK_PIPELINE.length > 1024 ||
       pipeline.TASK_PIPELINE.some(name => typeof name !== 'string' || !name || name.length > 70) ||
       pipeline.TASK_ONOFF.some(value => typeof value !== 'boolean')) throw new Error('baah_parallel_task_arrays_invalid');
@@ -37,16 +35,15 @@ function baahRead(input) {
 
 function baahTasks(config) {
   const tasks = [], login = config.document.OPEN_GAME_APP_TASK === true;
-  const unknownEnabled = config.pipeline.TASK_PIPELINE.some((name, index) => !baahOwn(BAAH_CLASSES, name) && config.pipeline.TASK_ONOFF[index]);
-  const projection = selector => ({ resourceId: config.resource.resourceId,
-    relativePath: config.resource.relativePath ?? '', selector });
+  const unknownEnabled = config.pipeline.TASK_PIPELINE.some((name, index) => !protocolOwn(BAAH_CLASSES, name) && config.pipeline.TASK_ONOFF[index]);
+  const projection = selector => taskProjection(config.resource, selector);
   const prerequisites = login ? ['baah:automatic-login'] : [];
   if (config.document.OPEN_GAME_APP_TASK !== undefined) tasks.push({ taskId: 'baah:automatic-login', title: '自动登录',
     titleLocales: nexusTaskLocales('automatic_login'),
     isSelected: login, isEnabled: login, dependencies: [], retrySafety: 'safe', workflowRole: 'technical',
     projection: projection(['OPEN_GAME_APP_TASK']) });
   config.pipeline.TASK_PIPELINE.forEach((name, index) => {
-    const known = baahOwn(BAAH_CLASSES, name), enabled = config.pipeline.TASK_ONOFF[index];
+    const known = protocolOwn(BAAH_CLASSES, name), enabled = config.pipeline.TASK_ONOFF[index];
     tasks.push({ taskId: `baah:${config.index}/${index}/${name}`, title: name, isSelected: known && enabled,
       isEnabled: enabled, dependencies: known && enabled ? [...prerequisites] : [],
       retryPrerequisites: known && enabled ? [...prerequisites].sort() : [],

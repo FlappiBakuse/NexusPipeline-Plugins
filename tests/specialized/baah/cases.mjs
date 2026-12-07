@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { resource, request as envelope, events as eventize, vectors } from '../protocol-fixture.mjs';
 
 const classes = {
   '登录游戏': 'EnterGame', '清momotalk': 'InMomotalk', '活动一览': 'InEventRecap', '长期签到': 'Attendance',
@@ -9,26 +9,18 @@ const classes = {
   '普通关卡': 'InQuest', '普通推图': 'InQuest', '困难关卡': 'InQuest', '困难推图': 'InQuest', '主线剧情': 'AutoStory',
   '主线剧情第二部': 'AutoStory', '短篇剧情': 'AutoStory', '支线剧情': 'AutoStory', '挑战任务': 'SolveChallenge', '自定义任务': 'UserTask'
 };
-const resource = (document, resourceId) => {
-  const content = JSON.stringify(document);
-  return { resourceId, revision: 7, content, sha256: createHash('sha256').update(content).digest('hex') };
-};
 const configuration = names => ({ TASK_ORDER_GROUP: { ACTIVATE_IND: 0, ALL_PIPELINES: [{ TASK_PIPELINE: names, TASK_ONOFF: names.map(() => true) }] },
   OPEN_GAME_APP_TASK: false, DO_POST_ALL_TASK: false, BUY_AP_MAX_PRICE: 40, BUY_AP_ADD_TIMES: 3,
   SHOP_NORMAL_REFRESH_TIME: 2, CRAFT_TIMES: 4, CAFE_TOUCH: true, POST_COMMAND: '', unknown: { date: '2026-10-25', progress: 9 } });
-const request = (phase, document, extras = {}) => ({ format: 'nexus.task.adapter', version: 1, direction: 'request',
-  extensionId: 'baah', phase, operationId: '009ca3c5-6b90-40e2-a981-53a33ab5c43f',
-  resources: [resource(document, 'main'), resource({ SAVE_LOG_TO_FILE: true }, 'software-config')],
-  ...(['observe', 'retry'].includes(phase) ? { runId: '582d6b9e-afbe-4aa3-860e-dd208e1915de',
-    attemptId: '05fe2eaf-95a7-49e1-a631-e7abdf73adfa', planDigest: 'a'.repeat(64) } : {}), ...extras });
+const request = (phase, document, extras = {}) => envelope('baah', phase,
+  [resource(document, 'main'), resource({ SAVE_LOG_TO_FILE: true }, 'software-config')], extras);
 const log = (text, level = 'INFO') => `2.5.1 - 00:01 - ${level} : ${text}`;
-const eventize = (lines, first = 1, epoch = 0, sourceId = 'file:0') => lines.map((text, index) => ({ sourceId, epoch, sequence: first + index, text }));
 const activation = () => log('当前激活: pipeline 1');
 const flow = (name, inside = []) => [log(`判断任务${name}是否可以执行`), log(`执行任务${name}`), ...inside,
   log(`判断任务${name}执行结果是否可控`), log(`任务${name}执行结束`)];
 
 export function cases(invoke) {
-  const rows = [], add = (name, input, expect, error) => rows.push({ name, input, expect, ...(error ? { error } : {}) });
+  const { rows, add } = vectors();
   function observe(name, document, lines, expected = 'succeeded', options = {}) {
     const tasks = options.tasks ?? invoke(request('discover', document)).tasks;
     add(name, request('observe', document, { tasks, logEvents: eventize(lines), logComplete: true, ...options }),

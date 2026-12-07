@@ -208,42 +208,28 @@ function march7thNotification(state, config, text, mark) {
 }
 
 function march7thObserve(input, config, tasks) {
-  const binding = JSON.stringify([input.runId, input.attemptId, input.planDigest]), initial = march7thInitial(binding);
-  let state = initial;
-  if (input.observationCheckpoint) {
-    state = strictConfigurationJson(input.observationCheckpoint, 'march7th');
-    if (state.binding !== binding || !Array.isArray(state.stack) || state.stack.length > 32 || !Array.isArray(state.incidents) ||
-        state.incidents.length > 64 || !march7thObject(state.results) || !march7thObject(state.power)) throw new Error('march7th_checkpoint_unbound');
-  }
-  const mark = (key, outcome, reasonCode, completionKind) => march7thMark(state, config, key, outcome, reasonCode, completionKind === undefined ? 'completed' : completionKind);
-  for (const event of input.logEvents ?? []) {
-    if (event.sourceId !== 'file:0') continue;
-    if (!Number.isSafeInteger(event.sequence) || event.sequence < 1 || typeof event.text !== 'string') throw new Error('march7th_log_event_invalid');
-    if (state.epoch !== event.epoch || event.sequence !== state.sequence + 1 && event.sequence > state.sequence) {
-      const results = Object.fromEntries(Object.entries(state.results).filter(([, result]) => result.state === 'failed' || state.runEnded && result.state === 'succeeded'));
-      const incidents = state.incidents, runEnded = state.runEnded, serial = state.power.serial;
-      state = { ...march7thInitial(binding), results, incidents, epoch: event.epoch, runEnded };
-      state.power.serial = serial;
-    }
-    if (event.sequence <= state.sequence) continue;
-    state.sequence = event.sequence;
-    const info = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2},\d{3} \| (INFO|ERROR|WARNING) \| (.*)$/.exec(event.text);
-    const text = info ? info[2] : event.text, level = info?.[1] ?? 'TITLE';
-    if (!info && !/^(?:\|.*\||[-=+─━].*)$/.test(text)) continue;
-    march7thPower(state, config, text, level, mark, event);
-    march7thScope(state, text, level, mark);
-    march7thResources(state, config, text, mark, level);
-    if (info) march7thNotification(state, config, text, mark);
-    march7thAggregate(state, config, mark);
-  }
-  const observations = tasks.map(task => {
-    const key = task.taskId.slice(9), result = state.results[key];
-    if (result?.state === 'failed') return { taskId: task.taskId, state: 'failed', reasonCode: result.reasonCode };
-    if (result?.state === 'succeeded' && state.runEnded && input.logComplete === true && !state.aborted)
-      return { taskId: task.taskId, state: 'succeeded', reasonCode: result.reasonCode, completionKind: result.completionKind };
-    return { taskId: task.taskId, state: 'unknown', reasonCode: 'march7th_business_scope_incomplete' };
-  });
-  const observationCheckpoint = JSON.stringify(state);
-  if (observationCheckpoint.length > 65536) throw new Error('march7th_checkpoint_limit');
-  return { observations, observationCheckpoint };
+  const binding = observationBinding(input);
+  const state = fileObservations(input, 'march7th', () => march7thInitial(binding),
+    saved => Array.isArray(saved.stack) && saved.stack.length <= 32 && Array.isArray(saved.incidents) &&
+      saved.incidents.length <= 64 && protocolObject(saved.results) && protocolObject(saved.power),
+    (previous, fresh) => {
+      fresh.power.serial = previous.power.serial;
+      return { ...fresh, incidents: previous.incidents, runEnded: previous.runEnded,
+        results: retainObservations(previous.results, item => item.state === 'failed' || previous.runEnded && item.state === 'succeeded') };
+    },
+    (state, event) => {
+      const mark = (key, outcome, reasonCode, completionKind = 'completed') =>
+        march7thMark(state, config, key, outcome, reasonCode, completionKind);
+      const info = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2},\d{3} \| (INFO|ERROR|WARNING) \| (.*)$/.exec(event.text);
+      const text = info ? info[2] : event.text, level = info?.[1] ?? 'TITLE';
+      if (!info && !/^(?:\|.*\||[-=+─━].*)$/.test(text)) return;
+      march7thPower(state, config, text, level, mark, event);
+      march7thScope(state, text, level, mark);
+      march7thResources(state, config, text, mark, level);
+      if (info) march7thNotification(state, config, text, mark);
+      march7thAggregate(state, config, mark);
+    });
+  const complete = state.runEnded && input.logComplete === true && !state.aborted;
+  return observationResponse(tasks.map(task => observationResult(task.taskId, state.results[task.taskId.slice(9)], complete,
+    'march7th_business_scope_incomplete')), state, 'march7th_checkpoint_limit');
 }

@@ -37,21 +37,15 @@ function oknteAllowed(config, resourceId, selector, value) {
   if (selector.length === 1 && selector[0] === '存在失败时发送 BOT 通知') return typeof value === 'boolean';
   if (selector.length === 3 && selector[0] === 'Routine Items' && selector[2] === 'enabled')
     return config.complete && typeof value === 'boolean' && selector[1]?.match?.property === 'id' && OKNTE_ITEMS.some(item => item.id === selector[1].match.value);
-  if (selector.length === 1 && selector[0] === 'Routine Items' && config.complete && Array.isArray(value) && value.length === config.document['Routine Items'].length) {
-    const remaining = config.document['Routine Items'].map(item => JSON.stringify(item));
-    for (const item of value) { const index = remaining.indexOf(JSON.stringify(item)); if (index < 0) return false; remaining.splice(index, 1); }
-    return true;
-  }
-  return false;
+  return selector.length === 1 && selector[0] === 'Routine Items' && config.complete &&
+    sameConfigItems(config.document['Routine Items'], value);
 }
 
 function oknteIntents(input, config) {
   return visitConfigPatches(input, 'oknte', 3, (patch, resource) => {
     const document = JSON.parse(JSON.stringify(config.documents[resource.resourceId]));
     visitConfigEdits(patch, 'oknte', (selector, value) => oknteAllowed(config, resource.resourceId, selector, value), edit => {
-      if (JSON.stringify(resolveConfigSelector(document, edit.selector, 'oknte')) !== JSON.stringify(edit.expected))
-        throw new Error('oknte_configuration_edit_conflict');
-      resolveConfigSelector(document, edit.selector.slice(0, -1), 'oknte')[edit.selector.at(-1)] = edit.value;
+      applySelectorEdit(document, edit, 'oknte');
     }, JSON.stringify);
     if (patch.resourceId === 'main' && patch.edits.some(edit => edit.selector[0] === 'Routine Items') &&
         document['Routine Items'].filter(item => ['daily_anomaly', 'daily_anomaly_hunter'].includes(item?.id) && item.enabled === true).length > 1)
@@ -60,7 +54,7 @@ function oknteIntents(input, config) {
 }
 
 function oknteConfiguration(input, config) {
-  const diagnostics = [], add = (code, severity) => diagnostics.push({ code, resourceId: 'main', severity });
+  const diagnostics = [], add = configurationDiagnostics(diagnostics);
   if (!config.complete) add('oknte_complete_explicit_selection_required_for_retry', 'warning');
   if (config.rows.some(row => !row.known && row.enabled)) add('oknte_unknown_enabled_routine_item_preserved', 'warning');
   if (!config.documents['routine-configs']) add('oknte_dedicated_routine_config_defaults_used', 'warning');

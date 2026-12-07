@@ -30,8 +30,8 @@ function maasCheckboxSelection(item, definition) {
 
 function maasOptionChanges(config, oldValue, newValue, allowed, ancestors) {
   const before = maasOptionList(oldValue), after = maasOptionList(newValue);
-  if (before.length > after.length || after.some(item => !maasObject(item)) || new Set(after.map(item => item.name)).size !== after.length ||
-      before.some((item, index) => !maasObject(item) || item.name !== after[index].name)) return false;
+  if (before.length > after.length || after.some(item => !protocolObject(item)) || new Set(after.map(item => item.name)).size !== after.length ||
+      before.some((item, index) => !protocolObject(item) || item.name !== after[index].name)) return false;
   for (let i = 0; i < after.length; i++) {
     const item = after[i], previous = before[i] ?? { name: item.name };
     if (JSON.stringify(previous) === JSON.stringify(item)) continue;
@@ -55,7 +55,7 @@ function maasOptionChanges(config, oldValue, newValue, allowed, ancestors) {
       chosen.push(...cases.filter(row => selected.includes(row.name)));
       if (JSON.stringify(previous.index) !== JSON.stringify(item.index) || JSON.stringify(previous.data) !== JSON.stringify(item.data)) return false;
     } else if (['input', 'hotkey'].includes(type)) {
-      if (!maasObject(item.data) || JSON.stringify(previous.index) !== JSON.stringify(item.index) ||
+      if (!protocolObject(item.data) || JSON.stringify(previous.index) !== JSON.stringify(item.index) ||
           JSON.stringify(previous.selected_cases) !== JSON.stringify(item.selected_cases)) return false;
       const inputs = type === 'input' ? definition.inputs ?? [] : definition.hotkeys ?? [];
       for (const key of Object.keys({ ...previous.data, ...item.data })) {
@@ -124,12 +124,12 @@ function maasOverlayPlan(config) {
   };
   for (const item of config.currentTasks) add(item);
   for (const task of tasks) add(maasKey(task));
-  const read = key => ({ key, exists: maasOwn(config.instance, key),
-    ...(maasOwn(config.instance, key) ? { before: JSON.parse(JSON.stringify(config.instance[key])) } : {}) });
+  const read = key => ({ key, exists: protocolOwn(config.instance, key),
+    ...(protocolOwn(config.instance, key) ? { before: JSON.parse(JSON.stringify(config.instance[key])) } : {}) });
   if (config.resourceBindings.some(item => !/^[a-f0-9]{64}$/.test(item.sha256))) throw new Error('maas_overlay_source_unbound');
   const values = { TaskItems: tasks, CurrentTasks: history };
   for (const key of MAAS_OVERLAY_FIELDS.slice(2)) {
-    if (!maasOwn(config.instance, key) && config.queueState(key) !== undefined) values[key] = config.queueState(key);
+    if (!protocolOwn(config.instance, key) && config.queueState(key) !== undefined) values[key] = config.queueState(key);
   }
   return { resourceId: config.main.resourceId, revision: config.main.revision, sourceSha256: config.main.sha256,
     sources: JSON.parse(JSON.stringify(config.resourceBindings)),
@@ -171,7 +171,7 @@ function maasIntents(input, config) {
         const allowed = edit.selector.length === 1 ? MAAS_OVERLAY_FIELDS.includes(edit.selector[0]) || edit.selector[0] === 'AfterTask'
           : edit.selector[2] === 'option';
         const parent = resolveConfigSelector(config.instance, edit.selector.slice(0, -1), 'maas');
-        if (!allowed || edit.expected !== null || maasOwn(parent, edit.selector.at(-1)))
+        if (!allowed || edit.expected !== null || protocolOwn(parent, edit.selector.at(-1)))
           throw new Error('maas_configuration_edit_conflict');
       } else if (!maaDataSame(resolveConfigSelector(config.instance, edit.selector, 'maas'), edit.expected)) {
         throw new Error('maas_configuration_edit_conflict');
@@ -180,7 +180,7 @@ function maasIntents(input, config) {
 }
 
 function maasConfiguration(input, config) {
-  const diagnostics = maaDataDiagnostics(config, 'maas'), edits = [], add = (code, severity) => diagnostics.push({ code, severity, resourceId: config.main.resourceId });
+  const diagnostics = maaDataDiagnostics(config, 'maas'), edits = [], add = configurationDiagnostics(diagnostics, config.main.resourceId);
   if (config.requested !== config.cfg) add('maas_missing_profile_default_used', 'warning');
   if (!config.localTasks) add('maas_local_task_items_required', 'blocking');
   if (config.rows.some(row => row.index === null)) add('maas_new_defaults_require_native_materialization', 'blocking');
@@ -189,12 +189,12 @@ function maasConfiguration(input, config) {
   const finish = config.get('AfterTask', 'None');
   if (!['None', 'CloseMFA', 'CloseEmulator', 'CloseEmulatorAndMFA'].includes(finish)) {
     add('maas_finish_action_requires_host_policy', 'blocking');
-    edits.push({ selector: ['AfterTask'], expected: config.instance.AfterTask ?? null, ...(maasOwn(config.instance, 'AfterTask') ? {} : { expectedExists: false }), value: 'None' });
+    edits.push({ selector: ['AfterTask'], expected: config.instance.AfterTask ?? null, ...(protocolOwn(config.instance, 'AfterTask') ? {} : { expectedExists: false }), value: 'None' });
   }
   for (const row of config.rows) {
     if (row.item.entry === 'ComputerOperationAction' && row.enabled) {
       add('maas_computer_operation_requires_host_policy', 'blocking');
-      if (config.localTasks && row.index !== null && maasOwn(row.item, 'default_check'))
+      if (config.localTasks && row.index !== null && protocolOwn(row.item, 'default_check'))
         edits.push({ selector: ['TaskItems', row.index, 'default_check'], expected: row.item.default_check, value: false });
     }
   }
@@ -205,6 +205,6 @@ function maasConfiguration(input, config) {
     if (!before.exists || !maaDataSame(before.before, overlay.values[key])) edits.push({ selector: [key],
       expected: before.exists ? before.before : null, ...(before.exists ? {} : { expectedExists: false }), value: overlay.values[key] });
   }
-  const configPatches = intents.length ? intents : edits.length && Number.isSafeInteger(config.main.revision) && config.main.revision > 0 ? [configPatch(input, config.main, edits)] : [];
+  const configPatches = intents.length ? intents : proposedConfigPatch(input, config.main, edits);
   return { diagnostics, configPatches };
 }

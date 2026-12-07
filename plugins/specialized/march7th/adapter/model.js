@@ -1,27 +1,19 @@
 'use strict';
 
-const march7thObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
-const march7thOwn = (value, key) => Object.prototype.hasOwnProperty.call(value, key);
 
 function march7thRead(input) {
-  if (!Array.isArray(input.resources) || new Set(input.resources.map(item => item.resourceId)).size !== input.resources.length)
-    throw new Error('march7th_resource_identity_invalid');
-  const main = input.resources.find(item => item.resourceId === 'main');
+  const resources = configurationResources(input.resources, 'march7th_resource_identity_invalid');
+  const main = resources.find(item => item.resourceId === 'main');
   if (!main) throw new Error('march7th_main_resource_required');
-  let document;
-  if (main.value !== undefined) document = main.value;
-  else {
-    if (typeof main.content !== 'string' || !main.content.trimStart().startsWith('{')) throw new Error('march7th_yaml_semantic_owner_required');
-    document = strictConfigurationJson(main.content, 'march7th');
-  }
-  if (!march7thObject(document)) throw new Error('march7th_configuration_invalid');
-  const get = key => march7thOwn(document, key) ? document[key] : MARCH7TH_DEFAULTS[key];
+  const document = semanticYaml(main, 'march7th');
+  if (!protocolObject(document)) throw new Error('march7th_configuration_invalid');
+  const get = key => protocolOwn(document, key) ? document[key] : MARCH7TH_DEFAULTS[key];
   const rows = MARCH7TH_TASKS.map(definition => {
     if (typeof get(definition.key) !== 'boolean') throw new Error('march7th_task_switch_invalid:' + definition.key);
     return { ...definition, taskId: 'march7th:' + definition.key, enabled: get(definition.key),
       selected: get(definition.key) && (!definition.parent || get(definition.parent)), known: true };
   });
-  for (const key of Object.keys(document).filter(key => key.endsWith('_enable') && !march7thOwn(MARCH7TH_DEFAULTS, key)))
+  for (const key of Object.keys(document).filter(key => key.endsWith('_enable') && !protocolOwn(MARCH7TH_DEFAULTS, key) && !MARCH7TH_NATIVE_SWITCHES.has(key)))
     rows.push({ key, title: key, taskId: 'march7th:' + key, enabled: document[key] === true, selected: false, known: false, role: 'business', parent: null });
   return { main, document, get, rows };
 }

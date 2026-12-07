@@ -54,7 +54,7 @@ let failure;
 let inputsUnchanged = null;
 try {
   pin(import.meta.filename);
-  for (const file of ['assemble.py', 'maa-fixture.mjs', 'locale-fixtures.mjs', 'diagnostic-cases.mjs'])
+  for (const file of ['assemble.py', 'adapter-probe.mjs', 'protocol-fixture.mjs', 'maa-fixture.mjs', 'locale-fixtures.mjs', 'diagnostic-cases.mjs'])
     pin(path.join(root, 'tests/specialized', file));
   for await (const { fixture, rows: componentRows, invoke } of prepareLocaleFixtures(root, output)) {
     const id = fixture.extensionId;

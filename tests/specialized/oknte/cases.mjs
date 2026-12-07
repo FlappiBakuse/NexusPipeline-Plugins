@@ -1,26 +1,19 @@
-import { createHash } from 'node:crypto';
+import { resource, request as envelope, patch, okEvents, vectors } from '../protocol-fixture.mjs';
 
 const entries = [['daily_anomaly', '异象界域', true], ['daily_anomaly_hunter', '异象追猎', false], ['coffee', '一咖舍', false],
   ['daily_claim', '日常领取', true], ['cinema_date', '影院约会', false], ['fountain', '喷泉签到', false], ['furniture', '异象家具', false], ['gift', '羁遇赠礼', false],
   ['anomaly_pilgrimage', '异象巡礼', false], ['store_purchase', '商店购买', false]];
-const resource = (document, resourceId = 'main') => { const content = typeof document === 'string' ? document : JSON.stringify(document);
-  return { resourceId, revision: 7, content, sha256: createHash('sha256').update(content).digest('hex') }; };
 const make = (ids = ['daily_claim']) => ({ 'Routine Items': entries.map(([id]) => ({ id, enabled: ids.includes(id), opaque: { savedCounter: 3 } })),
   '存在失败时发送 BOT 通知': true, frameworkProgress: { date: '2026-10-25', done: 3 } });
-const request = (phase, document = make(), extras = {}) => ({ format: 'nexus.task.adapter', version: 1, direction: 'request', phase,
-  extensionId: 'oknte', operationId: '009ca3c5-6b90-40e2-a981-53a33ab5c43f', resources: [resource(document)],
-  ...(['observe', 'retry'].includes(phase) ? { runId: '582d6b9e-afbe-4aa3-860e-dd208e1915de', attemptId: '05fe2eaf-95a7-49e1-a631-e7abdf73adfa', planDigest: 'a'.repeat(64) } : {}), ...extras });
-const events = (lines, { first = 1, epoch = 0, sourceId = 'file:0', thread = 'TaskExecutor', owner = 'DailyRoutineTask' } = {}) =>
-  lines.map((line, index) => ({ sourceId, epoch, sequence: first + index,
-    text: `2026-10-25 12:00:00,123 ${line.level ?? 'INFO'} ${line.thread ?? thread} ${line.owner ?? owner}:${line.text ?? line}` }));
+const request = (phase, document = make(), extras = {}) => envelope('oknte', phase,
+  [resource(document)], extras);
+const events = okEvents('DailyRoutineTask');
 const rootStart = '开始执行日常任务', rootEnd = '结束执行日常任务';
 const index = id => entries.findIndex(item => item[0] === id), state = (id, value) => ({ ['observations.' + index(id) + '.state']: value });
 const selection = id => ['Routine Items', { match: { property: 'id', value: id } }, 'enabled'];
-const patch = (input, edits, resourceId = 'main') => ({ format: 'nexus.config.patch', version: 1, operationId: input.operationId, resourceId,
-  sourceSha256: input.resources.find(item => item.resourceId === resourceId).sha256, expectedRevision: 7, edits });
 
 export function cases(invoke) {
-  const rows = [], add = (name, input, expect = {}, error) => rows.push({ name, input, expect, ...(error ? { error } : {}) });
+  const { rows, add } = vectors();
   const observe = (ids, lines, extras = {}) => { const document = make(Array.isArray(ids) ? ids : [ids]);
     return request('observe', document, { tasks: extras.tasks ?? invoke(request('discover', document)).tasks, logEvents: events(lines), logComplete: true, ...extras }); };
   add('retry observation excludes prior completed routine', observe(['coffee', 'daily_claim'],
