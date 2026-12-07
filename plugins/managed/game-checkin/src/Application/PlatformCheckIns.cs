@@ -17,15 +17,12 @@ internal sealed class HoyoCheckIn(ICheckInNetwork network, ICheckInEffects effec
         using var user = await ReadAsync(platform, HoyoEndpoints.For(platform, "gi"), address, cookie, Guid.NewGuid().ToString("D"), null, cancellationToken);
         return ReadOnlyIdentity.Verify(platform, user.RootElement, captured);
     }
-    internal async Task<CheckInGameResult> SignAsync(string platform, string gameCode, CredentialMaterial material,
+    internal Task<CheckInGameResult> SignAsync(string platform, string gameCode, CredentialMaterial material,
         string deviceId, CancellationToken cancellationToken)
     {
         var endpoint = HoyoEndpoints.For(platform, gameCode); string cookie = "";
         material.Use(value => cookie = value.ToString());
-        try
-        {
-            var gate = await CheckInEffectGate.BeginAsync(effects, platform, gameCode, cancellationToken);
-            if (gate.Result is not null) return gate.Result;
+        return CheckInEffectGate.RunAsync(effects, platform, gameCode, "HoyoCheckIn.prepare", async maySubmit => {
             CheckInRole[] roles;
             if (platform == "cn")
             {
@@ -39,13 +36,9 @@ internal sealed class HoyoCheckIn(ICheckInNetwork network, ICheckInEffects effec
             else roles = [new("account", "global", "account")];
             var results = new List<CheckInGameResult>();
             foreach (var role in roles)
-                results.Add(await SignRoleAsync(platform, gameCode, endpoint, role, cookie, deviceId, gate.MaySubmit, cancellationToken));
-            var result = CheckInResults.Aggregate(platform, gameCode, results);
-            return await CheckInEffectGate.FinishAsync(effects, gate, result, cancellationToken);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
-        catch (CheckInFailure error) { return CheckInResults.Result(platform, gameCode, error.Code, success: false, effectState: "notSubmitted"); }
-        catch (Exception error) when (error is not OutOfMemoryException) { return CheckInResults.Result(platform, gameCode, CheckInDiagnostics.Failure(error, "HoyoCheckIn.prepare", operationId: null, secondary: null), success: false, effectState: "notSubmitted"); }
+                results.Add(await SignRoleAsync(platform, gameCode, endpoint, role, cookie, deviceId, maySubmit, cancellationToken));
+            return CheckInResults.Aggregate(platform, gameCode, results);
+        }, cancellationToken, reconcileUnknown: true);
     }
     private async Task<CheckInGameResult> SignRoleAsync(string platform, string game, HoyoEndpoint endpoint,
         CheckInRole role, string cookie, string deviceId, bool maySubmit, CancellationToken cancellationToken)
@@ -138,49 +131,29 @@ internal sealed class KuroCheckIn(ICheckInNetwork network, ICheckInEffects effec
         }
         catch { verified.Dispose(); throw; }
     }
-    internal async Task<CheckInGameResult> SignAsync(string gameCode, CredentialMaterial material, string deviceId, string distinctId,
+    internal Task<CheckInGameResult> SignAsync(string gameCode, CredentialMaterial material, string deviceId, string distinctId,
         DateOnly localDate, CancellationToken cancellationToken)
     {
         var game = CheckInCatalog.Game("kuro", gameCode);
-        try
-        {
-            var gate = await CheckInEffectGate.BeginAsync(effects, "kuro", gameCode, cancellationToken);
-            if (gate.Result is not null) return gate.Result;
-            if (!gate.MaySubmit) return CheckInResults.Result("kuro", gameCode, "effect_unknown", effectState: "unknown", success: false);
+        return CheckInEffectGate.RunAsync(effects, "kuro", gameCode, "KuroCheckIn.prepare", async _ => {
             using var response = await RequestAsync("/user/role/findRoleList", material, deviceId, distinctId,
                 new() { ["gameId"] = game.ExternalGameId! }, cancellationToken);
             if (Code(response.RootElement) != 200) return Failure(gameCode, Code(response.RootElement));
             var roles = CheckInRoles.Kuro(response.RootElement, game.ExternalGameId!); var results = new List<CheckInGameResult>();
             foreach (var role in roles) results.Add(await SignRoleAsync(game, material, role, deviceId, distinctId, localDate, cancellationToken));
-            var result = CheckInResults.Aggregate("kuro", gameCode, results);
-            return await CheckInEffectGate.FinishAsync(effects, gate, result, cancellationToken);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
-        catch (CheckInFailure error) { return CheckInResults.Result("kuro", gameCode, error.Code, success: false, effectState: "notSubmitted"); }
-        catch (Exception error) when (error is not OutOfMemoryException) { return CheckInResults.Result("kuro", gameCode, CheckInDiagnostics.Failure(error, "KuroCheckIn.prepare", operationId: null, secondary: null), success: false, effectState: "notSubmitted"); }
+            return CheckInResults.Aggregate("kuro", gameCode, results);
+        }, cancellationToken);
     }
-    private async Task<CheckInGameResult> SignRoleAsync(CheckInGame game, CredentialMaterial material, CheckInRole role, string device,
-        string distinct, DateOnly date, CancellationToken cancellationToken)
-    {
-        var lease = await effects.AcquireAsync(new("kuro", game.Code, role.RoleId, role.ServerId), cancellationToken);
-        if (lease.State == "confirmed") return CheckInResults.Result("kuro", game.Code, "already", true, "confirmed");
-        if (lease.State != "new") return CheckInResults.Result("kuro", game.Code, "effect_unknown", effectState: "unknown", success: false);
-        var submitted = false;
-        try
-        {
-            submitted = true; await effects.SubmittedAsync(lease, cancellationToken);
+    private Task<CheckInGameResult> SignRoleAsync(CheckInGame game, CredentialMaterial material, CheckInRole role, string device,
+        string distinct, DateOnly date, CancellationToken cancellationToken) =>
+        CheckInEffectGate.SubmitRoleAsync(effects, "kuro", game.Code, role, async () => {
             using var response = await RequestAsync("/encourage/signIn/v2", material, device, distinct, new() {
                 ["gameId"] = game.ExternalGameId!, ["serverId"] = role.ServerId, ["roleId"] = role.RoleId, ["userId"] = role.UserId,
                 ["reqMonth"] = date.ToString("MM", CultureInfo.InvariantCulture) }, cancellationToken);
             var code = Code(response.RootElement);
-            if (code is not (200 or 1511)) return Failure(game.Code, code) with { EffectState = "unknown" };
-            await effects.ConfirmedAsync(lease, "kuro_attendance_" + code, cancellationToken);
-            return CheckInResults.Result("kuro", game.Code, code == 200 ? "success" : "already", true, "confirmed");
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
-        catch (Exception error) when (error is not OutOfMemoryException)
-        { return CheckInResults.Result("kuro", game.Code, submitted ? "success_unconfirmed" : "effect_unavailable", effectState: submitted ? "unknown" : "notSubmitted", success: false); }
-    }
+            return code is 200 or 1511 ? (code == 200 ? "success" : "already", "kuro_attendance_" + code)
+                : (Failure(game.Code, code).Code, null);
+        }, cancellationToken);
     private Task<JsonDocument> RequestAsync(string path, CredentialMaterial material, string deviceId, string distinctId,
         Dictionary<string, string> fields, CancellationToken cancellationToken)
     {
@@ -232,51 +205,30 @@ internal sealed class PassportCheckIn(ICheckInNetwork network, ICheckInEffects e
         CheckInJson.Property(CheckInJson.Property(bindings.RootElement, "data", JsonValueKind.Object), "list", JsonValueKind.Array);
         return ReadOnlyIdentity.Verify(platform, user.RootElement, captured);
     }
-    internal async Task<CheckInGameResult> SignAsync(string platform, string gameCode, CredentialMaterial material, CancellationToken cancellationToken)
+    internal Task<CheckInGameResult> SignAsync(string platform, string gameCode, CredentialMaterial material, CancellationToken cancellationToken)
     {
         CheckInCatalog.Game(platform, gameCode); var endfield = gameCode == "endfield";
-        try
-        {
-            var gate = await CheckInEffectGate.BeginAsync(effects, platform, gameCode, cancellationToken);
-            if (gate.Result is not null) return gate.Result;
-            if (!gate.MaySubmit) return CheckInResults.Result(platform, gameCode, "effect_unknown", effectState: "unknown", success: false);
+        return CheckInEffectGate.RunAsync(effects, platform, gameCode, "PassportCheckIn.prepare", async _ => {
             var session = await AuthenticateAsync(platform, endfield, material, cancellationToken);
             if (endfield && material.Web is null && platform == "skland") session = session with { Device = "" };
             using var bindings = await SignedAsync(session, session.Profile.ApiOrigin + "/api/v1/game/player/binding", null, null, cancellationToken);
             RequireCode(bindings.RootElement, "code", 0);
             var roles = CheckInRoles.Passport(bindings.RootElement, endfield); var results = new List<CheckInGameResult>();
             foreach (var role in roles) results.Add(await AttendanceAsync(platform, gameCode, session, role, endfield, cancellationToken));
-            var result = CheckInResults.Aggregate(platform, gameCode, results);
-            return await CheckInEffectGate.FinishAsync(effects, gate, result, cancellationToken);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
-        catch (CheckInFailure error) { return CheckInResults.Result(platform, gameCode, error.Code, success: false, effectState: "notSubmitted"); }
-        catch (Exception error) when (error is not OutOfMemoryException) { return CheckInResults.Result(platform, gameCode, CheckInDiagnostics.Failure(error, "PassportCheckIn.prepare", operationId: null, secondary: null), success: false, effectState: "notSubmitted"); }
+            return CheckInResults.Aggregate(platform, gameCode, results);
+        }, cancellationToken);
     }
-    private async Task<CheckInGameResult> AttendanceAsync(string platform, string game, Session session, CheckInRole role,
+    private Task<CheckInGameResult> AttendanceAsync(string platform, string game, Session session, CheckInRole role,
         bool endfield, CancellationToken cancellationToken)
     {
-        var lease = await effects.AcquireAsync(new(platform, game, role.RoleId, role.ServerId), cancellationToken);
-        if (lease.State == "confirmed") return CheckInResults.Result(platform, game, "already", true, "confirmed");
-        if (lease.State != "new") return CheckInResults.Result(platform, game, "effect_unknown", effectState: "unknown", success: false);
-        var submitted = false;
-        try
-        {
-            var body = endfield ? Array.Empty<byte>() : CheckInJson.Bytes(new { uid = role.UserId, gameId = "1" });
-            Dictionary<string, string>? extra = endfield ? new() { ["sk-game-role"] = "3_" + role.RoleId + "_" + role.ServerId } : null;
-            submitted = true; await effects.SubmittedAsync(lease, cancellationToken);
+        var body = endfield ? Array.Empty<byte>() : CheckInJson.Bytes(new { uid = role.UserId, gameId = "1" });
+        Dictionary<string, string>? extra = endfield ? new() { ["sk-game-role"] = "3_" + role.RoleId + "_" + role.ServerId } : null;
+        return CheckInEffectGate.SubmitRoleAsync(effects, platform, game, role, async () => {
             using var response = await SignedAsync(session, session.Profile.ApiOrigin + "/api/v1/game/" + (endfield ? "endfield/attendance" : "attendance"), body, extra, cancellationToken);
             var code = Code(response.RootElement, "code");
-            if (code is 0 or 10001)
-            {
-                await effects.ConfirmedAsync(lease, "passport_attendance_" + code, cancellationToken);
-                return CheckInResults.Result(platform, game, code == 0 ? "success" : "already", true, "confirmed");
-            }
-            return CheckInResults.Result(platform, game, code is 401 or 10002 ? "credential_expired" : "api_error", effectState: "unknown", success: false);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
-        catch (Exception error) when (error is not OutOfMemoryException)
-        { return CheckInResults.Result(platform, game, submitted ? "success_unconfirmed" : "effect_unavailable", effectState: submitted ? "unknown" : "notSubmitted", success: false); }
+            return code is 0 or 10001 ? (code == 0 ? "success" : "already", "passport_attendance_" + code)
+                : (code is 401 or 10002 ? "credential_expired" : "api_error", null);
+        }, cancellationToken);
     }
     private async Task<Session> AuthenticateAsync(string platform, bool endfield, CredentialMaterial material, CancellationToken cancellationToken)
     {

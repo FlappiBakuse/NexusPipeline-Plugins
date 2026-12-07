@@ -35,15 +35,12 @@ export class CredentialFields {
   private readonly candidates;
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly rows = new Map<string, FieldRow>();
-  private readonly revisions = new Map<string, number>();
   private readonly jobs = new Map<string, SecretJob>();
   private readonly refresh = new Map<string, object>();
-  private pending = 0;
-  private idle = Promise.resolve();
+  private readonly pending = new Set<Promise<unknown>>();
   private usedLogin = false;
   private disposed = false;
   private loginError?: string;
-  private epoch = 0;
   constructor(
     private readonly panel: Panel,
     private readonly ports: CheckInPorts,
@@ -65,20 +62,14 @@ export class CredentialFields {
     this.rows.set(platform.id, { element, platform, owner: new AbortController(), loginButton: undefined });
     this.draw(platform.id);
   }
-  private current(id: string, epoch: number, revision: number): boolean {
-    return this.panel.alive() && this.visible && epoch === this.epoch && this.ownsField(id, revision);
-  }
-  private ownsField(id: string, revision: number): boolean {
-    return this.active() && revision === (this.revisions.get(id) || 0);
+  private ownsJob(id: string, job: SecretJob): boolean {
+    return this.active() && this.jobs.get(id) === job && (job.browser || this.visible && this.panel.alive());
   }
   private active(): boolean { return !this.disposed && !this.panel.signal.aborted && !this.panel.drafts.signal.aborted; }
-  private applyEditor(next: CredentialEditor): void {
+  private synchronize(next: CredentialEditor): void {
     if (typeof next.revision === 'number' && typeof this.editor.revision === 'number' && next.revision < this.editor.revision) return;
     this.editor = next;
     this.updated(next);
-  }
-  synchronize(next: CredentialEditor): void {
-    this.applyEditor(next);
     for (const [id, action] of this.actions) {
       const field = this.editor.fields[id];
       if (field) this.actions.set(id, { ...action, fieldGeneration: field.fieldGeneration });
@@ -91,20 +82,14 @@ export class CredentialFields {
     }
   }
   get loginPending(): boolean {
-    return this.pending > 0 || [...this.jobs.values()].some(job => !!job.browser);
+    return this.pending.size > 0 || [...this.jobs.values()].some(job => job.browser);
   }
   async waitForPending(): Promise<void> {
-    while (this.pending) await this.idle;
+    while (this.pending.size) await Promise.allSettled(this.pending);
   }
   private trackMetadata<T>(work: Promise<T>): Promise<T> {
-    this.pending++;
-    const pending = work.finally(() => { this.pending--; });
-    this.idle = Promise.allSettled([this.idle, pending]).then(() => {});
-    return pending;
-  }
-  private change(id: string): void {
-    this.revisions.set(id, (this.revisions.get(id) || 0) + 1);
-    this.stopJob(id);
+    this.pending.add(work);
+    return work.finally(() => { this.pending.delete(work); });
   }
   private stopJob(id: string): void {
     const job = this.jobs.get(id);
@@ -180,7 +165,7 @@ export class CredentialFields {
     input.addEventListener(
       'nexus-change',
       (event) => {
-        this.change(id);
+        this.stopJob(id);
         this.candidates.delete(id);
         this.inputs.set(id, (event as CustomEvent<{ value: string }>).detail.value);
         this.stored.delete(id);
@@ -218,7 +203,7 @@ export class CredentialFields {
       '留空保留已保存凭据；清除操作在保存后生效。'), signal);
     if (current?.configured) {
       const control = button(panel, controls, clear ? '将在保存后清除' : '清除已保存凭据', () => {
-        this.change(id);
+        this.stopJob(id);
         this.candidates.delete(id);
         this.inputs.delete(id);
         this.stored.delete(id);
@@ -238,24 +223,22 @@ export class CredentialFields {
   }
   private async read(id: string): Promise<void> {
     if (!this.ports.canReveal) return;
-    this.change(id);
-    const epoch = this.epoch,
-      revision = this.revisions.get(id) || 0,
-      owner = new AbortController();
-    this.jobs.set(id, { owner, browser: false });
+    this.stopJob(id);
+    const owner = new AbortController(), job = { owner, browser: false };
+    this.jobs.set(id, job);
     const signal = AbortSignal.any([this.panel.signal, owner.signal]);
     try {
       const session = this.editor.editorSessionId;
       const confirmed = await this.ports.hasRevealGrant(session, signal);
-      if (!this.current(id, epoch, revision)) return;
+      if (!this.ownsJob(id, job)) return;
       if (!confirmed) {
         if (!(await confirm({ ...this.panel, signal },
           this.panel.t('凭据可用于访问账号。确认后仅当前客户端可在24小时内显示，关闭编辑器会清除已显示内容。'), 'neutral', '确认'))) return;
-        if (!this.current(id, epoch, revision)) return;
+        if (!this.ownsJob(id, job)) return;
         await this.ports.confirmReveal(session, signal);
       }
       const result = await this.ports.revealCredential(id, session, signal);
-      if (!this.current(id, epoch, revision)) return;
+      if (!this.ownsJob(id, job)) return;
       this.stored.set(id, result.value);
       this.revealed.add(id);
       this.draw(id);
@@ -273,7 +256,7 @@ export class CredentialFields {
         )
       );
     } catch {
-      if (this.current(id, epoch, revision))
+      if (this.ownsJob(id, job))
         this.panel.say('凭据读取失败；可保留、重新输入或清除。', true);
     } finally {
       if (this.jobs.get(id)?.owner === owner) this.jobs.delete(id);
@@ -311,19 +294,17 @@ export class CredentialFields {
     this.loginError = undefined;
   }
   private async login(id: string): Promise<void> {
-    this.change(id);
+    this.stopJob(id);
     this.clearLoginError();
-    const epoch = this.epoch,
-      revision = this.revisions.get(id) || 0,
-      owner = new AbortController(),
+    const owner = new AbortController(),
       job: SecretJob = { owner, browser: id !== 'tajiduo' };
     const signal = AbortSignal.any([this.panel.signal, owner.signal]);
-    const current = () => !signal.aborted && (job.browser ? this.ownsField(id, revision) : this.current(id, epoch, revision));
+    const current = () => this.ownsJob(id, job);
     const done = () => { if (this.jobs.get(id) === job) this.jobs.delete(id); };
     this.jobs.set(id, job);
     let modalOpened = false;
     try {
-      if (this.pending) await this.waitForPending();
+      await this.waitForPending();
       if (!current()) return;
       await this.refreshLogin(id, signal, current);
       if (!current()) return;
@@ -362,17 +343,17 @@ export class CredentialFields {
     }
   }
   prepare(): Record<string, SecretAction> {
-    if (this.pending || [...this.jobs.values()].some(job => job.browser)) throw new Error('请等待登录窗口关闭。');
+    if (this.loginPending) throw new Error('请等待登录窗口关闭。');
     return { ...credentialActions(this.inputs, this.actions, this.editor), ...Object.fromEntries(this.candidates) };
   }
   private forgetValues(): void {
-    this.epoch++;
     this.stored.clear();
     this.revealed.clear();
     for (const timer of this.timers.values()) clearTimeout(timer);
     this.timers.clear();
   }
   clearPlaintext(): void {
+    for (const id of this.jobs.keys()) this.stopJob(id);
     this.inputs.clear();
     this.forgetValues();
     for (const id of this.rows.keys()) this.draw(id);

@@ -48,7 +48,6 @@ export class CheckInError extends Error {
 
 export function transportPorts(transport: FrontendTransport): CheckInPorts {
   const invalidations = transportInvalidations(transport);
-  const cancellations = new Map<string, Promise<void>>();
   const call = async <T>(operation: string, input: unknown, signal: AbortSignal, write: boolean, operationId?: string): Promise<T> => {
     const reply = await transport.invoke(operation, input, signal, write ? operationId ?? createIdentity() : undefined) as Reply<T>;
     if (!reply.ok) throw new CheckInError(reply.error.code);
@@ -58,17 +57,8 @@ export function transportPorts(transport: FrontendTransport): CheckInPorts {
     call<CheckInState>(operation, input, signal, write, operationId);
   const editor = (operation: string, input: unknown, signal: AbortSignal, write: boolean) =>
     call<CredentialEditor>(operation, input, signal, write);
-  const cancel = (operation: string, editorSessionId: string, input: unknown): Promise<void> => {
-    const pending = (async () => { await call(operation, input, AbortSignal.timeout(5000), true); })();
-    const combined = Promise.all([cancellations.get(editorSessionId), pending]).then(() => {});
-    cancellations.set(editorSessionId, combined);
-    void combined.finally(() => { if (cancellations.get(editorSessionId) === combined) cancellations.delete(editorSessionId); }).catch(() => {});
-    return combined;
-  };
-  const currentEditor = async (editorSessionId: string, signal: AbortSignal) => {
-    await cancellations.get(editorSessionId);
-    return editor('read-editor', { editorSessionId }, signal, false);
-  };
+  const cleanup = <T>(operation: string, input: unknown) =>
+    call<T>(operation, input, AbortSignal.timeout(5000), true);
   return {
     get canReveal() { return transport.connectionKind === 'local'; },
     readState: signal => state('read-state', {}, signal, false),
@@ -78,14 +68,11 @@ export function transportPorts(transport: FrontendTransport): CheckInPorts {
         return await state('save-task', { draft: { ...draft, id: draft.id ?? null }, editorSessionId, secrets }, signal, true, operationId);
       } catch (error) {
         const status = (error as { status?: number }).status;
-        if (!(error instanceof CheckInError) || error.uncertain) {
-          const result = await call<{ committed: boolean }>('read-publication', { publicationOperationId: operationId }, signal, false)
-            .catch(() => undefined);
-          if (result?.committed) return state('read-state', {}, signal, false);
-          if (error instanceof CheckInError || status === undefined || status === 0 || status >= 500)
-            throw new CheckInError('checkin_publication_unknown');
-        }
-        throw error;
+        if (error instanceof CheckInError ? !error.uncertain : status && status < 500) throw error;
+        const result = await call<{ committed: boolean }>('read-publication', { publicationOperationId: operationId }, signal, false)
+          .catch(() => undefined);
+        if (result?.committed) return state('read-state', {}, signal, false);
+        throw new CheckInError('checkin_publication_unknown');
       }
     },
     deleteTask: (id, signal, expected) => state('delete-task', { taskId: id, expectedRevision: expected }, signal, true),
@@ -93,15 +80,9 @@ export function transportPorts(transport: FrontendTransport): CheckInPorts {
     runTask: (id, signal) => state('run-task', { taskId: id }, signal, true),
     openEditor: (taskId, signal, expected) => invalidations.useReply(() =>
       editor('open-editor', { taskId: taskId ?? null, expectedRevision: expected }, signal, true)),
-    readEditor: currentEditor,
-    async discardEditorLogins(editorSessionId) {
-      await cancellations.get(editorSessionId)?.catch(() => {});
-      return invalidations.useReply(() => editor('discard-editor-logins', { editorSessionId }, AbortSignal.timeout(5000), true));
-    },
-    async closeEditor(editorSessionId) {
-      await cancellations.get(editorSessionId)?.catch(() => {});
-      await invalidations.useReply(() => call('close-editor', { editorSessionId }, AbortSignal.timeout(5000), true));
-    },
+    readEditor: (editorSessionId, signal) => editor('read-editor', { editorSessionId }, signal, false),
+    discardEditorLogins: editorSessionId => invalidations.useReply(() => cleanup('discard-editor-logins', { editorSessionId })),
+    closeEditor: editorSessionId => invalidations.useReply(() => cleanup('close-editor', { editorSessionId })),
     async hasRevealGrant(editorSessionId, signal) {
       const result = await call<{ confirmed: boolean }>('read-reveal-grant', { editorSessionId }, signal, true);
       return result.confirmed === true;
@@ -110,15 +91,13 @@ export function transportPorts(transport: FrontendTransport): CheckInPorts {
     revealCredential: (platformId, editorSessionId, signal) => call('reveal-credential', { platformId, editorSessionId }, signal, true),
     beginBrowserLogin: (platformId, editorSessionId, fieldGeneration, attemptId, signal) =>
       call('begin-browser-login', { platformId, editorSessionId, fieldGeneration }, signal, true, attemptId),
-    async cancelBrowserLogin(platformId, editorSessionId, attemptId) {
-      await cancel('cancel-browser-login', editorSessionId, { platformId, editorSessionId, loginAttemptId: attemptId });
-    },
+    cancelBrowserLogin: (platformId, editorSessionId, attemptId) =>
+      cleanup('cancel-browser-login', { platformId, editorSessionId, loginAttemptId: attemptId }),
     prepareTajiduo: (editorSessionId, fieldGeneration, signal) => call('prepare-tajiduo', { editorSessionId, fieldGeneration }, signal, true),
     async sendTajiduoCode(operationId, phone, signal) { await call('send-tajiduo-code', { loginOperationId: operationId, phone }, signal, true); },
     loginTajiduo: (operationId, phone, value, mode, editorSessionId, signal) =>
       call('login-tajiduo', { loginOperationId: operationId, phone, value, mode, editorSessionId }, signal, true),
-    async cancelTajiduo(operationId, editorSessionId) {
-      await cancel('cancel-tajiduo', editorSessionId, { loginOperationId: operationId, editorSessionId });
-    }
+    cancelTajiduo: (operationId, editorSessionId) =>
+      cleanup('cancel-tajiduo', { loginOperationId: operationId, editorSessionId })
   };
 }

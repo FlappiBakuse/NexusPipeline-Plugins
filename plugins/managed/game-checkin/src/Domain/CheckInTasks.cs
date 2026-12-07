@@ -31,7 +31,7 @@ internal sealed record CheckInNotification
         if (NotificationTaskIds is null || NotificationTaskIds.Length > 99 || NotificationTaskIds.Any(id => !Guid.TryParseExact(id, "D", out var parsed) || parsed == Guid.Empty || parsed.ToString("D") != id) ||
             NotificationTaskIds.Distinct(StringComparer.Ordinal).Count() != NotificationTaskIds.Length)
             throw new CheckInFailure("checkin_notification_invalid");
-        return this with { NotificationTaskIds = NotificationTaskIds.ToArray() };
+        return this;
     }
 }
 internal sealed record CheckInTask
@@ -56,14 +56,15 @@ internal sealed record CheckInTask
         var schedules = Schedules.Select(schedule => schedule.Validate()).ToArray();
         if (schedules.Select(schedule => schedule.Id).Distinct(StringComparer.Ordinal).Count() != schedules.Length)
             throw new CheckInFailure("checkin_schedule_duplicate");
-        var games = new Dictionary<string, string[]>(StringComparer.Ordinal);
+        var games = new Dictionary<string, string[]>(Games.Count, StringComparer.Ordinal);
         foreach (var (platform, selected) in Games)
         {
             var known = CheckInCatalog.Platform(platform);
             if (selected is null || selected.Length == 0 || selected.Length > known.Games.Length ||
                 selected.Distinct(StringComparer.Ordinal).Count() != selected.Length) throw new CheckInFailure("checkin_games_invalid");
-            foreach (var game in selected) CheckInCatalog.Game(platform, game);
-            games.Add(platform, known.Games.Where(game => selected.Contains(game.Code, StringComparer.Ordinal)).Select(game => game.Code).ToArray());
+            var ordered = known.Games.Select(game => game.Code).Where(code => selected.Contains(code, StringComparer.Ordinal)).ToArray();
+            if (ordered.Length != selected.Length) throw new CheckInFailure("checkin_game_unknown");
+            games.Add(platform, ordered);
         }
         return this with { Name = Name.Trim(), Games = games, Schedules = schedules,
             Notification = Notification.Validate() };
@@ -132,7 +133,7 @@ internal static class CheckInPlans
         _ = TimeZoneInfo.FindSystemTimeZoneById(timeZoneId);
         return store.Tasks.SelectMany(task => task.Schedules.Select(schedule => new CheckInProjectedPlan(
             Identity(task.Id, schedule.Id), task.Id, schedule.Id, task.Revision, task.Enabled && schedule.Enabled, timeZoneId,
-            schedule.Days.ToArray(), schedule.LocalMinute, 1800, task.Notification.Enabled ? task.Notification.NotificationTaskIds.ToArray() : []))).ToArray();
+            schedule.Days, schedule.LocalMinute, 1800, task.Notification.Enabled ? task.Notification.NotificationTaskIds : []))).ToArray();
     }
     internal static Guid Identity(Guid taskId, string scheduleId)
     {

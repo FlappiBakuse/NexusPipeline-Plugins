@@ -52,7 +52,7 @@ export interface CheckInState {
   }[];
 }
 
-export type TaskDraft = Omit<CheckInTask, 'id' | 'isRunning' | 'nextRunAt' | 'recentRun'> & {
+export type TaskDraft = Pick<CheckInTask, 'name' | 'remark' | 'enabled' | 'games' | 'schedules' | 'notification'> & {
   id?: string;
 };
 export type SecretAction = {

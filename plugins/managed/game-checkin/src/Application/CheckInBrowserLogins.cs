@@ -1,5 +1,3 @@
-
-
 namespace NexusPipeline.Extensions.GameCheckIn;
 
 internal interface ICheckInBrowserCapture : IAsyncDisposable
@@ -53,20 +51,16 @@ internal sealed class CheckInBrowserLogins(CheckInEditors editors, ICheckInNativ
                 catch (CheckInFailure) { return false; }
             }, linked.Token);
             linked.Token.ThrowIfCancellationRequested();
-            var verified = validated ?? throw new CheckInFailure("credential_login_validation_required");
-            validated = null;
-            try
+            lock (sessions)
             {
-                linked.Token.ThrowIfCancellationRequested();
-                lock (sessions)
-                {
-                    if (disposed || sessions.GetValueOrDefault(key) != session) throw new CheckInFailure("credential_binding_stale");
-                    var editor = editors.Get(client, editorId);
-                    var candidate = editor.Accept(client, session.Binding, verified); session.Accepted = true;
-                    return new(candidate, editor.View(client).Fields[platform].FieldGeneration);
-                }
+                if (disposed || sessions.GetValueOrDefault(key) != session) throw new CheckInFailure("credential_binding_stale");
+                var editor = editors.Get(client, editorId);
+                var verified = validated ?? throw new CheckInFailure("credential_login_validation_required");
+                validated = null;
+                var candidate = editor.Accept(client, session.Binding, verified);
+                session.Accepted = true;
+                return new(candidate, session.Binding.FieldGeneration + 1);
             }
-            catch { verified.Dispose(); throw; }
         }
         catch
         {
@@ -91,13 +85,13 @@ internal sealed class CheckInBrowserLogins(CheckInEditors editors, ICheckInNativ
         Session? session; var key = (client.ClientId, editorId, platform);
         lock (sessions)
         {
-            client.Require(); _ = editors.Get(client, editorId);
+            var editor = editors.Get(client, editorId);
             session = sessions.GetValueOrDefault(key);
             if (session is null) return;
             if (session.Client.ActivationScopeId != client.ActivationScopeId) throw new CheckInFailure("credential_editor_owner_mismatch");
             if (attemptId is { } expected && session.AttemptId != expected) return;
             sessions.Remove(key); session.Dispose();
-            editors.Get(client, editorId).CancelBoundLogin(client, session.Binding);
+            editor.CancelBoundLogin(client, session.Binding);
         }
         await capture.CancelAsync(client, session.Binding.Nonce, cancellationToken);
     }
@@ -216,12 +210,8 @@ internal sealed class TajiduoLogins(CheckInEditors editors, TajiduoAuthenticatio
     }
     internal void CloseEditor(CheckInClient client, string editorId)
     {
-        lock (sessions)
-        {
-            _ = editors.Get(client, editorId);
-            foreach (var id in sessions.Where(pair => Same(pair.Value.Owner, client) && pair.Value.Binding.EditorSessionId == editorId).Select(pair => pair.Key).ToArray())
-            { var session = sessions[id]; sessions.Remove(id); session.Dispose(); }
-        }
+        _ = editors.Get(client, editorId);
+        ForgetEditor(client, editorId);
     }
     internal void ForgetEditor(CheckInClient client, string editorId)
     {
@@ -245,7 +235,7 @@ internal sealed class TajiduoLogins(CheckInEditors editors, TajiduoAuthenticatio
         if (!sessions.TryGetValue(id, out var session)) throw new CheckInFailure("tajiduo_login_expired");
         if (!Same(session.Owner, client) || editorId is not null && editorId != session.Binding.EditorSessionId)
             throw new CheckInFailure("credential_editor_owner_mismatch");
-        if (clock.GetElapsedTime(session.Start) >= SessionLifetime) throw new CheckInFailure("tajiduo_login_expired");
+        if (session.Accepted && clock.GetElapsedTime(session.Start) >= SessionLifetime) throw new CheckInFailure("tajiduo_login_expired");
         _ = editors.Get(client, session.Binding.EditorSessionId); return session;
     }
     private void Prune()

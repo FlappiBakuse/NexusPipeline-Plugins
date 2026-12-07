@@ -18,12 +18,14 @@ internal sealed class CheckInWorkHandler(ICheckInPersistence persistence, CheckI
         var timeZone = await context.ReadTimeZoneAsync(cancellationToken);
         var targets = await notifications.ReadAsync(cancellationToken);
         var plans = CheckInPlans.Project(snapshot.Store, timeZone);
+        var notificationsByTask = snapshot.Store.Tasks.ToDictionary(task => task.Id,
+            task => SdkCheckInNotifications.Selected(task.Notification, targets));
         return new() { Format = "nexus.schedule.work-plans", Version = 1, Revision = snapshot.Revision,
             Tasks = plans.Select(plan => new ScheduledWorkPlansTask {
                 TaskId = plan.PlanId.ToString("D"), OwnerTaskId = plan.BusinessTaskId.ToString("D"), Revision = plan.TaskRevision, IsEnabled = plan.IsEnabled,
                 TimeZoneId = plan.TimeZoneId, Weekdays = plan.Weekdays.Select(day => (long)day).ToArray(),
                 LocalMinute = plan.LocalMinute, TimeoutSeconds = plan.TimeoutSeconds,
-                NotificationTaskIds = SdkCheckInNotifications.Selected(snapshot.Store.Tasks.Single(task => task.Id == plan.BusinessTaskId).Notification, targets)
+                NotificationTaskIds = notificationsByTask[plan.BusinessTaskId]
             }).ToArray() };
     }
 

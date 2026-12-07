@@ -27,7 +27,8 @@ internal sealed class CheckInRunner(ICheckInPersistence persistence, CheckInProt
         async Task SaveAsync(int stage)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            revision = await persistence.WriteRunAsync(Operation(identity.AttemptId, stage), taskId, revision, run with { Results = results.ToArray() }, cancellationToken);
+            revision = await persistence.WriteRunAsync(Operation(identity.AttemptId, stage), taskId, revision,
+                run with { Results = results.ToArray() }, cancellationToken);
         }
         // Keep the existing stage identity of every durable checkpoint that is still written.
         if (selected.Length == 0) await SaveAsync(0);
@@ -77,6 +78,45 @@ internal interface ICheckInEffects
 internal sealed record CheckInGameGate(CheckInEffectLease Lease, bool MaySubmit, CheckInGameResult? Result);
 internal static class CheckInEffectGate
 {
+    internal static async Task<CheckInGameResult> RunAsync(ICheckInEffects effects, string platform, string game,
+        string phase, Func<bool, Task<CheckInGameResult>> run, CancellationToken token, bool reconcileUnknown = false)
+    {
+        try
+        {
+            var gate = await BeginAsync(effects, platform, game, token);
+            if (gate.Result is not null) return gate.Result;
+            if (!gate.MaySubmit && !reconcileUnknown)
+                return CheckInResults.Result(platform, game, "effect_unknown", success: false, effectState: "unknown");
+            return await FinishAsync(effects, gate, await run(gate.MaySubmit), token);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+        catch (CheckInFailure error) { return CheckInResults.Result(platform, game, error.Code, success: false, effectState: "notSubmitted"); }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            return CheckInResults.Result(platform, game, CheckInDiagnostics.Failure(error, phase, operationId: null, secondary: null),
+                success: false, effectState: "notSubmitted");
+        }
+    }
+
+    internal static async Task<CheckInGameResult> SubmitRoleAsync(ICheckInEffects effects, string platform, string game,
+        CheckInRole role, Func<Task<(string Code, string? Evidence)>> submit, CancellationToken token)
+    {
+        var lease = await effects.AcquireAsync(new(platform, game, role.RoleId, role.ServerId), token);
+        if (lease.State == "confirmed") return CheckInResults.Result(platform, game, "already", true, "confirmed");
+        if (lease.State != "new") return CheckInResults.Result(platform, game, "effect_unknown", success: false, effectState: "unknown");
+        try
+        {
+            await effects.SubmittedAsync(lease, token);
+            var (code, evidence) = await submit();
+            if (evidence is null) return CheckInResults.Result(platform, game, code, success: false, effectState: "unknown");
+            await effects.ConfirmedAsync(lease, evidence, token);
+            return CheckInResults.Result(platform, game, code, true, "confirmed");
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        { return CheckInResults.Result(platform, game, "success_unconfirmed", success: false, effectState: "unknown"); }
+    }
+
     internal static async ValueTask<CheckInGameGate> BeginAsync(ICheckInEffects effects, string platform, string game, CancellationToken cancellationToken)
     {
         var lease = await effects.BeginGameAsync(platform, game, cancellationToken);

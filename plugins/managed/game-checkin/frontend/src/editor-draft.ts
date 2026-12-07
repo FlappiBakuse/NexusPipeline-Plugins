@@ -23,12 +23,8 @@ type OrdinaryEditor = {
 };
 
 export function ordinaryTask(task: TaskDraft): TaskDraft {
-  return {
-    ...(task.id === undefined ? {} : { id: task.id }), name: task.name, remark: task.remark, enabled: task.enabled,
-    games: Object.fromEntries(Object.entries(task.games).map(([platform, games]) => [platform, [...games]])),
-    schedules: task.schedules.map(({ id, days, enabled, time }) => ({ id, days: [...days], enabled, time })),
-    notification: { enabled: task.notification.enabled, notificationTaskIds: [...task.notification.notificationTaskIds] }
-  };
+  const { id, name, remark, enabled, games, schedules, notification } = task;
+  return structuredClone({ id, name, remark, enabled, games, schedules, notification });
 }
 
 export function editorDraft(parent: EditorDraftScope, id: string | undefined, ports: CheckInPorts) {
@@ -96,19 +92,9 @@ export function credentialDraft(scope: EditorDraftScope) {
 
 export function credentialActions(inputs: ReadonlyMap<string, string>, actions: ReadonlyMap<string, SecretAction>,
   editor: CredentialEditor): Record<string, SecretAction> {
-  const prepared: Record<string, SecretAction> = Object.fromEntries(
-    Object.entries(editor.fields).map(([id, field]) => [
-    id,
-    { action: 'keep', fieldGeneration: field.fieldGeneration }
-    ])
-  );
-  Object.assign(prepared, Object.fromEntries(actions));
-  for (const [id, value] of inputs)
-    if (value)
-    prepared[id] = {
-      action: 'set',
-      value,
-      fieldGeneration: editor.fields[id]?.fieldGeneration || 0
-    };
-  return prepared;
+  return Object.fromEntries(Object.entries(editor.fields).map(([id, { fieldGeneration }]) => {
+    const value = inputs.get(id);
+    return [id, value ? { action: 'set', value, fieldGeneration }
+      : actions.get(id) ?? { action: 'keep', fieldGeneration }];
+  }));
 }

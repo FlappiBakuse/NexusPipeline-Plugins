@@ -99,17 +99,7 @@ export async function openTaskEditor(
     }
   };
   dialog.body.prepend(owner.status);
-  const draft: TaskDraft = retained.draft ??= taskDraft
-    ? {
-        id: taskDraft.id,
-        name: taskDraft.name,
-        remark: taskDraft.remark,
-        enabled: taskDraft.enabled,
-        games: structuredClone(taskDraft.games),
-        schedules: structuredClone(taskDraft.schedules),
-        notification: structuredClone(taskDraft.notification)
-      }
-    : {
+  const draft: TaskDraft = retained.draft ??= taskDraft ? ordinaryTask(taskDraft) : {
         name: '',
         remark: '',
         enabled: true,
@@ -151,7 +141,7 @@ export async function openTaskEditor(
       return;
     }
     const command = structuredClone(draft);
-    let secrets: Record<string, SecretAction> = {};
+    let secrets: Record<string, SecretAction> | undefined;
     retained.busy = true;
     update();
     try {
@@ -166,7 +156,7 @@ export async function openTaskEditor(
       if ((error as { uncertain?: boolean }).uncertain === true) credentials!.clearPlaintext();
       if (!closed) owner.say(error instanceof Error ? error.message : '签到任务保存失败。', true);
     } finally {
-      for (const secret of Object.values(secrets)) if (secret.value !== undefined) secret.value = '';
+      for (const secret of Object.values(secrets ?? {})) if (secret.value !== undefined) secret.value = '';
       retained.busy = false;
       if (closed) releaseEditor();
       scope.changed();
