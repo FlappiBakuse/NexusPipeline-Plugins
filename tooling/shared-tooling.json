@@ -4,8 +4,8 @@
   "owner": {
     "repository": "FlappiBakuse/NexusPipeline",
     "sourceMode": "committed",
-    "sourceCommit": "5d32dc186c45ea94dc053ce048e0c03c85105453",
-    "referenceCommit": "5d32dc186c45ea94dc053ce048e0c03c85105453"
+    "sourceCommit": "bce32cad503ca197ed4674f39ca9451e7defeb4b",
+    "referenceCommit": "bce32cad503ca197ed4674f39ca9451e7defeb4b"
   },
   "producer": "tooling/sync_shared_tooling.py",
   "files": [
