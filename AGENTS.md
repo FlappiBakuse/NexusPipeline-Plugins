@@ -37,7 +37,7 @@
 
 - 未发布迭代原地维护当前实现和测试，禁止递增内部版本或保留旧格式兼容与 fallback。运行版本守卫 `python -B tooling/version_guard.py`。守卫报错须暂停版本变更，向用户说明位点、理由和影响，取得明确授权后再决定后续操作。
 
-- 整仓文本与硬错误检查使用 `python -B tooling/source_checks.py`。共享 Lint 报告使用 `python -B tooling/code_lint.py --repo plugins`。
+- `python -B tooling/source_checks.py` 运行版本守卫并检查源码文本与性能规则。
 - 按 [CONTRIBUTING](CONTRIBUTING.md) 集中完成本批选定代码、必要断言与文档修改，再合并执行定向验证计划；失败时只补修直接受影响项。
 - 专项切片构建示例：`python -B tooling/build_specialized_slice.py --extension oknte --sdk-receipt <同源SDK回执> --output <仓外根>`；完整输入与打包命令见[构建指南](docs/development/building.md)。
 - 纯 JS 产品向量：`node tests/specialized/component.mjs <Plugins绝对根> oknte <新仓外报告根>`。需要 Jint 验证时，直接调用[验证指南](docs/development/validation.md)中的父入口并复用其 Node 子套件。

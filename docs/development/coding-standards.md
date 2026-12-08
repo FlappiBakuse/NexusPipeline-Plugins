@@ -74,18 +74,18 @@
 
 ## 六、自动化 Lint 规则映射与 LLM 时代工程原则
 
-运行 `python -B tooling/source_checks.py` 执行源码硬检查，运行 `python -B tooling/code_lint.py --repo plugins` 查看共享规则报告。前端构建的 lint 阶段追加 TypeScript 语法树检查。命令退出码以硬错误为准，债项和提示用于定向审查。
+运行 `python -B tooling/source_checks.py` 检查版本、源码文本、Python 语法与性能规则。前端构建另行执行 TypeScript 语法树检查。其余编码规范由代码审查把关。
 
 | 原则或性能反模式 | Lint Rule ID | 人工审查项 |
 |---|---|---|
-| Jint 适配器逐字符重扫 JSON | `PERF_NO_JINT_CHAR_JSON_SCAN` | 检查解析边界与输入上限，核对共享 `strict-jsonc.js` 的语法职责。 |
+| Jint 适配器逐字符重扫 JSON | 人工审查 | 检查解析边界与输入上限，核对共享 `strict-jsonc.js` 的语法职责。 |
 | 前端固定轮询 | `PERF_NO_FRONTEND_POLLING` | 检查事件订阅、隐藏页暂停和卸载取消。 |
 | 资源树重复传输与哈希、SDK 重复检查、观察流重编码、内部 Schema 求值 | 人工审查 | 核查 SDK 所有权、重复 I/O 和处理次数，并量化增量成本。 |
-| 线性优于嵌套 | `LLM_MAX_NESTING_DEPTH` | 控制流最多 4 层，线性 `else if` 链计 1 层。函数超过 200 行，或超过 100 行且嵌套超过 4 层时审查拆分。 |
-| 内聚优于拆分 | `LLM_MAX_FILE_LINES`、`LLM_NO_FRAGMENTED_FILE`、`LLM_FOLDER_FANOUT_HINT` | 生产源码最多 800 个物理行。核对不足 40 个有效行的文件是否具备独立边界，并检查末级目录的共改关系。 |
-| 代码优于注释 | `LLM_NO_NOISE_COMMENTS` | 用命名表达职责，保留资源归属和事务时序等边界说明。 |
-| Lint 优于约定 | `LINT_UNJUSTIFIED_SUPPRESSION` | 核对豁免的适用位置、原因和架构边界。 |
-| 暴露优于隐藏 | `LLM_NO_DEFAULT_PARAMETERS`、`LLM_NO_SILENT_CATCH`、`LLM_NO_BARREL_REEXPORT` | 显式传递行为参数，处理具名异常，核对公开导出。 |
-| 实测优于 Mock | `TEST_NO_MOCK_FRAMEWORKS`、`TEST_REAL_DEPENDENCY_PREFERRED`、`TEST_NO_MICRO_TEST_FILES` | 用真实依赖和临时目录断言可观察行为，按同一行为场景组织测试。 |
+| 线性优于嵌套 | 人工审查 | 控制流最多 4 层，线性 `else if` 链计 1 层。函数超过 200 行，或超过 100 行且嵌套超过 4 层时审查拆分。 |
+| 内聚优于拆分 | 人工审查 | 生产源码最多 800 个物理行。核对不足 40 个有效行的文件是否具备独立边界，并检查末级目录的共改关系。 |
+| 代码优于注释 | 人工审查 | 用命名表达职责，保留资源归属和事务时序等边界说明。 |
+| Lint 优于约定 | 人工审查 | 核对豁免的适用位置、原因和架构边界。 |
+| 暴露优于隐藏 | 人工审查 | 显式传递行为参数，处理具名异常，核对公开导出。 |
+| 实测优于 Mock | 人工审查 | 用真实依赖和临时目录断言可观察行为，按同一行为场景组织测试。 |
 
 需要豁免时，在命中行或其上一行写 `// lint-allow: <RULE_ID> - <原因>`。Python 使用 `#` 注释，保留相同指令和理由格式。豁免限于检查器支持的规则，原因须说明实际边界或必要性。
