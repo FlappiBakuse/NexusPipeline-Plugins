@@ -443,6 +443,8 @@ await test('maa discovery tasks and preview', async () => {
     throw new Error('Secret reference missing from Maa draft');
   await page.getByText('只读执行预览').click();
   await page.locator('.maa-output').filter({ hasText: '"ready": true' }).waitFor();
+  await page.getByRole('textbox', { name: '导入源相对路径（只读）', exact: true }).fill('config/mxu.json');
+  await page.getByRole('textbox', { name: '源实例精确 ID', exact: true }).fill('one');
   await page.getByText('预览显式导入').click();
   await page.getByText('使用已预览映射').click();
   await confirm(page);

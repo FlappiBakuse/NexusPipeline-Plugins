@@ -4,6 +4,7 @@ import { bindLocale } from '../../../frontend-ui/src/localize.js';
 
 export class MaaFields {
   private readonly invalid;
+  private readonly controls = new Map<string, HTMLElement>();
   private signal: AbortSignal;
   constructor(
     private readonly panel: Panel,
@@ -17,6 +18,7 @@ export class MaaFields {
   }
   begin(signal: AbortSignal): void {
     this.signal = signal;
+    this.controls.clear();
   }
 
   number(
@@ -52,6 +54,7 @@ export class MaaFields {
     );
     input.setAttribute('aria-invalid', String(this.invalid.has(identity)));
     input.setAttribute('data-draft-field', identity);
+    this.controls.set(identity, input);
   }
 
   json(
@@ -96,12 +99,16 @@ export class MaaFields {
     );
     label.append(caption, input);
     parent.append(label);
+    this.controls.set(identity, input);
   }
 
   check(): void {
     if (!this.invalid.size) return;
-    const field = this.panel.body.querySelector<HTMLElement>('[aria-invalid=true]'),
+    const field = [...this.controls].find(([key]) => this.invalid.has(key))?.[1],
       label = field?.getAttribute('aria-label');
+    for (let details = field?.closest('details'); details; details = details.parentElement?.closest('details')) {
+      details.open = true;
+    }
     field?.focus();
     throw Error(this.panel.t('请先修正无效输入') + (label ? '：' + this.panel.t(label) : ''));
   }

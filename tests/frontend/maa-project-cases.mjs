@@ -1,8 +1,8 @@
 import { choose, confirm } from './controls.mjs';
 const bindingSurface = 'automation.binding.editor';
 
-export async function mountProject(page, surface, fresh, sourcePreviewAllowed = fresh) {
-  await page.evaluate(async ({ surface, fresh, sourcePreviewAllowed }) => {
+export async function mountProject(page, surface, fresh, sourcePreviewAllowed = fresh, connectionKind = 'local') {
+  await page.evaluate(async ({ surface, fresh, sourcePreviewAllowed, connectionKind }) => {
     const source = { Kind: 'mxu', Path: 'config/mxu.json', InstanceId: 'one' };
     const selection = { InterfacePath: 'assets/interface.json', ClientKind: 'mxu', Language: 'zh_cn', Source: source };
     const id = 'a03b85a1-cd1f-447b-b397-4ab756789012';
@@ -29,7 +29,7 @@ export async function mountProject(page, surface, fresh, sourcePreviewAllowed = 
     };
     const listeners = new Set();
     state.wake = () => listeners.forEach(listener => listener());
-    const transport = { connectionKind: 'local', subscribe: listener => { listeners.add(listener); return () => listeners.delete(listener); },
+    const transport = { connectionKind, subscribe: listener => { listeners.add(listener); return () => listeners.delete(listener); },
       async project(_context, action, input, _signal, operationId) {
         state.calls.push({ action, input: structuredClone(input), operationId });
         if (action === 'context') return { providerId: 'maa-framework', compilerId: 'project', ...(surface === 'automation.script.editor' ? { scriptRevision: 1 } : { bindingRevision: 1 }),
@@ -77,7 +77,7 @@ export async function mountProject(page, surface, fresh, sourcePreviewAllowed = 
     window.maaProject = state;
     window.maaTransport = transport;
     await window.testMount('maa-framework', transport, surface, 'zh-CN', true);
-  }, { surface, fresh, sourcePreviewAllowed });
+  }, { surface, fresh, sourcePreviewAllowed, connectionKind });
   if (fresh) return;
   if (surface === 'automation.script.editor') await page.getByRole('button', { name: '高级设置', exact: true }).click();
   await page.getByRole('button', { name: '读取项目', exact: true }).click();
@@ -93,6 +93,106 @@ export async function previewSave(page, mode = '') {
 }
 
 export async function maaProjectCases({ page, test }) {
+  await test('Maa validation opens invalid runtime fields and blocks incomplete project actions', async () => {
+    await mountProject(page, bindingSurface, false);
+    const button = name => page.getByRole('button', { name, exact: true });
+    const input = name => page.locator(`nexus-text-input[aria-label="${name}"]`);
+    const marked = async (field, message) => {
+      await page.getByText(message, { exact: true }).waitFor();
+      if (await field.getAttribute('aria-invalid') !== 'true' ||
+          !await field.evaluate(element => document.activeElement === element))
+        throw Error('Expected a marked, focused Maa field: ' + message);
+    };
+    const correct = async (field, value) => {
+      await field.locator('input').fill(value);
+      if (await field.getAttribute('aria-invalid') === 'true') throw Error('Maa error did not clear');
+    };
+    const before = await page.evaluate(() => window.maaProject.calls.length);
+    const runtime = page.locator('.maa-runtime-inputs');
+    const fold = runtime.locator('summary');
+    const save = button('保存用户配置');
+    await fold.click();
+    await button('添加运行程序').click();
+    const program = input('项目程序名称');
+    const path = input('程序或解释器相对路径');
+    await program.locator('input').fill('   ');
+    await fold.click();
+    await save.click();
+    await marked(program, '请填写有效且不重复的程序名称');
+    if (!await runtime.evaluate(node => node.open) || await program.locator('input').inputValue() !== '   ')
+      throw Error('Maa runtime did not reveal or retain the invalid program');
+    await correct(program, 'python');
+    await path.locator('input').fill('../python.exe');
+    await save.click();
+    await marked(path, '请填写有效的程序或解释器相对路径');
+    await correct(path, 'bin/python.exe');
+    await button('添加运行程序').click();
+    await program.last().locator('input').fill('python');
+    await save.click();
+    await marked(program.last(), '请填写有效且不重复的程序名称');
+    await correct(program.last(), 'runner');
+    await correct(path.last(), 'bin/runner.exe');
+    await button('添加运行目录').click();
+    const directory = input('附加运行目录');
+    await directory.locator('input').fill('C:/outside');
+    await fold.click();
+    await save.click();
+    await marked(directory, '请填写有效且不重复的附加运行目录相对路径');
+    await correct(directory, 'runtime/lib');
+
+    const previewImport = button('预览显式导入');
+    const source = input('导入源相对路径（只读）');
+    const instance = input('源实例精确 ID');
+    await source.locator('input').fill('   ');
+    await previewImport.click();
+    await marked(source, '请填写导入源相对路径');
+    await correct(source, 'config/mxu.json');
+    await previewImport.click();
+    await marked(instance, '请填写有效的源实例精确 ID');
+    await correct(instance, 'one');
+
+    const preset = page.locator('nexus-select[aria-label="任务预设"]');
+    await button('应用所选预设到草稿').click();
+    await marked(preset, '请先选择预设');
+    await choose(preset, 'daily-only');
+    if (await preset.getAttribute('aria-invalid') === 'true') throw Error('Preset selection did not clear its error');
+    const secret = input('Credentials / secret');
+    await button('使用新密钥草稿').click();
+    await marked(secret, '请输入新密钥');
+    await correct(secret, 'fixture-secret');
+    await correct(secret, '');
+    if (await page.evaluate(() => window.maaProject.calls.length) !== before) throw Error('Invalid Maa action reached the transport');
+    await previewSave(page);
+    await page.getByText('已保存', { exact: true }).waitFor();
+    if (await page.evaluate(() => window.maaProject.attempts.some(item => Object.hasOwn(item.input, 'protectedInputs'))))
+      throw Error('Ordinary save submitted an untouched secret');
+  });
+
+  await test('Maa protects remote and insecure secret controls while saving ordinary fields', async () => {
+    for (const [kind, secure] of [['remote', true], ['local', false]]) {
+      if (!secure) await page.evaluate(() => Object.defineProperty(crypto, 'subtle', { value: undefined, configurable: true }));
+      try {
+        await mountProject(page, bindingSurface, false, false, kind);
+        await page.getByText('请在宿主本机界面编辑受保护密钥', { exact: true }).waitFor();
+        for (const name of ['使用新密钥草稿', '清除已存密钥']) {
+          if (!await page.getByRole('button', { name, exact: true }).isDisabled())
+            throw Error('A restricted secret action was enabled');
+        }
+        if (!await page.locator('nexus-text-input[aria-label="Credentials / secret"] input').isDisabled())
+          throw Error('Restricted secret accepted plaintext');
+        await page.getByRole('textbox', { name: 'Credentials / user', exact: true }).fill('edited-without-secrets');
+        await previewSave(page);
+        await page.getByText('已保存', { exact: true }).waitFor();
+        if (!await page.evaluate(() => window.maaProject.commits === 1 &&
+            window.maaProject.selection.Profile.GlobalOptions.Login.user === 'edited-without-secrets' &&
+            !Object.hasOwn(window.maaProject.attempts[0].input, 'protectedInputs')))
+          throw Error('Restricted secret UI affected the ordinary configuration save');
+      } finally {
+        await page.evaluate(() => { window.fixture?.dispose(); delete crypto.subtle; });
+      }
+    }
+  });
+
   await test('Production Maa editor previews an unsaved choice against mounted configurations', async () => {
     await mountProject(page, bindingSurface, true, false);
     const read = page.getByRole('button', { name: '读取项目', exact: true });

@@ -61,6 +61,12 @@ export class MaaSecretDrafts extends Map<string, MaaSecretDraft> {
   refresh(): void { for (const listener of this.listeners) listener(); }
 }
 
+export const localSecretHint = '请在宿主本机界面编辑受保护密钥';
+
+export function canEditProtectedInputs(localConnection: boolean): boolean {
+  return localConnection && !!globalThis.crypto?.subtle;
+}
+
 export async function secretKey(scope: string, option: string, input: string): Promise<string> {
   const bytes = new TextEncoder().encode(scope + '\0' + option + '\0' + input);
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));

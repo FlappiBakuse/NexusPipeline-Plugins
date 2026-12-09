@@ -29,7 +29,7 @@ function extension(ports?: MaaPorts, transport?: FrontendTransport): FrontendExt
               paragraph(panel.body, t('MaaFramework 编辑服务尚未接入'));
               return panel.cleanup;
             }
-            const editor = new MaaEditor(surface, current, t);
+            const editor = new MaaEditor(surface, current, t, !transport || transport.connectionKind === 'local');
             return () => editor.dispose();
           }
         });

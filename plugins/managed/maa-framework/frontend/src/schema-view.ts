@@ -3,7 +3,8 @@ import type { MaaProfile, MaaSchema, MaaOption } from './ports.js';
 import type { MaaFields } from './maa-fields.js';
 import { taskFields } from './task-fields.js';
 import type { UiElement } from '@nexuspipeline/extension-sdk';
-import { requireSecretBindings, type MaaSecretDrafts, secretKey, projectScope, type MaaSecretDraft } from './secret-drafts.js';
+import { requireSecretBindings, type MaaSecretDrafts, secretKey, projectScope, type MaaSecretDraft,
+  canEditProtectedInputs, localSecretHint } from './secret-drafts.js';
 import { fieldHelp } from '../../../frontend-ui/src/elements.js';
 import { bindLocale } from '../../../frontend-ui/src/localize.js';
 
@@ -23,8 +24,10 @@ export function drawSchema(
   isCurrent: () => boolean,
   fields: MaaFields,
   preset: { name: string; select: (value: string) => void },
-  allowSecretEdits: boolean
-): void {
+  binding: boolean,
+  localConnection: boolean
+) {
+  const secretMode = !binding ? 'script' : canEditProtectedInputs(localConnection) ? 'editable' : 'unavailable';
   choice(
     panel,
     parent,
@@ -49,7 +52,7 @@ export function drawSchema(
       changed(true);
     }
   );
-  choice(
+  const presetControl = choice(
     panel,
     parent,
     '任务预设',
@@ -58,7 +61,10 @@ export function drawSchema(
       { value: '', label: '请选择' },
       ...schema.presets.map((item) => ({ value: item.name, label: item.label }))
     ],
-    preset.select
+    (value) => {
+      presetControl.removeAttribute('aria-invalid');
+      preset.select(value);
+    }
   );
   taskFields(panel, parent, schema, profile, changed, fields, () => maskSchemaSecrets(parent));
   const controller = schema.controllers.find((item) => item.name === profile.controller);
@@ -77,13 +83,13 @@ export function drawSchema(
       profile,
       changed,
       secretDrafts,
-      isCurrent, 'GlobalOptions', false, allowSecretEdits
+      isCurrent, 'GlobalOptions', false, secretMode
     );
   const protectedLayer = (scope: string, label: string, options: Record<string, unknown>, roots: readonly string[]) => {
     const layer = { ...profile, options };
     for (const key of activeOptions(schema, layer, roots))
       optionFields(panel, parent, key, { ...schema.options[key], label: label + ' · ' + schema.options[key].label }, layer,
-        changed, secretDrafts, isCurrent, scope, true, allowSecretEdits);
+        changed, secretDrafts, isCurrent, scope, true, secretMode);
   };
   protectedLayer('ResourceOptions/' + profile.resource, panel.t('资源层选项'), profile.resourceOptions,
     schema.resources.find(item => item.name === profile.resource)?.options ?? []);
@@ -112,6 +118,7 @@ export function drawSchema(
     profile.controllerOptions = value;
     changed();
   }, '控制器层选项覆盖（JSON）');
+  return presetControl;
 }
 
 function activeOptions(schema: MaaSchema, profile: MaaProfile, selectedRoots?: readonly string[]): string[] {
@@ -158,7 +165,7 @@ function optionFields(
   isCurrent: () => boolean,
   scope: string,
   protectedOnly: boolean,
-  allowSecretEdits: boolean
+  secretMode: 'script' | 'editable' | 'unavailable'
 ): void {
   if (protectedOnly && definition.type !== 'input' && definition.type !== 'hotkey') return;
   if (definition.type === 'select' || definition.type === 'switch') {
@@ -203,7 +210,7 @@ function optionFields(
       }, 'text');
       continue;
     }
-    if (!allowSecretEdits) {
+    if (secretMode === 'script') {
       const protectedField = document.createElement('span');
       protectedField.tabIndex = 0;
       protectedField.textContent = label;
@@ -211,18 +218,31 @@ function optionFields(
       fieldHelp(panel, protectedField, '脚本项目的受保护字段请在账号绑定中配置。', panel.signal);
       continue;
     }
-    drafts.activate(name);
+    const editable = secretMode === 'editable';
+    if (editable) drafts.activate(name);
     const inputControl = field(
       panel,
       parent,
       label,
-      drafts.get(name)?.value || '',
-      (value) => drafts.set(name, { value }),
+      editable ? drafts.get(name)?.value || '' : '',
+      (value) => {
+        if (!editable) return;
+        inputControl.removeAttribute('aria-invalid');
+        drafts.set(name, { value });
+      },
       'password'
     );
     const row = document.createElement('div');
     row.className = 'maa-secret-action';
     parent.append(row);
+    if (!editable) {
+      (inputControl as UiElement<'nexus-text-input'>).disabled = true;
+      for (const label of ['使用新密钥草稿', '清除已存密钥'])
+        (button(panel, row, label, () => {}, panel.signal) as UiElement<'nexus-button'>).disabled = true;
+      const hint = paragraph(parent, '');
+      bindLocale(panel.t, panel.signal, hint, 'textContent', () => { hint.textContent = panel.t(localSecretHint); });
+      continue;
+    }
     const secretState = () => {
       const binding = (profile.options[key] as Record<string, unknown> | undefined)?.[input.name] as { $maaSecret?: string } | undefined;
       return profile.protectedInputs?.find(item => item.key === binding?.$maaSecret);
@@ -241,7 +261,11 @@ function optionFields(
     drafts.watch(refresh, panel.signal);
     button(panel, row, '使用新密钥草稿', async () => {
       const draft = drafts.get(name);
-      if (!draft?.value) return;
+      if (!draft?.value.trim()) {
+        inputControl.setAttribute('aria-invalid', 'true');
+        inputControl.focus();
+        throw Error('请输入新密钥');
+      }
       const reference = await secretKey(projectScope(profile, scope), key, input.name);
       if (!panel.alive() || !isCurrent() || !row.isConnected || drafts.get(name) !== draft) return;
       draft.edit = { key: reference, expectedRevision: profile.protectedInputs?.find(item => item.key === reference)?.revision ?? 0, intent: 'set' };

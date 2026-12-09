@@ -6,6 +6,7 @@ type ImportDraft = { kind: string; path: string; instance: string; mode: 'new' |
 
 export class MaaImport {
   private readonly state;
+  private inputs?: { path: HTMLElement; instance: HTMLElement; signal: AbortSignal };
 
   constructor(
     private readonly panel: Panel,
@@ -37,13 +38,14 @@ export class MaaImport {
     this.state.preview = undefined;
   }
 
-  draw(panel: Panel, parent: HTMLElement, editor: MaaEditorState): void {
+  draw(panel: Panel, parent: HTMLElement, editor: MaaEditorState) {
     const profile = this.profile();
     field(panel, parent, 'Interface 相对路径', profile.interfacePath, (value) => {
       profile.interfacePath = value;
       this.applyProfile(profile);
     }, 'text');
-    field(panel, parent, '原生 DLL 相对目录', profile.nativeDirectory, (value) => {
+    const native = field(panel, parent, '原生 DLL 相对目录', profile.nativeDirectory, (value) => {
+      native.removeAttribute('aria-invalid');
       profile.nativeDirectory = value;
       this.applyProfile(profile);
     }, 'text');
@@ -52,7 +54,8 @@ export class MaaImport {
       this.invalidate();
       this.output.textContent = '';
     };
-    field(panel, parent, '导入源相对路径（只读）', this.state.path, (value) => {
+    const path = field(panel, parent, '导入源相对路径（只读）', this.state.path, (value) => {
+      path.removeAttribute('aria-invalid');
       this.state.path = value;
       changed();
     }, 'text');
@@ -72,10 +75,12 @@ export class MaaImport {
         changed();
       }
     );
-    field(panel, parent, '源实例精确 ID', this.state.instance, (value) => {
+    const instance = field(panel, parent, '源实例精确 ID', this.state.instance, (value) => {
+      instance.removeAttribute('aria-invalid');
       this.state.instance = value;
       changed();
     }, 'text');
+    this.inputs = { path, instance, signal: panel.signal };
     if (editor.mode === 'script')
       choice(
         panel,
@@ -91,6 +96,7 @@ export class MaaImport {
           changed();
         }
       );
+    return native;
   }
 
   async preview(): Promise<void> {
@@ -98,11 +104,21 @@ export class MaaImport {
     const version = this.version(), generation = ++this.state.generation;
     const { kind, path, instance } = this.state;
     this.invalidate();
+    if (!this.inputs || this.inputs.signal.aborted) throw Error('请先打开导入设置');
+    if (!path.trim()) this.invalid(this.inputs.path, '请填写导入源相对路径');
+    if (!/^[A-Za-z0-9_-]{1,128}$/.test(instance))
+      this.invalid(this.inputs.instance, '请填写有效的源实例精确 ID');
     const result = await this.ports.previewImport(kind, path, instance, this.panel.signal);
     if (this.current(version) && generation === this.state.generation) {
       if (result.profile) this.state.preview = { profile: result.profile, version };
       this.output.textContent = JSON.stringify(result.details, null, 2);
     }
+  }
+
+  private invalid(input: HTMLElement, message: string): never {
+    input.setAttribute('aria-invalid', 'true');
+    input.focus();
+    throw Error(message);
   }
 
   async apply(): Promise<void> {

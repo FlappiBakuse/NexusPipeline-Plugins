@@ -28,11 +28,14 @@ export class MaaEditor {
   private reading = true;
   private readonly saver: MaaSave;
   private syncSave?: () => void;
+  private checkRuntime?: () => void;
+  private presetControl?: HTMLElement;
 
   constructor(
     private readonly surface: ExtensionSurface,
     private readonly ports: MaaPorts,
-    t: Translate
+    t: Translate,
+    private readonly localConnection: boolean
   ) {
     const retained = editorDraft(surface.drafts);
     this.draft = retained.state; this.secrets = retained.secrets;
@@ -60,7 +63,7 @@ export class MaaEditor {
       () => this.draft.profile!,
       () => this.draft.version,
       (version) => this.current(version),
-      () => this.fields.check(),
+      () => this.checkFields(),
       (profile) => {
         const replaced = this.draft.profile !== profile;
         this.draft.profile = profile;
@@ -174,6 +177,8 @@ export class MaaEditor {
 
   private draw(): void {
     this.syncSave = undefined;
+    this.checkRuntime = undefined;
+    this.presetControl = undefined;
     this.renderOwner.abort();
     this.renderOwner = new AbortController();
     this.secrets.begin();
@@ -210,10 +215,10 @@ export class MaaEditor {
       }
     }
     else if (this.draft.sources.discovery) this.draft.sources.draw(panel, fields, profile, () => this.changed(false), () => this.discover(false));
-    this.imports.draw(panel, fields, editor);
-    drawRuntime(panel, fields, profile, redraw => this.changed(redraw === true));
+    const native = this.imports.draw(panel, fields, editor);
+    this.checkRuntime = drawRuntime(panel, fields, profile, native, redraw => this.changed(redraw === true));
     if (this.draft.schema)
-      drawSchema(
+      this.presetControl = drawSchema(
         panel,
         fields,
         this.draft.schema,
@@ -229,7 +234,8 @@ export class MaaEditor {
             this.draft.version++;
           }
         },
-        editor.mode !== 'script'
+        editor.mode !== 'script',
+        this.localConnection
       );
     if (editor.mode === 'script') this.scriptActions();
     this.projectActions();
@@ -261,7 +267,10 @@ export class MaaEditor {
       this.fields.clear();
       this.changed(true);
     }, panel.signal);
-    button(panel, actions, '预览显式导入', () => this.imports.preview(), panel.signal);
+    button(panel, actions, '预览显式导入', () => {
+      this.revealAdvancedFields();
+      return this.imports.preview();
+    }, panel.signal);
     button(panel, actions, '使用已预览映射', () => this.imports.apply(), panel.signal);
     const otherActions = Array.from(actions.children) as HTMLElement[];
     const label = this.draft.editor?.isDraft ? '保留到草稿' : this.draft.editor?.mode === 'script' ? '保存脚本项目配置' : '保存用户配置';
@@ -280,7 +289,7 @@ export class MaaEditor {
     this.syncSave();
   }
   private async inspect(): Promise<void> {
-    this.fields.check();
+    this.checkFields();
     const version = this.draft.version;
     const result = await this.ports.inspect(structuredClone(this.draft.profile!), this.panel.signal);
     if (this.current(version)) {
@@ -297,8 +306,14 @@ export class MaaEditor {
     }
   }
   private async applyPreset(): Promise<void> {
-    this.fields.check();
-    if (!this.draft.preset) throw Error('请先选择预设');
+    if (this.draft.schema) this.revealAdvancedFields();
+    this.checkFields();
+    if (!this.presetControl) throw Error('请先读取项目');
+    if (!this.draft.preset) {
+      this.presetControl.setAttribute('aria-invalid', 'true');
+      this.presetControl.focus();
+      throw Error('请先选择预设');
+    }
     const version = this.draft.version,
       name = this.draft.preset;
     const next = await this.ports.applyPreset(structuredClone(this.draft.profile!), name, this.panel.signal);
@@ -310,7 +325,7 @@ export class MaaEditor {
     }
   }
   private async executionPreview(): Promise<void> {
-    this.fields.check();
+    this.checkFields();
     const version = this.draft.version,
       profile = structuredClone(this.draft.profile!);
     const result = await this.ports.preview(profile, this.panel.signal);
@@ -322,7 +337,7 @@ export class MaaEditor {
   }
   private async save(): Promise<void> {
     if (this.saver.locked) return;
-    this.fields.check();
+    this.checkFields();
     if (this.draft.preview === undefined || this.draft.previewProfile !== JSON.stringify(this.draft.profile))
       throw Error('请先预览当前配置');
     const profile = structuredClone(this.draft.profile!),
@@ -335,6 +350,15 @@ export class MaaEditor {
         this.visible && this.current(version) && source === this.draft.sources.id && this.draft.previewProfile === JSON.stringify(profile),
       () => secretEdits(this.secrets)
     );
+  }
+  private checkFields(): void {
+    this.checkRuntime?.();
+    this.fields.check();
+  }
+  private revealAdvancedFields(): void {
+    if (this.draft.editor?.mode !== 'script' || this.draft.advanced) return;
+    this.draft.advanced = true;
+    this.draw();
   }
   dispose(): void {
     this.visibility();
