@@ -67,7 +67,7 @@ def build_worker(plugin, manifest, output, packages, package_path, env, run, dot
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--extension", choices=["custom-wallpaper", "emulator-support", "game-activities",
-                                              "live-screenshot", "maa-framework", "game-checkin"], required=True)
+                                              "maa-framework", "game-checkin"], required=True)
     parser.add_argument("--sdk-receipt", type=Path, required=True)
     parser.add_argument("--jobs", type=int, default=min(os.cpu_count() or 2, 4))
     parser.add_argument("--output", type=Path, required=True)

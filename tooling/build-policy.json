@@ -1,6 +1,5 @@
 {
   "bundledExtensions": [
-    "emulator-support",
-    "live-screenshot"
+    "emulator-support"
   ]
 }

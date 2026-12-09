@@ -6,13 +6,14 @@
 
 ## 选择插件
 
+当前提供 13 个插件。
+
 | 插件 | ID | 用途与前提 | 使用入口 |
 |---|---|---|---|
 | [自定义壁纸](docs/user/managed.md#customwallpaper) | `custom-wallpaper` | 管理背景图片、轮换策略与模糊/透明度效果 | 应用设置 |
 | [模拟器支持扩展](docs/user/managed.md#emulatorsupport) | `emulator-support` | 控制雷电模拟器 14，或接入已启动的 BlueStacks Desktop 16 | 支持 Android 的脚本目标设置 |
 | [游戏活动](docs/user/managed.md#gameactivities) | `game-activities` | 订阅支持的游戏与区服，查看活动详情与倒计时 | 「今日概览」活动卡片 |
 | [游戏签到](docs/user/game-checkin.md) | `game-checkin` | 为自己的平台账号建立每日签到任务 | 「游戏签到」页面 |
-| [实时截图窗口](docs/user/managed.md#livescreenshot) | `live-screenshot` | 预览当前运行任务所绑定的游戏或模拟器画面 | 正在运行的任务卡片 |
 | [MaaFramework 框架直驱](docs/user/managed.md#maaframework) | `maa-framework` | 直接读取并运行受支持的 MaaFramework 项目与资源 | 脚本与账号绑定编辑区 |
 | [蔚蓝档案爱丽丝助手](docs/user/specialized.md#baah) | `baah` | 已安装 BAAH 并保存好账号配置 | 专项脚本与账号绑定 |
 | [更好的原神](docs/user/specialized.md#bettergi) | `bettergi` | 已安装 BetterGI 并保存好一条龙配置 | 专项脚本与账号绑定 |

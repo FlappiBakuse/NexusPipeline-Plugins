@@ -1,22 +1,6 @@
 {
   "repository": "FlappiBakuse/NexusPipeline-Plugins",
   "cycle": "0.18.0-unreleased",
-  "extensionManifests": [
-    "plugins/managed/custom-wallpaper/extension.json",
-    "plugins/managed/emulator-support/extension.json",
-    "plugins/managed/game-activities/extension.json",
-    "plugins/managed/game-checkin/extension.json",
-    "plugins/managed/live-screenshot/extension.json",
-    "plugins/managed/maa-framework/extension.json",
-    "plugins/specialized/baah/extension.json",
-    "plugins/specialized/bettergi/extension.json",
-    "plugins/specialized/maaend/extension.json",
-    "plugins/specialized/maas/extension.json",
-    "plugins/specialized/march7th/extension.json",
-    "plugins/specialized/oknte/extension.json",
-    "plugins/specialized/okww/extension.json",
-    "plugins/specialized/zzzonedragon/extension.json"
-  ],
   "versions": {
     "package": "0.5.0",
     "minHost": "0.18.0",
@@ -25,22 +9,17 @@
     "installationGeneration": "v1"
   },
   "anchors": [
-    {"path":"contracts/sdk-source-lock.json","version":"sdk","json":["sdkVersion"]},
-    {"path":"plugins/managed/custom-wallpaper/Wallpaper.csproj","version":"package","xml":["PropertyGroup","Version"]},
-    {"path":"plugins/managed/emulator-support/EmulatorSupport.csproj","version":"package","xml":["PropertyGroup","Version"]},
-    {"path":"plugins/managed/game-activities/GameActivities.csproj","version":"package","xml":["PropertyGroup","Version"]},
-    {"path":"plugins/managed/game-checkin/GameCheckIn.csproj","version":"package","xml":["PropertyGroup","Version"]},
-    {"path":"plugins/managed/live-screenshot/LiveScreenshot.csproj","version":"package","xml":["PropertyGroup","Version"]},
-    {"path":"plugins/managed/maa-framework/MaaFramework.csproj","version":"package","xml":["PropertyGroup","Version"]},
-    {"path":"plugins/managed/maa-framework/worker/MaaWorker.csproj","version":"package","xml":["PropertyGroup","Version"]},
-    {"path":"plugins/managed/custom-wallpaper/Wallpaper.csproj","version":"sdk","xml":["ItemGroup","PackageReference[@Include='NexusPipeline.Extensibility']"],"attribute":"Version","template":"[{version}]"},
-    {"path":"plugins/managed/emulator-support/EmulatorSupport.csproj","version":"sdk","xml":["ItemGroup","PackageReference[@Include='NexusPipeline.Extensibility']"],"attribute":"Version","template":"[{version}]"},
-    {"path":"plugins/managed/game-activities/GameActivities.csproj","version":"sdk","xml":["ItemGroup","PackageReference[@Include='NexusPipeline.Extensibility']"],"attribute":"Version","template":"[{version}]"},
-    {"path":"plugins/managed/game-checkin/GameCheckIn.csproj","version":"sdk","xml":["ItemGroup","PackageReference[@Include='NexusPipeline.Extensibility']"],"attribute":"Version","template":"[{version}]"},
-    {"path":"plugins/managed/live-screenshot/LiveScreenshot.csproj","version":"sdk","xml":["ItemGroup","PackageReference[@Include='NexusPipeline.Extensibility']"],"attribute":"Version","template":"[{version}]"},
-    {"path":"plugins/managed/maa-framework/MaaFramework.csproj","version":"sdk","xml":["ItemGroup","PackageReference[@Include='NexusPipeline.Extensibility']"],"attribute":"Version","template":"[{version}]"}
+    {
+      "path": "contracts/sdk-source-lock.json",
+      "version": "sdk",
+      "json": [
+        "sdkVersion"
+      ]
+    }
   ],
-  "formats": {"default": 1, "overrides": {}},
-  "domains": {"defaultOrdinal": 1, "overrides": {}},
-  "apiOrdinals": {"default": 1, "overrides": {}}
+  "extensionDiscovery": {
+    "sharedDirectories": [
+      "plugins/managed/frontend-ui"
+    ]
+  }
 }

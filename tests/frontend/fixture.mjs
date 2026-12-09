@@ -1,5 +1,4 @@
 import { installFixture } from './fixture-bootstrap.mjs';
-import { screenshotLifecycle } from './screenshot-lifecycle.mjs';
 import { choose, confirm, fieldHelp } from './controls.mjs';
 import { enterCheckinSettings, leaveCheckinSettings } from './checkin-editor-cases.mjs';
 import fs from 'node:fs';
@@ -20,7 +19,7 @@ const extension = options.get('--extension');
 const scenario = options.get('--scenario');
 const browserExecutable = options.get('--browser');
 const owners = { 'custom-wallpaper': 'wallpaper', 'game-activities': 'activities',
-  'game-checkin': 'checkin', 'live-screenshot': 'screenshot', 'maa-framework': 'maa' };
+  'game-checkin': 'checkin', 'maa-framework': 'maa' };
 if (!Object.hasOwn(owners, extension) || !scenario || !path.isAbsolute(browserExecutable || '') ||
     !fs.statSync(browserExecutable).isFile()) throw new Error('Explicit --extension, --scenario and --browser required');
 if (![hostRoot, workRoot, bundles, reportRoot].every(value => value && path.isAbsolute(value)))
@@ -93,7 +92,7 @@ const consoleErrors = [];
 page.on('console', message => { if (message.type() === 'error') consoleErrors.push(message.text()); });
 page.on('pageerror', error => consoleErrors.push(String(error)));
 async function test(name, action) {
-  const owner = /screenshot/i.test(name) ? 'live-screenshot' : /wallpaper/i.test(name) ? 'custom-wallpaper'
+  const owner = /wallpaper/i.test(name) ? 'custom-wallpaper'
     : /activit/i.test(name) ? 'game-activities' : /check-?in/i.test(name) ? 'game-checkin'
       : /maa|^Production script editor/i.test(name) ? 'maa-framework' : /^registry /.test(name) ? 'shared' : null;
   if (!owner) throw new Error('Browser case lacks an explicit plugin owner: ' + name);
@@ -139,63 +138,6 @@ async function captureViewports(name) {
 }
 await page.goto(`http://127.0.0.1:${port}/`);
 await installFixture(page);
-
-await test('live screenshot visible frame and cleanup', async () => {
-  await page.evaluate(async () => {
-    await window.testMount('live-screenshot', { async readFrame() {
-      const pixels = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC'), value => value.charCodeAt(0));
-      return { state: 'ready', blob: new Blob([pixels], { type: 'image/png' }), capturedAt: 'fixture' };
-    } }, 'execution.running.preview');
-  });
-  await page.locator('.screenshot-image').waitFor();
-  await captureViewports('screenshot');
-  await page.evaluate(() => { window.fixture.hide(); if (document.querySelector('.screenshot-image')?.hasAttribute('src')) throw Error('Hidden screenshot retained its Blob URL'); window.fixture.dispose(); });
-  if (await page.locator('.screenshot-image').count()) throw new Error('Frame survived disposal');
-});
-
-await test('live screenshot rejects late frame', async () => {
-  const result = await page.evaluate(async () => {
-    let deliver;
-    let created = 0;
-    const original = URL.createObjectURL;
-    URL.createObjectURL = (...args) => { created++; return original(...args); };
-    await window.testMount('live-screenshot', { readFrame: () => new Promise(resolve => { deliver = resolve; }) },
-      'execution.running.preview');
-    window.fixture.hide();
-    window.fixture.dispose();
-    deliver({ state: 'ready', blob: new Blob(['late']) });
-    await new Promise(resolve => setTimeout(resolve, 10));
-    URL.createObjectURL = original;
-    return { created };
-  });
-  if (result.created) throw new Error('Late frame created a Blob URL');
-});
-
-await test('live screenshot waiting states and visibility', async () => {
-  await page.evaluate(async () => {
-    window.frameReads = 0;
-    window.frameStates = [
-      { state: 'waiting_for_game', source: 'pc_game' },
-      { state: 'window_not_ready', source: 'pc_game' },
-      { state: 'emulator_not_ready', source: 'emulator' },
-      { state: 'unavailable', source: 'emulator' },
-    ];
-    await window.testMount('live-screenshot', { async readFrame() {
-      return window.frameStates[Math.min(window.frameReads++, window.frameStates.length - 1)];
-    } }, 'execution.running.preview');
-  });
-  await page.getByText('正在等待游戏窗口…').waitFor();
-  await page.evaluate(() => window.fixture.hide());
-  const before = await page.evaluate(() => window.frameReads);
-  await page.waitForTimeout(100);
-  if (await page.evaluate(() => window.frameReads) !== before) throw new Error('Hidden preview polled');
-  await page.evaluate(() => window.fixture.show());
-  await page.getByText('正在等待游戏窗口…').waitFor();
-  await page.evaluate(() => { window.fixture.hide(); window.fixture.show(); });
-  await page.getByText('正在等待模拟器画面…').waitFor();
-  await page.evaluate(() => { window.fixture.hide(); window.fixture.show(); });
-  await page.getByText('暂时无法获取游戏窗口画面').waitFor();
-});
 
 await test('registry late cleanup and rollback', async () => {
   const outcome = await page.evaluate(async () => {
@@ -514,7 +456,6 @@ if (extension === 'game-activities') {
   const { activitySurfaceCases } = await import('./activity-surface-cases.mjs'); await activitySurfaceCases({page,test});
   const { activityCoverCases } = await import('./activity-cover-cases.mjs'); await activityCoverCases({page,test});
 }
-if (extension === 'live-screenshot') await screenshotLifecycle({page,test});
 if (extension === 'maa-framework') {
   const { maaProjectCases, maaScriptCases } = await import('./maa-project-cases.mjs'); await maaProjectCases({page,test});
   await maaScriptCases({page,test});

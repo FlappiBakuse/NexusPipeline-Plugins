@@ -4,7 +4,7 @@
 
 `Plugins / 打包检查` 是 `main` 分支 PR 的固定单 job 检查（10 分钟超时、`contents:read` 权限，不跑项目测试）。工作流固定 base、head 与 checkout，按完整 PR 差异计算生产打包范围：
 
-- 纯仓库文档与纯本机测试改动不触发产品打包；单插件改动只打包该插件（含随包 `README.md` 变更）；共享 `frontend-ui` 改动覆盖全部五个前端消费者，`adapter-runtime` 改动覆盖八专项与 MaaFramework；未知共享生产输入扩大至全部 14 个现役插件。
+- 纯仓库文档与纯本机测试改动不触发产品打包；单插件改动只打包该插件（含随包 `README.md` 变更）；共享 `frontend-ui` 改动覆盖全部四个前端消费者，`adapter-runtime` 改动覆盖八专项与 MaaFramework；未知共享生产输入扩大至全部 13 个现役插件。
 - 需要产品构建时，先一次解析官方 Host `next` 完整 SHA，仅构建 Extensibility、Boundaries 与传递闭包（`sdk-packages --compile-only`，回执中 `runtimeConsumers` 与 `lifecycle` 标 `NOT_RUN`），随后在仓外隔离插件 checkout 中导入 SDK 并调用现役构建与打包入口，保持两仓原始 checkout 干净。
 - MaaFramework 仅消费仓内锁定的官方原生运行库，打包前逐文件核对原包、清单与字节（二进制准备不代表实机 Maa 运行通过，也不改变纯数据专项的包边界）。
 - `metadata/catalog/stable.json`、根 `catalog.json`、`metadata/releases/stable-state.json` 与 `packages/` 归 Publisher 独占写入，PR 手工修改这些路径时直接拒绝运行。

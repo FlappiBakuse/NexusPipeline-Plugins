@@ -9,7 +9,7 @@
 | `lint` | 文本格式、语法、命名、依赖边界与生成一致性是否达标 | 改动文件及直接依赖（规则检查不计入产品测试数） |
 | `typecheck` | .NET / TS 声明与真实公共消费方是否一致 | 受影响工程与模块（C# 可与 `build` 共用编译） |
 | `test` | 选定的产品假设是否成立 | 具备明确输入、操作与可观察结果的最小场景 |
-| `build` | 是否产出本次交付所需的完整切片或插件包 | 仅受影响切片或插件包，不默认重建全部 14 个插件 |
+| `build` | 是否产出本次交付所需的完整切片或插件包 | 仅受影响切片或插件包，不默认重建全部 13 个插件 |
 
 现行构建脚本常合并执行多种职责（例如 `build_frontend.mjs` 一次串联语法检查、`tsc` 与打包；managed 构建同时产出类型诊断与程序集），统一计划调用一次并按职责分项记录即可，切勿重复编译。参数以当前 CLI 解析器为准，构建与产品行为测试分开记录。
 
@@ -48,7 +48,7 @@ node tooling/build_frontend.mjs --sdk-root <Host根> --work-root <依赖根> --o
 node tests/frontend/fixture.mjs --host-root <同源Host根> --work-root <含playwright-core的依赖根> --bundles <bundle根> --report <报告根> --browser <浏览器exe绝对路径> --extension custom-wallpaper --scenario "wallpaper settings and appearance"
 ```
 
-`--extension` 可重复传入（省略会扩大至全部五个前端模块，不接受 `--shared true`）；存在旧回执且共享代码变化时，工具可能自动扩大消费者范围，请核对 `selectedExtensions`。`--scenario` 须填完整场景名（仅当全部场景均受影响时才用 `all`）。受控端口不代表真实 Host 安装或官方网页登录通过。
+`--extension` 可重复传入（省略会扩大至全部四个前端模块，不接受 `--shared true`）；存在旧回执且共享代码变化时，工具可能自动扩大消费者范围，请核对 `selectedExtensions`。`--scenario` 须填完整场景名（仅当全部场景均受影响时才用 `all`）。受控端口不代表真实 Host 安装或官方网页登录通过。
 
 ### 专项组件与 Jint 验证
 

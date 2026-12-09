@@ -1,4 +1,4 @@
-import { ExtensionScope, sdkVersion, contractFingerprint, type TaskAdapter, type FrontendHandshake, type ExtensionManifest, type FrontendPreview, type FrontendTransport } from '@nexuspipeline/extension-sdk';
+import { ExtensionScope, sdkVersion, contractFingerprint, type TaskAdapter, type FrontendHandshake, type ExtensionManifest } from '@nexuspipeline/extension-sdk';
 import type { ExecutionProjectRequest, ExecutionProjectResponseSelection, TaskDefinitionsTask, TaskDefinitionsObservation, ScriptSource } from '@nexuspipeline/extension-sdk';
 // @ts-expect-error Control-plane DTOs are outside the public plugin SDK.
 import type { ControlError } from '@nexuspipeline/extension-sdk';
@@ -20,8 +20,6 @@ const selection: ExecutionProjectResponseSelection = { consumerExtensionId: 'maa
   selectedTaskIds: ['leaf'], executionTaskIds: ['native-leaf'], repetitionOffsets: [{ taskId: 'leaf', completedRepetitions: 1 }] };
 const observation: TaskDefinitionsObservation = { taskId: 'leaf', state: 'failed', reasonCode: 'native_failed', completedRepetitions: 1 };
 const project: ExecutionProjectRequest = { fingerprint: 'a'.repeat(64), sequence: 1, kind: 'asset', name: 'root', offset: 0, maximumBytes: 131072 };
-const states: FrontendPreview[] = ['waiting_run', 'waiting_for_game', 'window_not_ready', 'emulator_not_ready', 'unavailable']
-  .map(state => ({ state } as Exclude<FrontendPreview, { state: 'ready' }>));
 await scope.dispose();
 const handshake: FrontendHandshake = {
   format: 'nexus.extension.frontend', version: 1, extensionId: 'fixture', sdkVersion, contractFingerprint,
@@ -31,4 +29,4 @@ const manifest: ExtensionManifest = {
   packageVersion: '0.5.0', kind: 'managed-code', minHostVersion: '0.18.0', sdkVersion, contractFingerprint,
   capabilities: [], permissions: {}, managed: { entryAssembly: 'Fixture.dll', entryType: 'Fixture.Extension' },
 };
-void [request, source, task, selection, observation, project, states, handshake, manifest];
+void [request, source, task, selection, observation, project, handshake, manifest];

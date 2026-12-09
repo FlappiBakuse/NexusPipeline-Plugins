@@ -6,7 +6,7 @@ const options = new Map();
 for (let index = 2; index < process.argv.length; index += 2) options.set(process.argv[index], process.argv[index + 1]);
 const root = options.get('--root'), modules = options.get('--modules');
 const selected = process.argv.flatMap((item, index) => item === '--extension' ? [process.argv[index + 1]] : []);
-const allowed = ['custom-wallpaper', 'game-activities', 'game-checkin', 'live-screenshot', 'maa-framework'];
+const allowed = ['custom-wallpaper', 'game-activities', 'game-checkin', 'maa-framework'];
 if (new Set(selected).size !== selected.length || selected.some(name => !allowed.includes(name))) throw Error('Invalid frontend selection');
 if (!root || !modules || !path.isAbsolute(root) || !path.isAbsolute(modules))
   throw Error('Pass absolute --root and --modules paths');

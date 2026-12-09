@@ -1,4 +1,4 @@
-"""Compile and stage the 14 source plugins for the local fast Host."""
+"""Compile and stage the 13 source plugins for the local fast Host."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 from hashlib import file_digest
@@ -325,8 +325,8 @@ def build(context):
         raise ValueError("Fast plugin SDK fingerprint differs from its source lock")
     declared = declarations(context.root)
     front = [name for name, info in declared.items() if info["frontend"]]
-    if len(declared) != 14 or len(front) != 5 or sum(item["kind"] == "managed" for item in declared.values()) != 6:
-        raise ValueError("Fast plugin inventory must contain 6 managed, 8 specialized and 5 frontends")
+    if len(declared) != 13 or len(front) != 4 or sum(item["kind"] == "managed" for item in declared.values()) != 5:
+        raise ValueError("Fast plugin inventory must contain 5 managed, 8 specialized and 4 frontends")
     owned = payload_ownership(context.payload, declared, identity)
     context.sdk_stamp = stamp(context.sdk)
     publish(context.output / "fast-sdk.targets", b"""<Project>

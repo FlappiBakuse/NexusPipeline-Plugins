@@ -49,7 +49,7 @@
 | GameActivities | `plugins/managed/game-activities` | [游戏活动](projects/game-activities.md) |
 | GameCheckIn | `plugins/managed/game-checkin` | [游戏签到](projects/game-checkin.md) |
 | MaaFrameworkDriver | `plugins/managed/maa-framework` | [Maa 框架直驱](projects/maa-framework.md) |
-| CustomWallpaper / LiveScreenshot | `plugins/managed/<id>` | [通用插件指南](user/managed.md)与各自随包 README |
+| CustomWallpaper | `plugins/managed/<id>` | [通用插件指南](user/managed.md)与各自随包 README |
 
 此外，`plugins/*/*/README.md` 服务源码目录与插件包内展示，中英双语 `CHANGELOG` 服务版本发行说明，均须保持独立可读的最小完整信息；`tests/host-fixtures/README.md` 说明 Host 原包集成所需的显式编译输入。
 

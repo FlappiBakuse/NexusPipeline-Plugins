@@ -41,7 +41,7 @@ python -B tooling/build_inputs.py --extension <插件ID> --output <仓外根>
 按插件类型选择切片构建入口：
 
 ```text
-python -B tooling/build_managed_slice.py --extension live-screenshot --sdk-receipt <同一回执> --output <仓外managed根>
+python -B tooling/build_managed_slice.py --extension custom-wallpaper --sdk-receipt <同一回执> --output <仓外managed根>
 python -B tooling/build_specialized_slice.py --extension baah --sdk-receipt <同一回执> --output <仓外specialized根>
 ```
 
@@ -50,10 +50,10 @@ python -B tooling/build_specialized_slice.py --extension baah --sdk-receipt <同
 ## 浏览器模块
 
 ```text
-node tooling/build_frontend.mjs --sdk-root <同源Host根> --work-root <仓外依赖根> --output <仓外bundle根> --extension live-screenshot
+node tooling/build_frontend.mjs --sdk-root <同源Host根> --work-root <仓外依赖根> --output <仓外bundle根> --extension custom-wallpaper
 ```
 
-`--extension` 可重复传入；省略则构建全部五个前端模块。若共享代码发生变更，在存在旧回执时工具会自动扩大消费者范围，请核对并记录输出的 `selectedExtensions`。该入口一次串联语法检查、类型检查与打包，构建依赖准备在 `work-root` 中。
+`--extension` 可重复传入；省略则构建全部四个前端模块。若共享代码发生变更，在存在旧回执时工具会自动扩大消费者范围，请核对并记录输出的 `selectedExtensions`。该入口一次串联语法检查、类型检查与打包，构建依赖准备在 `work-root` 中。
 
 ## 插件包
 

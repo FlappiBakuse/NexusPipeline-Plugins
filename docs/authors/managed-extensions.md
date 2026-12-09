@@ -2,7 +2,7 @@
 
 managed 插件只消费 Host 公开 SDK，代码统一按 `Domain`、`Application`、`Host` 三层职责组织。修改前先定位对应的产品任务与直接代码 owner，再动相应层。
 
-## 六个插件的职责分布
+## 五个插件的职责分布
 
 | 插件 | Domain 业务规则 | Application / Host 组合与适配 | 前端模块 |
 |---|---|---|---|
@@ -10,7 +10,6 @@ managed 插件只消费 Host 公开 SDK，代码统一按 `Domain`、`Applicatio
 | `emulator-support` | 厂商实例识别与固定命令策略 | `context.Emulators` provider 与 Host 类型化端口 | 无独立前端 |
 | `game-activities` | 订阅、时间解析、缓存与刷新策略 | `ActivityCoordinator`、`SdkActivityPorts` | 概览卡片与设置 |
 | `game-checkin` | 平台、游戏、角色、任务、计划与提交状态 | Host effect、SecretDocuments、Desktop、通知 | 签到页面与凭据编辑 |
-| `live-screenshot` | 当前任务实时预览呈现范围 | `current-task` provider 与 Host 采集 owner | 运行预览区 |
 | `maa-framework` | 项目编译、选项合并与执行语义 | compiler、独立 worker 与 Host 目标端口 | 脚本与绑定编辑器 |
 
 具体目录结构以各插件实际源码和 `extension.json` 为准，不要为了迎合表格形式而硬造空抽象层。

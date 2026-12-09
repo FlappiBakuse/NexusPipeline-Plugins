@@ -42,7 +42,7 @@ class PluginCiPlanTests(GitFixture):
         self.assertEqual(dict(packages=packages, sdkReceipt=str(sdk_receipt), pluginBatch="batch-receipt"), result)
 
     def declarations(self):
-        for name, kind, frontend in (("live-screenshot", "managed", True), ("game-checkin", "managed", True),
+        for name, kind, frontend in (("custom-wallpaper", "managed", True), ("game-checkin", "managed", True),
                                      ("emulator-support", "managed", False), ("maa-framework", "managed", True),
                                      ("maaend", "specialized", False), ("maas", "specialized", False)):
             self.write(f"plugins/{kind}/{name}/extension.json", json.dumps({
@@ -57,12 +57,25 @@ class PluginCiPlanTests(GitFixture):
                 scope = lambda path: owner.ci_plan.plugin_scope(self.repo, [path])["extensions"]
                 self.assertEqual([], scope("docs/a.md"))
                 self.assertEqual(["maaend"], scope("plugins/specialized/maaend/README.md"))
-                self.assertEqual(["live-screenshot"], scope("plugins/managed/live-screenshot/src/Main.cs"))
-                self.assertEqual(["game-checkin", "live-screenshot", "maa-framework"],
+                self.assertEqual(["custom-wallpaper"], scope("plugins/managed/custom-wallpaper/src/Main.cs"))
+                self.assertEqual(["custom-wallpaper", "game-checkin", "maa-framework"],
                                  scope("plugins/managed/frontend-ui/src/a.ts"))
                 self.assertEqual(["maa-framework", "maaend", "maas"], scope("adapter-runtime/core/a.js"))
-                self.assertEqual(["emulator-support", "game-checkin", "live-screenshot", "maa-framework", "maaend", "maas"],
+                self.assertEqual(["custom-wallpaper", "emulator-support", "game-checkin", "maa-framework", "maaend", "maas"],
                                  scope("unknown.json"))
+
+    def test_removed_and_renamed_directories_do_not_expand_the_build(self):
+        self.declarations()
+        before = self.commit()
+        managed = self.repo / "plugins/managed"
+        (managed / "emulator-support/extension.json").unlink()
+        with production_tools(PLUGINS) as owner:
+            paths, _ = owner.ci_plan.difference(self.repo, None, None, None, True)
+            self.assertEqual([], owner.ci_plan.plugin_scope(self.repo, paths, before)["extensions"])
+            (managed / "custom-wallpaper").rename(managed / "new-wallpaper")
+            self.write("plugins/managed/new-wallpaper/extension.json", b'{"extensionId":"new-wallpaper","frontend":{}}')
+            paths, _ = owner.ci_plan.difference(self.repo, None, None, None, True)
+            self.assertEqual(["new-wallpaper"], owner.ci_plan.plugin_scope(self.repo, paths, before)["extensions"])
 
 
     def test_protects_publisher(self):

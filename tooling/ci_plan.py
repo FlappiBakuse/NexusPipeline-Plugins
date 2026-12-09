@@ -46,27 +46,36 @@ def documentation(path):
         name.endswith(".md") or name in {"license", "copying"}
 
 
-def plugins(root):
+def plugins(root, revision=None):
     result = {}
     for kind in ("managed", "specialized"):
-        for file in (root / "plugins" / kind).glob("*/extension.json"):
-            manifest = json.loads(file.read_bytes())
+        folder = f"plugins/{kind}"
+        if revision is None:
+            paths = [file.relative_to(root).as_posix() for file in (root / folder).glob("*/extension.json")]
+        else:
+            paths = git(root, "ls-tree", "-r", "--name-only", "-z", revision, "--", folder, data=None).decode().split("\0")
+        for path in paths:
+            if not re.fullmatch(folder + r"/[^/]+/extension\.json", path):
+                continue
+            data = (root / path).read_bytes() if revision is None else git(root, "show", revision + ":" + path, data=None)
+            manifest = json.loads(data)
             result[manifest["extensionId"]] = {"kind": kind, "frontend": manifest.get("frontend") is not None,
                                                  "specialized": manifest.get("specialized") is not None,
-                                                 "path": file.parent.relative_to(root).as_posix()}
-    if not result:
-        raise ValueError("Plugin production declarations are missing")
+                                                 "path": path.rsplit("/", 1)[0]}
     return result
 
 
-def plugin_scope(root, paths):
+def plugin_scope(root, paths, prior=None):
     declarations = plugins(root)
-    selected = set()
+    before = plugins(root, prior) if prior is not None else declarations
+    retired = tuple(item["path"] + "/" for name, item in before.items()
+                    if name not in declarations or declarations[name]["path"] != item["path"])
+    selected = declarations.keys() - before.keys()
     for path in paths:
         matched = [name for name, item in declarations.items() if path.startswith(item["path"] + "/")]
         if matched:
             selected.update(matched)
-        elif documentation(path):
+        elif path.startswith(retired) or documentation(path):
             continue
         elif path.startswith("plugins/managed/frontend-ui/"):
             selected.update(name for name, item in declarations.items() if item["frontend"])
@@ -83,7 +92,7 @@ def make_plan(root, kind, base, head, checkout, local, partner_root):
     paths, merge = difference(root, base, head, checkout, local)
     forbidden = [path for path in paths if path in ("catalog.json", "metadata/catalog/stable.json", "metadata/releases/stable-state.json")
                  or path.startswith("packages/")]
-    scope = plugin_scope(root, paths)
+    scope = plugin_scope(root, paths, "HEAD" if local else merge)
     partner_kind = "host"
     production = bool(scope["extensions"])
     partner = None
@@ -120,7 +129,7 @@ def verify_plan(root, plan):
                  or path.startswith("packages/")]
     if forbidden or plan.get("forbiddenChanges") != forbidden:
         raise ValueError("Stable generated catalog, state and packages are publisher-owned")
-    scope = plugin_scope(root, paths)
+    scope = plugin_scope(root, paths, merge)
     if paths != plan["changedPaths"] or merge != plan["mergeBase"] or scope != plan["scope"] or \
             source_identity(root, plan["checkout"]) != plan["source"]:
         raise ValueError("PR source or production scope changed after planning")

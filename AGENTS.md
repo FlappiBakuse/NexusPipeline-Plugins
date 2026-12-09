@@ -1,6 +1,6 @@
 # 官方插件 Agent 指令
 
-本仓实现 6 个 managed 插件、8 个数据专项插件与 5 个浏览器模块，全部基于 Host 公共 SDK 构建。接到任务后，先按[任务地图](docs/agents/README.md)阅读对应文档与直接源码；各主题的唯一维护位置见[文档导航](docs/README.md)。
+本仓实现 5 个 managed 插件、8 个数据专项插件与 4 个浏览器模块，全部基于 Host 公共 SDK 构建。接到任务后，先按[任务地图](docs/agents/README.md)阅读对应文档与直接源码；各主题的唯一维护位置见[文档导航](docs/README.md)。
 
 ## 开工与授权
 

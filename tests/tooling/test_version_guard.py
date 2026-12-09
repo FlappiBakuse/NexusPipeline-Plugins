@@ -1,4 +1,5 @@
 """Exercise declared version changes through the same CLI used by Git and CI."""
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -10,6 +11,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 TOOL = ROOT / "tooling/version_guard.py"
 POLICY = "tooling/version-policy.json"
+PLUGIN = "plugins/managed/fixture"
 
 
 class VersionGuardTests(unittest.TestCase):
@@ -22,13 +24,27 @@ class VersionGuardTests(unittest.TestCase):
         for key in ("name", "email"):
             self.git("config", "user." + key, "version-fixture@example.test")
         paths = {POLICY, "tooling/version_guard.py", ".github/workflows/ci.yml",
-                 *(item["path"] for item in policy["anchors"]), *policy.get("extensionManifests", [])}
+                 *(item["path"] for item in policy["anchors"])}
         for path in paths:
             self.write(path, (ROOT / path).read_bytes())
+        self.policy = policy
+        self.write_plugin(PLUGIN)
         self.git("add", "-A")
         self.base = self.commit()
         self.git("update-ref", "HEAD", self.base)
-        self.policy = policy
+
+    def write_plugin(self, directory):
+        name = directory.rsplit("/", 1)[-1]
+        versions = self.policy["versions"]
+        manifest = dict(extensionId=name, artifactName=name, kind="managed-code",
+                        packageVersion=versions["package"], minHostVersion=versions["minHost"],
+                        frontend={"sdkVersion": versions["sdk"]})
+        self.write(directory + "/extension.json", json.dumps(manifest).encode())
+        project = (f'<Project><PropertyGroup><Version>{versions["package"]}</Version></PropertyGroup>'
+                   f'<ItemGroup><PackageReference Include="NexusPipeline.Extensibility" Version="[{versions["sdk"]}]"/>'
+                   '</ItemGroup></Project>').encode()
+        self.write(directory + "/Entry.csproj", project)
+        self.write(directory + "/worker/Worker.csproj", project)
 
     def git(self, *args):
         return subprocess.check_output(["git", *args], cwd=self.root, stderr=subprocess.PIPE, text=True).strip()
@@ -62,11 +78,9 @@ class VersionGuardTests(unittest.TestCase):
         self.guard("ci", "--base", self.base, "--head", head, "--target", head, success=True)
 
     def test_unauthorized_product_and_sdk_changes_fail_in_each_view(self):
-        cases = (("product", "apps/web/package.json", "version"), ("sdk", "sdk/frontend/package.json", "version"))
-        if "package" in self.policy["versions"]:
-            manifest = self.policy["extensionManifests"][0]
-            cases = (("package", manifest, "packageVersion"), ("minHost", manifest, "minHostVersion"),
-                     ("sdk", "contracts/sdk-source-lock.json", "sdkVersion"))
+        manifest = PLUGIN + "/extension.json"
+        cases = (("package", manifest, "packageVersion"), ("minHost", manifest, "minHostVersion"),
+                 ("sdk", "contracts/sdk-source-lock.json", "sdkVersion"))
         for name, path, key in cases:
             with self.subTest(version=name):
                 original = (self.root / path).read_bytes()
@@ -83,6 +97,30 @@ class VersionGuardTests(unittest.TestCase):
                 self.assert_version_rejected("ci", name, path, "--base", self.base, "--head", head)
                 self.git("add", path)
 
+    def test_discovery_add_remove_and_partial_remove(self):
+        extra = "plugins/managed/extra"
+        self.write_plugin(extra)
+        self.git("add", extra)
+        added = self.commit(self.base)
+        self.guard("staged", success=True)
+        self.guard("ci", "--base", self.base, "--head", added, success=True)
+        self.git("update-ref", "HEAD", added)
+        self.git("rm", extra + "/extension.json")
+        findings = self.guard("staged", success=False)
+        self.assertEqual(["VERSION_DECLARATION_MISSING"], [item["code"] for item in findings])
+        self.git("rm", "-r", extra)
+        removed = self.commit(added)
+        self.guard("staged", success=True)
+        self.guard("ci", "--base", added, "--head", removed, success=True)
+
+    def test_discovered_worker_versions_are_checked(self):
+        worker = PLUGIN + "/worker/Worker.csproj"
+        project = (self.root / worker).read_bytes()
+        self.write(worker, project.replace(b">0.5.0<", b">99.0.0<").replace(b"[0.1.0]", b"[99.0.0]"))
+        self.git("add", worker)
+        self.assert_version_rejected("staged", "package", worker)
+        self.assert_version_rejected("staged", "sdk", worker)
+
     def test_changing_policy_and_engine_requires_ci_authorization(self):
         for path in (POLICY, "tooling/version_guard.py"):
             self.write(path, (self.root / path).read_bytes() + b"\n")
@@ -98,6 +136,29 @@ class VersionGuardTests(unittest.TestCase):
                 target=head, paths=[POLICY, "tooling/version_guard.py"], approver="maintainer", reason="reviewed")),
                 encoding="utf-8")
             self.guard("ci", *args, "--approval", str(ticket), success=True)
+
+    def test_local_policy_approval_binds_policy_bytes_and_checks_declared_versions(self):
+        original = (self.root / POLICY).read_bytes()
+        changed = original + b"\n"
+        self.write(POLICY, changed)
+        self.git("add", POLICY)
+        with tempfile.TemporaryDirectory(dir=self.root.parent) as directory:
+            ticket = Path(directory) / "approval.json"
+            ticket.write_text(json.dumps(dict(repository=self.policy["repository"], baseCommit=self.base,
+                files={POLICY: sha256(changed).hexdigest()})), encoding="utf-8")
+            for mode in ("working-tree", "staged"):
+                self.guard(mode, "--approval", str(ticket), success=True)
+            self.write(POLICY, changed + b"\n")
+            self.guard("working-tree", "--approval", str(ticket), success=False)
+            self.guard("staged", "--approval", str(ticket), success=True)
+            key = "sdk"
+            anchor = next(item for item in self.policy["anchors"] if item["version"] == key and "json" in item)
+            path = anchor["path"]
+            source = json.loads((self.root / path).read_bytes())
+            source[anchor["json"][0]] = "99.0.0"
+            self.write(path, json.dumps(source).encode())
+            self.git("add", path)
+            self.assert_version_rejected("staged", key, path, "--approval", str(ticket))
 
     def test_source_lint_flags_performance_rules_and_text_format(self):
         path = "src/platform/fixture.cs"

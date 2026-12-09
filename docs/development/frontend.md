@@ -2,14 +2,13 @@
 
 各插件前端统一以 `createFrontend(transport)` 为生产入口，业务页面与受控测试共用同一套实现（测试夹具只替换底层 I/O）。所有模块均以 Host 公开 SDK 为边界，复用公共 Custom Elements 与主题样式变量。
 
-## 五个浏览器模块
+## 四个浏览器模块
 
 | 插件 | 挂载表面 | 核心用户任务 |
 |---|---|---|
 | `custom-wallpaper` | `settings.panels` | 上传、选用、排序、轮换与显示效果 |
 | `game-activities` | `overview.cards` | 游戏订阅、内容进度、轮播、详情与刷新 |
 | `game-checkin` | `application.navigation`（`/plugin/game-checkin/tasks`） | 签到任务、计划、凭据、登录与结果 |
-| `live-screenshot` | `execution.running.preview` | 当前 run/attempt 的实时画面与状态 |
 | `maa-framework` | `automation.script.editor`、`automation.binding.editor` | 来源、任务、选项、预览与保存 |
 
 `emulator-support` 与八个数据专项没有独立浏览器模块。

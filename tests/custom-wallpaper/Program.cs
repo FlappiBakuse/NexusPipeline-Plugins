@@ -4,7 +4,6 @@ using System.Text.Json;
 using NexusPipeline.Extensibility.Assets;
 using NexusPipeline.Extensibility.Frontend;
 using NexusPipeline.Extensibility.Lifecycle;
-using NexusPipeline.Extensibility.Media;
 using NexusPipeline.Extensibility.Notifications;
 using NexusPipeline.Extensibility.Scheduling;
 using NexusPipeline.Extensibility.Secrets;
@@ -13,7 +12,7 @@ using NexusPipeline.Extensions.CustomWallpaper;
 
 var store = new WallpaperStore();
 var context = new ExtensionActivationContext(Unused<IScheduleRegistrationPort>(), Unused<IExtensionSecretPort>(),
-    Unused<INotificationSubmissionPort>(), Unused<IMediaPreviewRegistrationPort>(), Unused<IRunScreenshotPort>(),
+    Unused<INotificationSubmissionPort>(),
     Unused<IExtensionPackageAssets>(), Unused<IExtensionRuntimeOutputs>(), documents: store, images: store);
 await using var service = new WallpaperService(context);
 var png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC");

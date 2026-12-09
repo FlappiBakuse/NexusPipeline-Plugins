@@ -8,7 +8,7 @@ import { ordinaryPath, externalDirectory, disjointDirectories } from './artifact
 
 const repository = ordinaryPath(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'));
 const started = Date.now();
-const allNames = ['custom-wallpaper', 'game-activities', 'game-checkin', 'live-screenshot', 'maa-framework'];
+const allNames = ['custom-wallpaper', 'game-activities', 'game-checkin', 'maa-framework'];
 const requestedNames = process.argv.flatMap((item, index) => item === '--extension' ? [process.argv[index + 1]] : []);
 if (new Set(requestedNames).size !== requestedNames.length || requestedNames.some(name => !allNames.includes(name))) throw new Error('Unknown or repeated extension');
 let names = requestedNames.length ? [...requestedNames] : allNames;
