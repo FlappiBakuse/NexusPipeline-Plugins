@@ -182,6 +182,9 @@ export const english: Readonly<Record<string, string>> = {
   '通过官方账号接口登录。关闭登录窗口会清除本次输入。登录后请保存签到任务使凭据生效。':
     'Sign in through the official account service. Closing the login window clears your input. Save the check-in task to apply the credentials.',
   手机号: 'Phone number',
+  '请输入 11 位数字的手机号': 'Enter an 11-digit phone number',
+  '请输入 4–8 位数字的短信验证码': 'Enter a 4–8 digit SMS verification code',
+  '请输入不超过 512 个字符且不含控制字符的密码': 'Enter a password of up to 512 characters without control characters',
   密码或验证码: 'Password or verification code',
   短信验证码: 'SMS code',
   密码: 'Password',

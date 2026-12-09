@@ -42,12 +42,13 @@ export function taskBasicFields(
   parent: HTMLElement,
   draft: TaskDraft,
   enabledChanged: () => void
-): void {
+) {
   const main = document.createElement('div');
   main.className = 'checkin-main-fields';
   parent.append(main);
   const name = field(panel, main, '任务名称', draft.name, (value) => {
     draft.name = value;
+    name.removeAttribute('aria-invalid');
   }, 'text') as UiElement<'nexus-text-input'>;
   name.maxLength = 100;
   name.setAttribute('aria-required', 'true');
@@ -64,6 +65,7 @@ export function taskBasicFields(
     'nexus-change',
     (event) => {
       draft.remark = (event as CustomEvent<{ value: string }>).detail.value;
+      note.removeAttribute('aria-invalid');
     },
     { signal: panel.signal }
   );
@@ -72,6 +74,7 @@ export function taskBasicFields(
     draft.enabled = value;
     enabledChanged();
   });
+  return { name, note };
 }
 
 export function gameSettingsEntry(panel: Panel, parent: HTMLElement) {
@@ -168,7 +171,7 @@ export function taskGameFields(
 }
 
 export function taskSchedules(panel: Panel, parent: HTMLElement, state: CheckInState, draft: TaskDraft, baseline: string[],
-  expanded: Record<string, boolean>): void {
+  expanded: Record<string, boolean>) {
   const section = document.createElement('div');
   section.className = 'checkin-schedules';
   const heading = document.createElement('h3');
@@ -246,6 +249,30 @@ export function taskSchedules(panel: Panel, parent: HTMLElement, state: CheckInS
     refresh();
   }, panel.signal);
   refresh();
+  return () => {
+    const schedule = draft.schedules.find(item => !validScheduleDays(item.days) || !validScheduleTime(item.time));
+    if (!schedule) return undefined;
+    const element = rows.get(schedule.id)!.element;
+    return () => {
+      element.expanded = expanded[schedule.id] = true;
+      element.setAttribute('aria-invalid', 'true');
+      const days = element.querySelector('[slot=days]');
+      const time = element.querySelector<HTMLElement>('nexus-time-picker');
+      const invalidDays = !validScheduleDays(schedule.days);
+      if (invalidDays) days?.setAttribute('aria-invalid', 'true');
+      if (!validScheduleTime(schedule.time)) time?.setAttribute('aria-invalid', 'true');
+      (invalidDays ? days?.querySelector('button') : time)?.focus();
+    };
+  };
+}
+
+function validScheduleTime(time: string): boolean {
+  return /^([01]\d|2[0-3]):[0-5]\d$/.test(time);
+}
+
+function validScheduleDays(days: readonly number[]): boolean {
+  return days.length > 0 && days.every(day => Number.isInteger(day) && day >= 0 && day <= 6) &&
+    new Set(days).size === days.length;
 }
 
 function scheduleRow(panel: Panel, schedule: CheckInSchedule, remove: () => void, expanded: boolean) {
@@ -254,14 +281,19 @@ function scheduleRow(panel: Panel, schedule: CheckInSchedule, remove: () => void
   const element = document.createElement('nexus-schedule-card') as UiElement<'nexus-schedule-card'>;
   element.itemId = schedule.id;
   element.expanded = expanded;
-  element.time = schedule.time;
+  let displayedTime = validScheduleTime(schedule.time) ? schedule.time : '';
+  element.time = displayedTime;
   element.weekdays = schedule.days;
   element.enabled = schedule.enabled;
   element.addEventListener('nexus-schedule-change', event => {
     const value = (event as CustomEvent<ScheduleChangeDetail>).detail;
     schedule.days = [...value.weekdays];
-    schedule.time = value.time;
+    if (value.time !== displayedTime) schedule.time = displayedTime = value.time;
     schedule.enabled = value.enabled;
+    const daysValid = validScheduleDays(schedule.days), timeValid = validScheduleTime(schedule.time);
+    if (daysValid) element.querySelector('[slot=days]')?.removeAttribute('aria-invalid');
+    if (timeValid) element.querySelector('nexus-time-picker')?.removeAttribute('aria-invalid');
+    if (daysValid && timeValid) element.removeAttribute('aria-invalid');
   }, { signal });
   element.addEventListener('nexus-action', event => {
     if ((event as CustomEvent<{ actionId: string }>).detail.actionId === 'remove') remove();

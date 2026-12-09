@@ -62,6 +62,7 @@ export async function openTajiduo(
     ],
     () => {
       value.value = values[loginMode()];
+      value.removeAttribute('aria-invalid');
       bindLocale(panel.t, modal.signal, value, 'aria-label', () => value.setAttribute('aria-label', valueLabel()));
       const caption = value.parentElement!.querySelector('span')!;
       bindLocale(panel.t, modal.signal, caption, 'textContent', () => { caption.textContent = valueLabel(); });
@@ -72,11 +73,27 @@ export async function openTajiduo(
   const loginMode = () => mode.value === 'password' ? 'password' : 'sms';
   const valueLabel = () => panel.t(loginMode() === 'sms' ? '短信验证码' : '密码');
   fieldHelp(child, mode, '通过官方账号接口登录。关闭登录窗口会清除本次输入。登录后请保存签到任务使凭据生效。', child.signal);
-  const phone = field(child, modal.body, '手机号', '', () => {}, 'tel');
+  const phone = field(child, modal.body, '手机号', '', () => phone.removeAttribute('aria-invalid'), 'tel');
   const codeGroup = document.createElement('div');
   codeGroup.className = 'checkin-login-code';
   modal.body.append(codeGroup);
-  const value = field(child, codeGroup, '短信验证码', '', value => { values[loginMode()] = value; }, 'password', valueLabel);
+  const value = field(child, codeGroup, '短信验证码', '', next => {
+    values[loginMode()] = next;
+    value.removeAttribute('aria-invalid');
+  }, 'password', valueLabel);
+  const showError = (field: HTMLElement, message: string) => {
+    field.setAttribute('aria-invalid', 'true');
+    field.focus();
+    status.show(message, 'danger');
+  };
+  const phoneError = () => /^[0-9]{11}$/.test(phone.value.trim()) ? undefined : '请输入 11 位数字的手机号';
+  const loginError = () => {
+    const raw = value.value;
+    if (loginMode() === 'sms')
+      return /^[0-9]{4,8}$/.test(raw) ? undefined : '请输入 4–8 位数字的短信验证码';
+    if (!raw.trim() || raw.length > 512 || /\p{Cc}/u.test(raw))
+      return '请输入不超过 512 个字符且不含控制字符的密码';
+  };
   const setBusy = (next?: 'send' | 'login') => {
     busy = next;
     (mode as UiElement<'nexus-select'>).toggleAttribute('inert', !!next);
@@ -91,6 +108,8 @@ export async function openTajiduo(
   };
   const send = button(child, codeGroup, '发送验证码', async () => {
     if (busy || loginMode() !== 'sms' || (sentAt !== null && Date.now() - sentAt < 60_000)) return;
+    const error = phoneError();
+    if (error) { showError(phone, error); return; }
     setBusy('send');
     try {
       await ports.sendTajiduoCode(prepared.operationId, phone.value.trim(), modal.signal);
@@ -118,6 +137,10 @@ export async function openTajiduo(
   button(child, modal.footer, '取消', () => modal.close('cancel'), child.signal);
   const submit = button(child, modal.footer, '登录', async () => {
     if (busy) return;
+    const numberError = phoneError(), valueError = loginError();
+    if (valueError) value.setAttribute('aria-invalid', 'true');
+    if (numberError) { showError(phone, numberError); return; }
+    if (valueError) { showError(value, valueError); return; }
     setBusy('login');
     try {
       const result = await ports.loginTajiduo(

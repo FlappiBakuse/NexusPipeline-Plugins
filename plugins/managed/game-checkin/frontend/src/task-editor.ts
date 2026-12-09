@@ -136,11 +136,10 @@ export async function openTaskEditor(
       owner.say('签到任务已被其他端修改，草稿已保留，请核对后重新编辑。', true);
       return;
     }
-    if (!validate(draft, state)) {
-      pages.showMissingGames();
-      return;
-    }
+    if (!pages.validate()) return;
     const command = structuredClone(draft);
+    command.name = command.name.trim();
+    command.remark = command.remark.trim();
     let secrets: Record<string, SecretAction> | undefined;
     retained.busy = true;
     update();
@@ -201,22 +200,9 @@ function taskEditorPages(panel: Panel, dialog: PluginModal, title: string, state
   const main = document.createElement('div'), details = document.createElement('div');
   main.className = details.className = 'checkin-editor-page';
   details.hidden = true;
-  const missing = document.createElement('p');
-  missing.id = 'checkin-games-error-' + editorId;
-  missing.className = 'checkin-game-error';
-  missing.hidden = true;
-  missing.setAttribute('role', 'alert');
-  bindLocale(panel.t, panel.signal, missing, 'textContent', () => {
-    missing.textContent = panel.t('请选择至少一个签到游戏');
-  });
-  taskBasicFields(panel, main, draft, () => { if (!draft.enabled) clearError(); });
-  const entryGroup = document.createElement('div');
-  entryGroup.className = 'checkin-game-entry-group';
-  main.append(entryGroup);
-  const entry = gameSettingsEntry(panel, entryGroup);
-  const description = entry.getAttribute('aria-describedby')!;
-  entryGroup.append(missing);
-  taskSchedules(panel, main, state, draft, scheduleBaseline, scheduleExpanded);
+  const { name, note } = taskBasicFields(panel, main, draft, () => { if (!draft.enabled) clearError(); });
+  const entry = gameSettingsEntry(panel, main);
+  const invalidSchedule = taskSchedules(panel, main, state, draft, scheduleBaseline, scheduleExpanded);
   const firstGame = taskGameFields(panel, details, state, draft, credentials, () => {
     if (hasGames(draft)) clearError();
   });
@@ -246,13 +232,13 @@ function taskEditorPages(panel: Panel, dialog: PluginModal, title: string, state
   bindLocale(panel.t, panel.signal, header, 'textContent', updateHeading);
 
   function clearError() {
-    missing.hidden = true;
-    entry.setAttribute('aria-describedby', description);
+    entry.removeAttribute('aria-invalid');
   }
 
   const focusPage = () => {
     dialog.element.scrollTop = inGames ? 0 : parentScroll;
-    (inGames ? (!missing.hidden && firstGame ? firstGame : returnButton) : entry).focus({ preventScroll: true });
+    const gameFocus = entry.getAttribute('aria-invalid') === 'true' ? firstGame : undefined;
+    (inGames ? gameFocus ?? returnButton : entry).focus({ preventScroll: true });
     restoreFocus = false;
   };
   const visibility = (value: boolean, leaving: boolean) => {
@@ -302,42 +288,31 @@ function taskEditorPages(panel: Panel, dialog: PluginModal, title: string, state
     openGames,
     showingGames: () => inGames,
     visibility,
-    showMissingGames() {
-      missing.hidden = false;
-      entry.setAttribute('aria-describedby', `${description} ${missing.id}`);
-      entry.focus();
+    validate() {
+      const invalid = (field: HTMLElement, message: string) => {
+        field.setAttribute('aria-invalid', 'true');
+        field.focus();
+        panel.say(message, true);
+        return false;
+      };
+      const taskName = draft.name.trim();
+      if (!taskName || taskName.length > 100)
+        return invalid(name, '请输入不超过 100 个字符的任务名称');
+      if (state.tasks.some(item => item.id !== draft.id && item.name.toLowerCase() === taskName.toLowerCase()))
+        return invalid(name, '签到任务名称已存在');
+      if (new TextEncoder().encode(draft.remark).length > 512)
+        return invalid(note, '备注不能超过 512 字节');
+      if (draft.enabled && !hasGames(draft))
+        return invalid(entry, '请选择至少一个签到游戏');
+      const focusSchedule = invalidSchedule();
+      if (!focusSchedule) return true;
+      focusSchedule();
+      panel.say('请检查计划时间和执行星期', true);
+      return false;
     }
   };
 }
 
 function hasGames(draft: TaskDraft): boolean {
   return Object.values(draft.games).some(games => games.length > 0);
-}
-
-function validate(draft: TaskDraft, state: CheckInState): boolean {
-  const name = draft.name.trim();
-  if (!name || name.length > 100) throw new Error('请输入不超过 100 个字符的任务名称');
-  if (
-    state.tasks.some(
-      (item) => item.id !== draft.id && item.name.toLocaleLowerCase() === name.toLocaleLowerCase()
-    )
-  )
-    throw new Error('签到任务名称已存在');
-  if (new TextEncoder().encode(draft.remark).length > 512) throw new Error('备注不能超过 512 字节');
-  if (draft.enabled && !hasGames(draft)) return false;
-  for (const schedule of draft.schedules) {
-    const parts = schedule.time.split(':').map(Number);
-    if (
-      !schedule.days.length ||
-      schedule.days.some((day) => !Number.isInteger(day) || day < 0 || day > 6) ||
-      new Set(schedule.days).size !== schedule.days.length ||
-      !/^\d{2}:\d{2}$/.test(schedule.time) ||
-      parts[0] >= 24 ||
-      parts[1] >= 60
-    )
-      throw new Error('请检查计划时间和执行星期');
-  }
-  draft.name = name;
-  draft.remark = draft.remark.trim();
-  return true;
 }

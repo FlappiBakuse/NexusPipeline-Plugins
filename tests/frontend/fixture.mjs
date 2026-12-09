@@ -467,6 +467,8 @@ await test('checkin repeated row updates release only their own locale listeners
 });
 
 if (extension === 'game-checkin') {
+  const { checkinEditorCases } = await import('./checkin-editor-cases.mjs');
+  await checkinEditorCases({ page, test });
   const { checkinLayoutCases } = await import('./checkin-layout-cases.mjs');
   await checkinLayoutCases({ page, test, hostRoot, reportRoot });
 }
