@@ -146,10 +146,23 @@ export function openActivitySettings(
         ')';
   }, modal.signal);
   const toast = surfaceToast(modal.footer, panel.t, modal.signal);
+  let businessInvalid = false;
+  interval.addEventListener('input', () => {
+    if (!businessInvalid) return;
+    businessInvalid = false;
+    interval.removeAttribute('aria-invalid');
+  }, { signal: modal.signal });
+  interval.addEventListener('nexus-change', () => {
+    businessInvalid = false;
+  }, { signal: modal.signal });
   function valid(): boolean {
     const seconds = interval.value;
     if (interval.getAttribute('aria-invalid') === 'true' || seconds === null ||
         !Number.isInteger(seconds) || seconds !== -1 && (seconds < 10 || seconds > 120)) {
+      if (interval.getAttribute('aria-invalid') !== 'true') {
+        businessInvalid = true;
+        interval.setAttribute('aria-invalid', 'true');
+      }
       toast.show('请输入 10–120 之间的整数，或 -1。', 'danger');
       return false;
     }

@@ -24,8 +24,33 @@ export async function activitySurfaceCases({page,test}) {
       await page.evaluate(() => window.fixture.dispose());
     }
   });
-
-
+  await test('activity rotation validates empty, business and native bounds before saving', async () => {
+    await mount();
+    await page.getByRole('button', { name: '活动设置', exact: true }).click();
+    const field = page.locator('nexus-number-input[aria-label="轮播频率（秒）"]');
+    const input = field.getByRole('spinbutton');
+    const save = page.locator('nexus-modal').getByRole('button', { name: '保存', exact: true });
+    for (const raw of ['', '0', '9', '121']) {
+      await input.fill(raw);
+      await save.click();
+      if (await field.getAttribute('aria-invalid') !== 'true' || await input.inputValue() !== raw ||
+          !await input.evaluate(element => element.getRootNode().activeElement === element))
+        throw Error('Rotation did not retain, mark and focus invalid input: ' + raw);
+      if (await page.evaluate(() => window.activityWrites) !== 0) throw Error('Invalid rotation was written');
+      await input.fill('45');
+      if (raw === '0' || raw === '9') {
+        if (await field.getAttribute('aria-invalid') === 'true') throw Error('Business error did not clear on edit');
+      }
+      await input.press('Tab');
+      if (await field.getAttribute('aria-invalid') === 'true') throw Error('Rotation error did not clear after correction');
+    }
+    await input.fill('-1');
+    await save.click();
+    await page.locator('nexus-modal').waitFor({ state: 'detached' });
+    if (!await page.evaluate(() => window.activityWrites === 1 && window.activityState.rotationSeconds === -1))
+      throw Error('The allowed -1 setting did not save');
+    await page.evaluate(() => window.fixture.dispose());
+  });
 
   async function mount(localZone=false) {
     await page.evaluate(async localZone=>{
