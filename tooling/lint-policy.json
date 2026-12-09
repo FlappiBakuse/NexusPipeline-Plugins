@@ -1,0 +1,23 @@
+{
+  "maxSqliteTables": 0,
+  "sqliteSchemaPath": null,
+  "sqliteCheckPaths": [],
+  "osHandlePaths": [],
+  "banPhysicalIdentity": true,
+  "maxLintAllows": 0,
+  "maxLintAllowsByRule": {
+    "LLM_NO_SILENT_CATCH": 0,
+    "PERF_SHA256_HOT_PATH_GUARD": 0,
+    "PERF_NO_BUSY_POLLING": 0,
+    "PERF_NO_WRITETHROUGH_OR_FSYNC": 0,
+    "PERF_NO_FRONTEND_POLLING": 0,
+    "PERF_NO_NAMED_MUTEX": 0,
+    "PERF_NO_SQLITE_UNSAFE_PRAGMA": 0
+  },
+  "allowPaths": {
+    "PERF_NO_WRITETHROUGH_OR_FSYNC": [],
+    "PERF_NO_FRONTEND_POLLING": [],
+    "PERF_NO_NAMED_MUTEX": [],
+    "PERF_NO_SQLITE_UNSAFE_PRAGMA": []
+  }
+}
