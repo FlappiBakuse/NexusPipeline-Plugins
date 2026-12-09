@@ -305,7 +305,7 @@ def select_changes(root, cursor, commit, paths, current, prior):
         if path.startswith("plugins/managed/frontend-ui/"):
             selected = [artifact for artifact, item in current.items() if item["frontend"]]
         elif path.startswith("adapter-runtime/"):
-            selected = [artifact for artifact, item in current.items() if item["kind"] == "specialized" or item["extensionId"] == "maa-framework"]
+            selected = [artifact for artifact, item in current.items() if item["specialized"]]
         elif any(path.startswith(item["path"] + "/") for item in prior.values()):
             selected = []
         else:
