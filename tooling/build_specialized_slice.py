@@ -3,6 +3,7 @@ import argparse
 from datetime import datetime, timezone
 import json
 from pathlib import Path
+from build_inputs import plugin_manifests
 import subprocess
 import time
 from sdk_inputs import verified_sdk
@@ -12,12 +13,14 @@ from localization import project_metadata, write_locales
 
 
 def main():
+    root = Path(__file__).resolve().parent.parent
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--extension", choices=["baah", "bettergi", "maaend", "maas", "march7th", "oknte", "okww", "zzzonedragon"], required=True)
+    parser.add_argument("--extension", choices=[value["extensionId"] for folder, value in plugin_manifests(root)
+                                              if folder.parent.name == "specialized"], required=True)
     parser.add_argument("--sdk-receipt", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    return build(Path(__file__).resolve().parent.parent, args, source=None, sdk_input=None)[0]
+    return build(root, args, source=None, sdk_input=None)[0]
 
 
 def build(root, args, *, source, sdk_input):

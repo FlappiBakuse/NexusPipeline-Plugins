@@ -116,9 +116,8 @@ def build_batch(root, output, sdk_receipt, selected, jobs, git_commit, maa_archi
         return dict(receipt=str(receipt), reused=bool(data.get("reusedCompilation")))
 
     def native_build(name, log):
-        if name != "maa-framework":
-            raise ValueError("Native producer is not registered")
-        receipt = maa_runtime(consumer, output / "native" / name, offline_archive=maa_archive, release=release)
+        plugin = consumer / "plugins" / values[name]["kind"] / name
+        receipt = maa_runtime(plugin, output / "native" / name, offline_archive=maa_archive, release=release)
         log.write_text(str(receipt) + "\n", encoding="utf-8")
         return dict(receipt=str(receipt))
 

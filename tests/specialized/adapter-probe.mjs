@@ -4,6 +4,16 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 
+export function discoverAdapters(root) {
+  return ['managed', 'specialized'].flatMap(kind => {
+    const directory = path.join(root, 'plugins', kind);
+    return fs.readdirSync(directory, { withFileTypes: true }).filter(entry => entry.isDirectory())
+      .map(entry => path.join(directory, entry.name, 'extension.json'))
+      .filter(file => fs.existsSync(file)).map(file => JSON.parse(fs.readFileSync(file)))
+      .filter(manifest => manifest.specialized);
+  });
+}
+
 export function assembleProbe(root, extensionId, output) {
   const result = spawnSync(process.env.NEXUS_TEST_PYTHON_EXE || 'python',
     ['-B', path.join(root, 'tests/specialized/assemble.py'), root, extensionId, output],

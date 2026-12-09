@@ -5,6 +5,16 @@ import { createRequire } from 'node:module';
 
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 
+export function frontendExtensions(root) {
+  const plugins = path.join(root, 'plugins/managed');
+  return fs.readdirSync(plugins, { withFileTypes: true }).filter(entry => entry.isDirectory())
+    .map(entry => path.join(plugins, entry.name, 'extension.json'))
+    .filter(file => fs.existsSync(file))
+    .map(file => JSON.parse(fs.readFileSync(file)))
+    .filter(manifest => manifest.frontend)
+    .map(manifest => manifest.extensionId).sort();
+}
+
 export function compilerContext(workRoot) {
   const modules = path.join(workRoot, 'node_modules');
   const records = [];

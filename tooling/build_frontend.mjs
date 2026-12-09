@@ -3,12 +3,12 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { compilerContext, moduleInputs, previousBuild } from './frontend_inputs.mjs';
+import { compilerContext, frontendExtensions, moduleInputs, previousBuild } from './frontend_inputs.mjs';
 import { ordinaryPath, externalDirectory, disjointDirectories } from './artifact_paths.mjs';
 
 const repository = ordinaryPath(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'));
 const started = Date.now();
-const allNames = ['custom-wallpaper', 'game-activities', 'game-checkin', 'maa-framework'];
+const allNames = frontendExtensions(repository);
 const requestedNames = process.argv.flatMap((item, index) => item === '--extension' ? [process.argv[index + 1]] : []);
 if (new Set(requestedNames).size !== requestedNames.length || requestedNames.some(name => !allNames.includes(name))) throw new Error('Unknown or repeated extension');
 let names = requestedNames.length ? [...requestedNames] : allNames;

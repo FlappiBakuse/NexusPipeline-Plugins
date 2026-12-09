@@ -21,8 +21,6 @@ def ordinary(path):
 
 
 def runtime_members(manifest, pin_path, receipt_path, *, production):
-    if manifest["extensionId"] != "maa-framework":
-        raise ValueError("Maa runtime cannot be added to another extension")
     pin_path, receipt_path = ordinary(pin_path), ordinary(receipt_path)
     pin_bytes, receipt_bytes = pin_path.read_bytes(), receipt_path.read_bytes()
     pin, receipt = json.loads(pin_bytes), json.loads(receipt_bytes)

@@ -6,6 +6,7 @@ import crypto from 'node:crypto';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { frontendExtensions } from '../../tooling/frontend_inputs.mjs';
 
 const repository = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const startedAt = Date.now();
@@ -18,9 +19,7 @@ const reportRoot = options.get('--report');
 const extension = options.get('--extension');
 const scenario = options.get('--scenario');
 const browserExecutable = options.get('--browser');
-const owners = { 'custom-wallpaper': 'wallpaper', 'game-activities': 'activities',
-  'game-checkin': 'checkin', 'maa-framework': 'maa' };
-if (!Object.hasOwn(owners, extension) || !scenario || !path.isAbsolute(browserExecutable || '') ||
+if (!frontendExtensions(repository).includes(extension) || !scenario || !path.isAbsolute(browserExecutable || '') ||
     !fs.statSync(browserExecutable).isFile()) throw new Error('Explicit --extension, --scenario and --browser required');
 if (![hostRoot, workRoot, bundles, reportRoot].every(value => value && path.isAbsolute(value)))
   throw new Error('Pass absolute --host-root, --work-root, --bundles and --report paths');

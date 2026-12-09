@@ -27,8 +27,7 @@ def download(url, target, digest, size):
     return target, data
 
 
-def maa_runtime(plugins, output, *, offline_archive, release):
-    plugin = plugins / "plugins/managed/maa-framework"
+def maa_runtime(plugin, output, *, offline_archive, release):
     pin = json.loads((plugin / "runtime.release.json").read_bytes())
     url = "https://github.com/" + pin["repository"] + "/releases/download/" + pin["tag"] + "/" + pin["assetName"]
     local = ordinary_path(offline_archive).resolve(strict=True) if offline_archive is not None else None

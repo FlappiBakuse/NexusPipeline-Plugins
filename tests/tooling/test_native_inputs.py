@@ -17,8 +17,7 @@ from maa_runtime_package import REQUIRED, runtime_members
 
 class NativeInputTests(unittest.TestCase):
     def test_production_requires_official_metadata_even_with_identical_archive(self):
-        root, output, _, asset = self.prepare(["bin/" + name for name in sorted(REQUIRED)])
-        plugin = root / "plugins/managed/maa-framework"
+        plugin, output, _, asset = self.prepare(["bin/" + name for name in sorted(REQUIRED)])
         pin_path = plugin / "runtime.release.json"
         pin = json.loads(pin_path.read_bytes())
         pin["repository"] = "MaaXYZ/MaaFramework"
@@ -27,7 +26,7 @@ class NativeInputTests(unittest.TestCase):
         manifest = {"extensionId": "maa-framework",
                     "managed": {"nativeLibraries": ["runtime/win-x64/" + name for name in sorted(REQUIRED)]}}
         (plugin / "extension.json").write_text(json.dumps(manifest), encoding="utf-8")
-        receipt = self.invoke(root, output, asset)
+        receipt = self.invoke(plugin, output, asset)
         qualified, _ = runtime_members(manifest, pin_path, receipt, production=True)
         saved = json.loads(receipt.read_bytes())
         saved["assetMetadataOrigin"] = "pinned-offline-archive"
@@ -40,7 +39,7 @@ class NativeInputTests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         root = Path(temporary.name)
-        plugin = root / "plugins/managed/maa-framework"
+        plugin = root / "plugins/managed/native-fixture"
         plugin.mkdir(parents=True)
         output = root / "output"
         output.mkdir()
@@ -55,7 +54,7 @@ class NativeInputTests(unittest.TestCase):
         (plugin / "extension.json").write_text(json.dumps({"managed": {"nativeLibraries": ["runtime/win-x64/MaaFramework.dll"]}}), encoding="utf-8")
         asset = dict(id=7, name=archive.name, size=archive.stat().st_size, digest="sha256:" + digest,
                      browser_download_url="https://github.com/fixture/maa/releases/download/v1/runtime.zip")
-        return root, output, archive, asset
+        return plugin, output, archive, asset
 
     def invoke(self, root, output, asset):
         with patch.object(native_inputs.urllib.request, "urlopen", return_value=io.BytesIO(json.dumps(asset).encode())):

@@ -1,15 +1,16 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import { frontendExtensions } from './frontend_inputs.mjs';
 
 const options = new Map();
 for (let index = 2; index < process.argv.length; index += 2) options.set(process.argv[index], process.argv[index + 1]);
 const root = options.get('--root'), modules = options.get('--modules');
 const selected = process.argv.flatMap((item, index) => item === '--extension' ? [process.argv[index + 1]] : []);
-const allowed = ['custom-wallpaper', 'game-activities', 'game-checkin', 'maa-framework'];
-if (new Set(selected).size !== selected.length || selected.some(name => !allowed.includes(name))) throw Error('Invalid frontend selection');
 if (!root || !modules || !path.isAbsolute(root) || !path.isAbsolute(modules))
   throw Error('Pass absolute --root and --modules paths');
+const allowed = frontendExtensions(root);
+if (new Set(selected).size !== selected.length || selected.some(name => !allowed.includes(name))) throw Error('Invalid frontend selection');
 const ts = createRequire(path.join(modules, 'package.json'))('typescript');
 if (ts.version !== '5.9.3') throw Error('Frontend syntax check requires the locked TypeScript compiler');
 let files = 0;

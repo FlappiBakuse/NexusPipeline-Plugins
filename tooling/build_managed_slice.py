@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path, PurePosixPath
+from build_inputs import plugin_manifests
 import subprocess
 import time
 from source_snapshot import snapshot, sha, encode, external_directory
@@ -65,14 +66,15 @@ def build_worker(plugin, manifest, output, packages, package_path, env, run, dot
 
 
 def main():
+    root = Path(__file__).resolve().parent.parent
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--extension", choices=["custom-wallpaper", "emulator-support", "game-activities",
-                                              "maa-framework", "game-checkin"], required=True)
+    parser.add_argument("--extension", choices=[value["extensionId"] for folder, value in plugin_manifests(root)
+                                              if folder.parent.name == "managed"], required=True)
     parser.add_argument("--sdk-receipt", type=Path, required=True)
     parser.add_argument("--jobs", type=int, default=min(os.cpu_count() or 2, 4))
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    return build(Path(__file__).resolve().parent.parent, args, source=None, sdk_input=None)[0]
+    return build(root, args, source=None, sdk_input=None)[0]
 
 
 def build(root, args, *, source, sdk_input):

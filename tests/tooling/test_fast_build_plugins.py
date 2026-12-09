@@ -5,6 +5,7 @@ import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tooling"))
@@ -27,10 +28,89 @@ class FastPluginPayloadTests(unittest.TestCase):
 
     def publish(self, members):
         payload = self.context.payload
-        owned = fast.payload_ownership(payload, self.declared, self.identity)
+        owned = fast.payload_ownership(payload)
         compiled = [(name, {}, {"manifest.json": fast.encode({"id": name}), **members}, {"seconds": 0})
                     for name in self.declared]
-        fast.publish_payload(payload, compiled, {}, owned, self.identity)
+        fast.publish_payload(payload, compiled, owned, self.identity)
+
+    def test_stable_build_add_remove_repeat_and_change_contract(self):
+        context = self.context
+        context.sdk.write_bytes(b"SDK")
+        fingerprint = context.host / "contracts/fingerprint.json"
+        payload = context.payload
+        definition = dict(kind="specialized", frontend=False)
+        lock = json.loads((ROOT / "contracts/sdk-source-lock.json").read_bytes())
+        read = fast.read
+
+        def mock_read(path):
+            return lock if path == ROOT / "contracts/sdk-source-lock.json" else read(path)
+
+        def compile_plugin(item, _, identity, frontend, previous):
+            name = item[0]
+            files = {"manifest.json": fast.encode(identity), "nested/entry.js": name.encode()}
+            return name, {}, files, {"seconds": 0}
+
+        declared = {}
+        with (patch.object(fast, "declarations", return_value=declared),
+              patch.object(fast, "frontends", return_value=({}, 0, 0)),
+              patch.object(fast, "stage_plugin", side_effect=compile_plugin),
+              patch.object(fast, "read", side_effect=mock_read)):
+            for change, names in (("initial", {"retire", "stay"}), ("add", {"retire", "stay", "new"}),
+                                  ("remove", {"stay", "new"}), ("repeat", {"stay", "new"}),
+                                  ("fingerprint", {"stay", "new"})):
+                with self.subTest(change=change):
+                    declared.clear()
+                    declared.update(dict.fromkeys(names, definition))
+                    if change == "fingerprint":
+                        self.identity["contractFingerprint"] = "b" * 64
+                        lock.update(self.identity)
+                        fingerprint.write_bytes(fast.encode(self.identity))
+                    fast.build(context)
+                    index = read(payload / "index.json")
+                    state = read(context.output / "state.json")
+                    report = read(context.output / "summary.json")
+                    self.assertEqual(self.identity, {key: index[key] for key in self.identity})
+                    self.assertEqual(names, set(fast.payload_ownership(payload)))
+                    self.assertEqual(names, set(state["plugins"]))
+                    self.assertEqual(names, set(report["plugins"]))
+                    self.assertEqual("PASS", report["status"])
+                    expected = {"index.json"} | {name + "/" + member for name in names
+                                                  for member in ("manifest.json", "nested/entry.js")}
+                    self.assertEqual(expected, {p.relative_to(payload).as_posix() for p in payload.rglob("*") if p.is_file()})
+                    for row in index["extensions"]:
+                        for member in row["members"]:
+                            data = (payload / row["extensionId"] / member["path"]).read_bytes()
+                            self.assertEqual((len(data), fast.sha(data)), (member["sizeBytes"], member["sha256"]))
+                    if change in {"remove", "repeat", "fingerprint"}:
+                        self.assertFalse((payload / "retire").exists())
+
+    def test_retirement_preserves_unknown_files_and_the_old_index(self):
+        self.publish({"nested/entry.js": b"old"})
+        root = self.context.payload
+        index = (root / "index.json").read_bytes()
+        name = next(iter(self.declared))
+        extra = root / name / "nested/user.txt"
+        extra.write_bytes(b"user")
+        del self.declared[name]
+        with self.assertRaisesRegex(ValueError, "unowned path"):
+            self.publish({"new.js": b"new"})
+        self.assertEqual(b"user", extra.read_bytes())
+        self.assertEqual(index, (root / "index.json").read_bytes())
+
+    def test_failed_index_publish_restores_the_previous_payload(self):
+        self.publish({"nested/entry.js": b"old"})
+        root = self.context.payload
+        before = {path.relative_to(root): path.read_bytes() for path in root.rglob("*") if path.is_file()}
+        prior = next(iter(self.declared))
+        del self.declared[prior]
+        self.declared["new"] = {}
+        with patch.object(fast, "publish", side_effect=OSError("index unavailable")):
+            with self.assertRaisesRegex(OSError, "index unavailable"):
+                self.publish({"nested/entry.js": b"new", "added.js": b"new"})
+        self.assertEqual(before, {path.relative_to(root): path.read_bytes() for path in root.rglob("*") if path.is_file()})
+        self.assertFalse((root / "new").exists())
+        self.publish({"nested/entry.js": b"new", "added.js": b"new"})
+        self.assertEqual(set(self.declared), set(fast.payload_ownership(root)))
 
     def assert_refuses_unowned(self, user_file):
         user_file.parent.mkdir(parents=True, exist_ok=True)

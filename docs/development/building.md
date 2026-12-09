@@ -53,7 +53,9 @@ python -B tooling/build_specialized_slice.py --extension baah --sdk-receipt <同
 node tooling/build_frontend.mjs --sdk-root <同源Host根> --work-root <仓外依赖根> --output <仓外bundle根> --extension custom-wallpaper
 ```
 
-`--extension` 可重复传入；省略则构建全部四个前端模块。若共享代码发生变更，在存在旧回执时工具会自动扩大消费者范围，请核对并记录输出的 `selectedExtensions`。该入口一次串联语法检查、类型检查与打包，构建依赖准备在 `work-root` 中。
+`--extension` 可重复传入；省略则构建所有声明 `frontend` 的托管插件。若共享代码发生变更，在存在旧回执时工具会自动扩大消费者范围，请核对并记录输出的 `selectedExtensions`。该入口一次串联语法检查、类型检查与打包，构建依赖准备在 `work-root` 中。
+
+Fast 插件槽根据上次索引核对现有文件，按本轮声明增量更新，清理已退役插件的受管文件。遇到未知路径或受管文件内容变化时保留现有数据并中止。新索引记录本轮插件集合与 SDK 指纹。
 
 ## 插件包
 

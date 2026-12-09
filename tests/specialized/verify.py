@@ -6,7 +6,12 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import time
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'tooling'))
+from build_inputs import plugin_manifests
 
 
 def digest(path):
@@ -30,7 +35,8 @@ def read_report(path):
 
 
 def verify_component(repo, args, run, native_path):
-    plugin = repo / 'plugins' / ('managed' if args.extension == 'maa-framework' else 'specialized') / args.extension
+    plugin = next(folder for folder, manifest in plugin_manifests(repo)
+                  if manifest['extensionId'] == args.extension and manifest.get('specialized'))
     interpreter = args.host_root / 'src/platform/Extensions/BoundedTaskScript.cs'
     scripts = repo / 'tests/specialized'
     probe = scripts / 'bettergi/NativeProbe.csproj'
@@ -134,11 +140,12 @@ def verify_component(repo, args, run, native_path):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--extension', choices=['baah', 'march7th', 'oknte', 'okww', 'zzzonedragon', 'maaend', 'maas', 'maa-framework'], required=True)
+    parser.add_argument('--extension', choices=[manifest['extensionId'] for _, manifest in plugin_manifests(ROOT)
+                                              if manifest.get('specialized')], required=True)
     for name in ['host-root', 'jint-assembly', 'acornima-assembly', 'output', 'work-root']:
         parser.add_argument('--' + name, type=Path, required=True)
     args = parser.parse_args()
-    repo = Path(__file__).resolve().parents[2]
+    repo = ROOT
     for path in [args.output, args.work_root]:
         if not path.is_absolute() or path.resolve().is_relative_to(repo):
             raise ValueError('Explicit external work and report roots required')

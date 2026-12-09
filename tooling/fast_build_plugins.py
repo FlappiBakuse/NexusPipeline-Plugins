@@ -1,14 +1,17 @@
-"""Compile and stage the 13 source plugins for the local fast Host."""
+"""Compile and stage the declared source plugins for the local fast Host."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
 from hashlib import file_digest
 import json
 import os
 from pathlib import Path, PurePosixPath
 import re
 import subprocess
+from tempfile import TemporaryDirectory
 from time import monotonic
 
+from artifact_lock import artifact_lock
 from build_inputs import declarations
 from generate_adapter import assemble_adapter
 from localization import locale_members, project_metadata, read_locales
@@ -86,24 +89,26 @@ def verify_plugin_inventory(directory, owned):
             raise ValueError("Fast plugin payload contains an unowned path: " + str(path))
 
 
-def payload_ownership(directory, declared, identity):
+def payload_ownership(directory):
     if not directory.exists() or (directory.is_dir() and not any(directory.iterdir())):
         return {}
     if not directory.is_dir():
         raise ValueError("Fast plugin payload requires an owned directory: " + str(directory))
     index = read(directory / "index.json")
-    if (not isinstance(index, dict) or index.keys() != {"format", "version", *identity, "extensions"} or
+    if (not isinstance(index, dict) or
+            index.keys() != {"format", "version", "sdkVersion", "contractFingerprint", "extensions"} or
             index["format"] != "nexus.fast.plugins" or type(index["version"]) is not int or index["version"] != 1 or
-            any(index[key] != value for key, value in identity.items()) or not isinstance(index["extensions"], list)):
+            not isinstance(index["sdkVersion"], str) or not index["sdkVersion"] or
+            not isinstance(index["contractFingerprint"], str) or not re.fullmatch(r"[0-9a-f]{64}", index["contractFingerprint"]) or
+            not isinstance(index["extensions"], list)):
         raise ValueError("Nonempty fast plugin payload requires a valid ownership index: " + str(directory))
     owned = {}
     for row in index["extensions"]:
         name = row.get("extensionId") if isinstance(row, dict) else None
-        if not isinstance(name, str) or name not in declared or name in owned:
+        if not isinstance(name, str) or not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", name) or name in owned:
             raise ValueError("Invalid fast plugin ownership extension")
         owned[name] = index_members(row)
-    if set(owned) != set(declared):
-        raise ValueError("Fast plugin ownership index differs from the extension inventory")
+    member_directories(owned)
     for path in directory.iterdir():
         ordinary_path(path)
         if path.name == "index.json":
@@ -129,9 +134,9 @@ def sync_plan(directory, files, owned):
         path = ordinary_path(directory / name)
         content = files.get(name)
         if path.exists():
+            verify_owned_bytes(path, owned.get(name))
             if name in owned and content is not None and unchanged(path, content):
                 continue
-            verify_owned_bytes(path, owned.get(name))
         if content is None:
             remove.append(path)
         else:
@@ -150,16 +155,30 @@ def sync(directory, remove, writes):
         replace_file(directory / name, source)
 
 
-def member_records(directory, files, prior):
-    before = {item["path"]: item for item in prior}
+def preserve_changes(directory, plans, backups, rollback):
+    for name, (remove, writes) in plans.items():
+        for path in [*remove, *(directory / name / item for item in writes)]:
+            if path.exists():
+                backup = backups / path.relative_to(directory)
+                backup.parent.mkdir(parents=True, exist_ok=True)
+                os.link(path, backup)
+                rollback.callback(restore, path, backup)
+            elif path.relative_to(directory / name).as_posix() in writes:
+                rollback.callback(sync, directory, [path], {})
+
+
+def restore(path, backup):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    backup.replace(path)
+
+
+def member_records(directory, files, owned, writes):
     result = []
     for name in sorted(files):
         path = ordinary_path(directory / name)
         info = path.stat()
-        record = before.get(name)
-        if record is None or (record["sizeBytes"], record["mtimeNs"]) != (info.st_size, info.st_mtime_ns):
-            record = dict(path=name, sizeBytes=info.st_size, sha256=sha(path.read_bytes()), mtimeNs=info.st_mtime_ns)
-        result.append(record)
+        digest = sha(path.read_bytes()) if name in writes else owned[name]["sha256"]
+        result.append(dict(path=name, sizeBytes=info.st_size, sha256=digest, mtimeNs=info.st_mtime_ns))
     return result
 
 
@@ -227,7 +246,7 @@ def native(plugin, value, context):
     receipt = read(receipt_path)
     declared = value["managed"]["nativeLibraries"]
     if receipt is None or any(not (directory / "runtime/bin" / Path(name).name).is_file() for name in declared):
-        receipt = read(maa_runtime(context.root, directory, offline_archive=context.maa_archive, release=False))
+        receipt = read(maa_runtime(plugin, directory, offline_archive=context.maa_archive, release=False))
     originals = {item["path"]: item for item in receipt["files"]}
     files = {name: directory / "runtime/bin" / Path(name).name for name in declared}
     lock = [dict(name=Path(name).name, sizeBytes=originals["bin/" + Path(name).name]["sizeBytes"],
@@ -297,27 +316,48 @@ def stage_plugin(item, context, identity, frontend_keys, previous):
     return name, state, files, dict(seconds=monotonic() - started, managedBuild=managed_status, adapter=adapter_status)
 
 
-def publish_payload(directory, compiled, previous, owned, identity):
+def publish_payload(directory, compiled, owned, identity):
+    current = {name for name, _, _, _ in compiled}
+    member_directories(current)
+    retired = sorted(owned.keys() - current)
     plans = {name: sync_plan(directory / name, files, owned.get(name, {})) for name, _, files, _ in compiled}
+    retirement = {name: sync_plan(directory / name, {}, owned[name]) for name in retired}
+    with TemporaryDirectory(dir=directory.parent, prefix=".fast-plugins-") as backups, ExitStack() as rollback:
+        preserve_changes(directory, plans | retirement, Path(backups), rollback)
+        apply_payload(directory, compiled, owned, identity, plans, retirement)
+        rollback.pop_all()
+
+
+def apply_payload(directory, compiled, owned, identity, plans, retirement):
     entries = []
     for name, state, files, report in compiled:
         started = monotonic()
         target = directory / name
         sync(target, *plans[name])
-        state["members"] = member_records(target, files, previous.get(name, {}).get("members", []))
+        state["members"] = member_records(target, files, owned.get(name, {}), plans[name][1])
         members = [{key: value for key, value in record.items() if key != "mtimeNs"} for record in state["members"]]
         entries.append(dict(extensionId=name, members=members))
         report["seconds"] += monotonic() - started
+    for name in retirement:
+        target = directory / name
+        sync(target, *retirement[name])
+        if target.is_dir():
+            target.rmdir()
     publish(directory / "index.json", encode(dict(format="nexus.fast.plugins", version=1, **identity, extensions=entries)))
 
 
 def build(context):
-    started = monotonic()
     context.root = Path(__file__).resolve().parents[1]
     context.output = external_directory(context.root, context.output)
     context.payload = external_directory(context.root, context.payload)
     if context.output.is_relative_to(context.payload) or context.payload.is_relative_to(context.output):
         raise ValueError("Fast plugin build and payload directories must be disjoint")
+    with artifact_lock(context.output), artifact_lock(context.payload):
+        build_slot(context)
+
+
+def build_slot(context):
+    started = monotonic()
     fingerprint = read(context.host / "contracts/fingerprint.json")
     identity = {key: fingerprint[key] for key in ("sdkVersion", "contractFingerprint")}
     sdk_lock = read(context.root / "contracts/sdk-source-lock.json")
@@ -325,9 +365,7 @@ def build(context):
         raise ValueError("Fast plugin SDK fingerprint differs from its source lock")
     declared = declarations(context.root)
     front = [name for name, info in declared.items() if info["frontend"]]
-    if len(declared) != 13 or len(front) != 4 or sum(item["kind"] == "managed" for item in declared.values()) != 5:
-        raise ValueError("Fast plugin inventory must contain 5 managed, 8 specialized and 4 frontends")
-    owned = payload_ownership(context.payload, declared, identity)
+    owned = payload_ownership(context.payload)
     context.sdk_stamp = stamp(context.sdk)
     publish(context.output / "fast-sdk.targets", b"""<Project>
   <ItemGroup>
@@ -344,9 +382,9 @@ def build(context):
     with ThreadPoolExecutor(max_workers=context.jobs) as pool:
         rows = list(pool.map(lambda item: stage_plugin(item, context, identity, frontend, previous.get("plugins", {})),
                              sorted(declared.items())))
-    if payload_ownership(context.payload, declared, identity) != owned:
+    if payload_ownership(context.payload) != owned:
         raise ValueError("Fast plugin payload ownership changed during compilation")
-    publish_payload(context.payload, rows, previous.get("plugins", {}), owned, identity)
+    publish_payload(context.payload, rows, owned, identity)
     publish(state_path, encode(dict(frontend=frontend, plugins={row[0]: row[1] for row in rows})))
     publish(context.output / "summary.json", encode(dict(status="PASS", wallSeconds=monotonic() - started,
         frontend=dict(seconds=frontend_time, bundleSeconds=bundle_seconds, bundlesBuilt=rebuilt),
