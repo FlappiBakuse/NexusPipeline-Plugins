@@ -3,11 +3,11 @@ import { leaveCheckinSettings } from './checkin-editor-cases.mjs';
 
 export async function checkinLayoutCases({ page, test, hostRoot, reportRoot }) {
 
-  await test('checkin edit breadcrumb fits at narrow and wide modal sizes', async () => {
+  await test('checkin editor switches pages in the same modal at narrow and wide sizes', async () => {
     const viewport = page.viewportSize();
     const styles = [];
     try {
-      for (const file of ['styles/theme.css', 'styles/workspace.css'])
+      for (const file of ['styles/theme.css', 'styles/painted-controls.css', 'styles/workspace.css'])
         styles.push(await page.addStyleTag({ path: path.join(hostRoot, 'apps/web/src', file) }));
       await page.evaluate(async () => {
         const task = { id: 'fixture', name: 'Fixture', remark: '', enabled: true, games: { cn: ['game'] },
@@ -22,6 +22,7 @@ export async function checkinLayoutCases({ page, test, hostRoot, reportRoot }) {
       await page.setViewportSize({ width: 360, height: 460 });
       await page.getByRole('button', { name: 'Edit check-in', exact: true }).click();
       const editor = page.locator('.checkin-editor');
+      const shell = await editor.elementHandle();
       const entry = editor.getByRole('button', { name: 'Automatic game check-in', exact: true });
       await entry.focus();
       const parentScroll = await editor.evaluate(element => {
@@ -30,41 +31,73 @@ export async function checkinLayoutCases({ page, test, hostRoot, reportRoot }) {
       });
       if (parentScroll !== 48) throw Error('The test viewport did not produce a scrollable parent editor');
       await page.keyboard.press('Enter');
-      const dialog = page.getByRole('dialog', { name: 'Automatic game check-in', exact: true });
+      const title = 'Edit check-in task · Automatic game check-in';
+      const dialog = page.getByRole('dialog', { name: title, exact: true });
       await dialog.waitFor();
-      const ancestor = editor.getByRole('link', { name: 'Edit check-in task', exact: true });
-      const current = editor.getByRole('heading', { name: 'Automatic game check-in', exact: true });
-      if (!await current.evaluate(element => document.activeElement === element)) throw Error('The current page title did not receive keyboard focus');
+      const back = editor.getByRole('button', { name: 'Back', exact: true });
+      const current = editor.getByRole('heading', { name: title, exact: true });
+      if (!await back.evaluate(element => document.activeElement === element))
+        throw Error('Opening the game settings did not focus the header return button');
+      await back.evaluate(button => {
+        const reference = document.createElement('button');
+        button.after(reference);
+        const actual = getComputedStyle(button);
+        const expected = getComputedStyle(reference);
+        for (const property of ['min-height', 'padding', 'border', 'border-radius', 'color',
+          'background-color', 'box-shadow', 'font', 'transition']) {
+          if (actual.getPropertyValue(property) !== expected.getPropertyValue(property))
+            throw Error(`Check-in return button differs from the Host button style for ${property}`);
+        }
+        reference.remove();
+        if (actual.gap !== '12px') throw Error('Check-in return button must use the Host step heading gap');
+      });
       await page.keyboard.press('Tab');
-      if (!await ancestor.evaluate(element => document.activeElement === element)) throw Error('The ancestor link was skipped in keyboard navigation');
+      if (!await dialog.getByRole('button', { name: 'Close', exact: true }).evaluate(
+        button => button.getRootNode().activeElement === button
+      )) throw Error('Tab from the return button must reach the close button');
+      await page.keyboard.press('Shift+Tab');
       await page.emulateMedia({ forcedColors: 'active' });
-      const ring = await ancestor.evaluate(element => getComputedStyle(element).outlineWidth);
-      if (ring !== '2px') throw Error('Forced colors hid the ancestor focus ring');
+      const ring = await back.evaluate(element => getComputedStyle(element).outlineWidth);
+      if (ring !== '2px') throw Error('Forced colors hid the return focus ring');
       await page.emulateMedia({ forcedColors: 'none' });
       for (const width of [360, 768, 1280]) {
-        await page.setViewportSize({ width, height: 460 });
-        const [title, close, modal] = await Promise.all([current.boundingBox(),
+        await page.setViewportSize({ width, height: 800 });
+        const [heading, close, modal] = await Promise.all([current.boundingBox(),
           dialog.getByRole('button', { name: 'Close', exact: true }).boundingBox(), dialog.boundingBox()]);
-        if (!title || !close || !modal || title.x < modal.x - 1 || title.x + title.width > close.x + 1
-          || modal.x + modal.width > width + 1) throw Error(`The edit breadcrumb overflows at ${width}px`);
-        await page.screenshot({ path: path.join(reportRoot, `checkin-details-${width}.png`), fullPage: true, animations: 'disabled' });
+        const extent = await page.evaluate(() => document.documentElement.scrollWidth);
+        if (!heading || !close || !modal || heading.x < modal.x - 1 || heading.x + heading.width > close.x + 1
+          || modal.x + modal.width > width + 1 || extent > width)
+          throw Error(`The editor heading or page overflows at ${width}px`);
+        if (width === 1280) {
+          await page.evaluate(() => window.fixture.setLocale('zh-CN'));
+          await page.getByRole('dialog', { name: '编辑签到任务 · 游戏自动签到', exact: true }).waitFor();
+        }
+        await page.screenshot({ path: path.join(reportRoot, `checkin-details-${width}.png`), animations: 'disabled' });
       }
       await page.setViewportSize({ width: 360, height: 460 });
-      await page.evaluate(() => window.fixture.setLocale('zh-CN'));
-      await leaveCheckinSettings(page);
+      await page.getByRole('dialog', { name: '编辑签到任务 · 游戏自动签到', exact: true }).waitFor();
+      await editor.getByRole('button', { name: '返回', exact: true }).press('Enter');
       const restoredEntry = editor.getByRole('button', { name: '游戏自动签到', exact: true });
       await restoredEntry.waitFor();
       if (!await restoredEntry.evaluate(element => document.activeElement === element)
         || await editor.evaluate(element => element.scrollTop) !== parentScroll) throw Error('Return did not restore the parent entry and scroll position');
+      if (!await editor.evaluate((element, original) => element === original && element.open, shell))
+        throw Error('Page navigation replaced or closed the editor modal');
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await restoredEntry.press('Enter');
+      const games = editor.locator('.checkin-editor-page:visible');
+      if (await games.evaluate(element => getComputedStyle(element).animationName) !== 'none')
+        throw Error('Reduced motion must disable the slide');
+      await leaveCheckinSettings(page);
     } finally {
       await Promise.all(styles.map(style => style.evaluate(element => element.remove())));
-      await page.emulateMedia({ forcedColors: 'none' });
+      await page.emulateMedia({ forcedColors: 'none', reducedMotion: 'no-preference' });
       await page.setViewportSize(viewport);
     }
   });
 
   await test('checkin responsive task cards and grid reorder', async () => {
-    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.setViewportSize({ width: 1280, height: 800 });
     await page.evaluate(async () => {
       const platforms = [{ id: 'cn', name: '米游社', games: [
         { id: 'one', name: '原神' }, { id: 'two', name: '绝区零' },
@@ -79,6 +112,7 @@ export async function checkinLayoutCases({ page, test, hostRoot, reportRoot }) {
       let state = { revision: 1, configurationRevision: 7, timeZoneId: 'UTC', platforms, notificationTasks: [],
         tasks: ['first', 'second', 'third', 'fourth'].map((id, index) => ({
           id, name: id, remark: index === 0 ? 'A long check-in note '.repeat(20) : 'A note', enabled: true, games: { cn: ['one', 'two', 'three'] }, schedules: [],
+          nextRunAt: index === 0 ? '2030-01-01T00:00:00Z' : null,
           notification: { enabled: false, notificationTaskIds: [] }, isRunning: index === 1,
           recentRun: index < 2 ? recentRun : index === 3 ? { ...recentRun, results: recentRun.results.slice(0, 2) } : null
         })) };
@@ -171,6 +205,7 @@ export async function checkinLayoutCases({ page, test, hostRoot, reportRoot }) {
     if (await page.locator('.checkin-eyebrow').count()) throw Error('Page eyebrow remains');
     for (const width of [1280, 961, 960, 320]) {
       await page.setViewportSize({ width, height: 900 });
+      if (width === 320) await page.evaluate(() => window.fixture.setLocale('en-US'));
       const layout = await page.locator('.checkin-task').first().evaluate((row, width) => {
         const [head, latest, footer] = row.querySelector('.checkin-card-body').children;
         const actions = [...footer.querySelectorAll('nexus-icon-button')];
@@ -179,11 +214,17 @@ export async function checkinLayoutCases({ page, test, hostRoot, reportRoot }) {
         return {
           responsive: width > 960 ? first.top === second.top && first.right < second.left && third.top > first.bottom
             : first.bottom < second.top && first.left === second.left && first.width === second.width,
-          fitsCard: row.scrollWidth <= row.clientWidth,
-          alignedHead: Array.from(head.children).every(child => {
+          fitsCard: [...row.parentElement.children].every(card => card.scrollWidth <= card.clientWidth),
+          badgesFit: [...row.parentElement.querySelectorAll('.checkin-meta > nexus-badge')].every(badge => {
+            const box = badge.getBoundingClientRect();
+            const text = badge.shadowRoot.querySelector('span');
+            return box.height === 24 && box.right <= badge.parentElement.getBoundingClientRect().right &&
+              text.clientWidth >= text.scrollWidth;
+          }),
+          alignedHead: [...head.children].filter(child => child.getClientRects().length).every(child => {
             const childBox = child.getBoundingClientRect();
-            const headBox = head.getBoundingClientRect();
-            return Math.abs((childBox.top + childBox.bottom - headBox.top - headBox.bottom) / 2) < 0.5;
+            const avatar = head.querySelector('.checkin-avatar').getBoundingClientRect();
+            return Math.abs((childBox.top + childBox.bottom - avatar.top - avatar.bottom) / 2) < 0.5;
           }),
           tiers: head.getBoundingClientRect().bottom < latest.getBoundingClientRect().top &&
             latest.getBoundingClientRect().bottom < footer.getBoundingClientRect().top,
@@ -196,6 +237,13 @@ export async function checkinLayoutCases({ page, test, hostRoot, reportRoot }) {
         };
       }, width);
       if (Object.values(layout).some(value => !value)) throw Error(JSON.stringify({ width, layout }));
+      if (width === 1280) {
+        await page.setViewportSize({ width, height: 800 });
+        await page.evaluate(() => window.scrollTo(0, 0));
+        if (await page.evaluate(() => document.documentElement.scrollWidth) > width)
+          throw Error('Check-in cards overflow the viewport');
+        await page.screenshot({ path: path.join(reportRoot, 'checkin-cards-1280.png'), animations: 'disabled' });
+      }
     }
     await page.evaluate(() => window.fixture.dispose());
   });

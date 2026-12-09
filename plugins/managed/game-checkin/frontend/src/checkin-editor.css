@@ -1,6 +1,37 @@
 .checkin-modal-owner {
   display: contents !important;
 }
+.checkin-editor-heading {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.checkin-editor-heading h2 {
+  min-width: 0;
+  margin: 0;
+  font-size: var(--nx-modal-title-size, 19px);
+  line-height: var(--nx-modal-title-line-height, 1.35);
+  letter-spacing: -.025em;
+  overflow-wrap: anywhere;
+}
+.checkin-editor-back:not([hidden]) {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  flex: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .checkin-editor-page[data-enter]:not([hidden]) {
+    animation: checkin-editor-enter 200ms cubic-bezier(0.22, 0.68, 0, 1);
+    --checkin-editor-slide: 12px;
+  }
+  .checkin-editor-page[data-enter='back']:not([hidden]) {
+    --checkin-editor-slide: -12px;
+  }
+}
+@keyframes checkin-editor-enter {
+  from { opacity: 0; transform: translateX(var(--checkin-editor-slide)); }
+}
 .checkin-editor > [slot='footer'] {
   gap: 12px;
 }

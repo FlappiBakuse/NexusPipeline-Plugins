@@ -1,5 +1,5 @@
 import { bindLocale } from '../../../frontend-ui/src/localize.js';
-import type { ExtensionSurface, UiElement } from '@nexuspipeline/extension-sdk';
+import type { ExtensionSurface } from '@nexuspipeline/extension-sdk';
 import type { Panel } from '../../../frontend-ui/src/elements.js';
 import { boundedImage, loadedImages } from '../../../frontend-ui/src/image-bound.js';
 import type { ActivityFeed, ActivityPorts, ActivityState } from './ports.js';
@@ -54,15 +54,26 @@ export function createCarousel(
     expanded = false,
     paused = false;
   const timings = new Map<string, HTMLElement>();
-  const icon = (parent: Element, label: string, glyph: string, action: () => void) => {
-    const button = document.createElement('nexus-icon-button') as UiElement<'nexus-icon-button'>;
-    bindLocale(panel.t, panel.signal, button, 'label', () => {
-      button.label = panel.t(label);
-    });
-    const content = document.createElement('span');
-    content.slot = 'icon';
-    content.textContent = glyph;
+  const icon = (label: () => string, drawing: string, action: () => void) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'activity-tool';
+    const updateLabel = () => {
+      button.title = panel.t(label());
+      button.setAttribute('aria-label', button.title);
+    };
+    bindLocale(panel.t, signal, button, 'aria-label', updateLabel);
+    const content = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    content.setAttribute('viewBox', '0 0 24 24');
+    content.setAttribute('fill', 'none');
+    content.setAttribute('stroke', 'currentColor');
+    content.setAttribute('stroke-width', '2');
+    content.setAttribute('stroke-linecap', 'round');
+    content.setAttribute('stroke-linejoin', 'round');
     content.setAttribute('aria-hidden', 'true');
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    path.setAttribute('d', drawing);
+    content.append(path);
     button.append(content);
     button.addEventListener(
       'click',
@@ -71,23 +82,18 @@ export function createCarousel(
       },
       { signal }
     );
-    parent.append(button);
-    return button;
+    tools.append(button);
+    return { button, path, updateLabel };
   };
-  const expandButton = icon(tools, '放大卡片', '', actions.expand);
-  const resizeIcon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  resizeIcon.setAttribute('viewBox', '0 0 24 24');
-  resizeIcon.setAttribute('fill', 'none');
-  resizeIcon.setAttribute('stroke', 'currentColor');
-  resizeIcon.setAttribute('stroke-width', '2');
-  resizeIcon.setAttribute('stroke-linecap', 'round');
-  resizeIcon.setAttribute('stroke-linejoin', 'round');
-  const resizePath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-  resizeIcon.append(resizePath);
-  expandButton.querySelector('span')!.append(resizeIcon);
-  const pauseButton = icon(tools, '暂停轮播', '⏸️', actions.pause);
-  const refreshButton = icon(tools, '刷新', '🔄', actions.refresh);
-  const settingsButton = icon(tools, '活动设置', '⚙️', actions.settings);
+  const collapsedIcon = 'M3 8V3H8M3 3 10 10M16 21H21V16M21 21 14 14';
+  const pauseIcon = 'M9 5v14M15 5v14';
+  const { button: expandButton, path: resizePath, updateLabel: labelExpand } =
+    icon(() => expanded ? '缩小卡片' : '放大卡片', collapsedIcon, actions.expand);
+  const { button: pauseButton, path: pausePath, updateLabel: labelPause } =
+    icon(() => paused ? '继续轮播' : '暂停轮播', pauseIcon, actions.pause);
+  const { button: refreshButton } = icon(() => '刷新', 'M20 9A8 8 0 1 0 20 15M20 4v5h-5', actions.refresh);
+  const { button: settingsButton } = icon(() => '活动设置',
+    'M4 7h16M4 17h16M9 4v6m6 4v6', actions.settings);
   const pageButton = (direction: 'previous' | 'next', label: string, offset: number) => {
     const button = document.createElement('button');
     button.type = 'button';
@@ -282,17 +288,13 @@ export function createCarousel(
     resizeCarousel(stage, expanded, signal);
     resizePath.setAttribute(
       'd',
-      expanded ? 'M3 10H10V3M10 10 3 3M21 14H14V21M14 14 21 21' : 'M3 8V3H8M3 3 10 10M16 21H21V16M21 21 14 14'
+      expanded ? 'M3 10H10V3M10 10 3 3M21 14H14V21M14 14 21 21' : collapsedIcon
     );
-    bindLocale(panel.t, panel.signal, expandButton, 'label', () => {
-      expandButton.label = panel.t(expanded ? '缩小卡片' : '放大卡片');
-    });
-    bindLocale(panel.t, panel.signal, pauseButton, 'label', () => {
-      pauseButton.label = panel.t(paused ? '继续轮播' : '暂停轮播');
-    });
+    labelExpand();
+    labelPause();
     expandButton.setAttribute('aria-pressed', String(expanded));
     pauseButton.setAttribute('aria-pressed', String(paused));
-    pauseButton.querySelector('span')!.textContent = paused ? '▶️' : '⏸️';
+    pausePath.setAttribute('d', paused ? 'M8 5l11 7-11 7z' : pauseIcon);
   }
   function status(value: ActivityState): void {
     const refreshing =

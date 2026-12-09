@@ -52,6 +52,7 @@
 }
 .checkin-task {
   display: block;
+  container-type: inline-size;
   min-width: 0;
   padding: 14px 16px 12px;
   border: 1px solid var(--nx-color-border);
@@ -61,7 +62,7 @@
 }
 .checkin-card-body {
   display: grid;
-  grid-template-rows: 48px 76px auto;
+  grid-template-rows: minmax(49px, auto) 76px auto;
   gap: 12px;
   min-block-size: 100%;
 }
@@ -110,20 +111,25 @@
 .checkin-meta {
   display: flex;
   align-items: center;
-  gap: 4px;
-  height: 21px;
+  gap: 6px;
+  min-height: 24px;
   white-space: nowrap;
 }
 .checkin-meta > nexus-badge {
-  height: 21px;
-  padding: 0 6px;
-  border-radius: var(--nx-radius-pill);
-  box-shadow: none;
-  font-size: 11px;
-  font-weight: 600;
+  flex: none;
 }
-.checkin-meta > nexus-badge:not([data-tone='neutral']) {
-  border-color: transparent;
+@container (max-width: 340px) {
+  .checkin-task-head {
+    display: grid;
+    grid-template-columns: auto auto minmax(0, 1fr);
+    gap: 6px 10px;
+  }
+  .checkin-task-copy {
+    display: contents;
+  }
+  .checkin-meta {
+    grid-column: 1 / -1;
+  }
 }
 .checkin-task-actions {
   display: flex;

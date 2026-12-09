@@ -17,7 +17,7 @@ export const english: Readonly<Record<string, string>> = {
   '停用后不会按计划自动签到。': 'Disabled tasks will not check in automatically on schedule.',
   游戏自动签到: 'Automatic game check-in',
   '按平台配置签到游戏、凭据与通知。': 'Configure check-in games, credentials, and notifications by platform.',
-  任务编辑路径: 'Task editor breadcrumb',
+  返回: 'Back',
   返回上级: 'Back to task',
   签到游戏: 'Check-in games',
   启用通知: 'Enable notifications',

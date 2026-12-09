@@ -14,7 +14,6 @@
   display: block;
 }
 .activity-carousel {
-  --nx-icon-border: transparent;
   position: relative;
   min-width: 0;
   border: 1px solid var(--nx-color-border);
@@ -128,24 +127,11 @@
   align-items: center;
   gap: 4px;
 }
-.activity-tools nexus-icon-button {
+.activity-tool {
   width: 40px;
   height: 40px;
-  color: white;
 }
-.activity-tools span {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  line-height: 1;
-  font-size: 20px;
-  filter: drop-shadow(0 1px 3px #000a);
-}
-.activity-tools > :first-child span {
-  font-size: 28px;
-}
-.activity-tools svg {
-  display: block;
+.activity-tool svg {
   width: 24px;
   height: 24px;
 }
@@ -154,10 +140,12 @@
   z-index: 3;
   top: 50%;
   transform: translateY(-50%);
-  display: grid;
-  place-items: center;
   width: 44px;
   height: 44px;
+}
+.activity-carousel :is(.activity-previous, .activity-next, .activity-tool) {
+  display: grid;
+  place-items: center;
   padding: 0;
   appearance: none;
   color: #e6eaf0;
@@ -167,28 +155,34 @@
   box-shadow: none;
   cursor: pointer;
 }
+.activity-carousel .activity-tool:disabled {
+  opacity: .6;
+  cursor: default;
+}
 .activity-previous {
   left: 12px;
 }
 .activity-next {
   right: 12px;
 }
-.activity-carousel :is(.activity-previous, .activity-next):is(:hover, :focus-visible) {
+.activity-carousel :is(.activity-previous, .activity-next, .activity-tool):is(:hover, :focus-visible) {
   color: white;
   background: transparent;
   box-shadow: none;
 }
-.activity-carousel :is(.activity-previous, .activity-next):focus-visible {
+.activity-carousel :is(.activity-previous, .activity-next, .activity-tool):focus-visible {
   outline: 2px solid white;
   outline-offset: -3px;
 }
 .activity-carousel :is(.activity-previous, .activity-next) svg {
-  display: block;
   width: 18px;
   height: 30px;
+}
+.activity-carousel :is(.activity-previous, .activity-next, .activity-tool) svg {
+  display: block;
   filter: drop-shadow(0 1px 2px #000c);
 }
-.activity-carousel :is(.activity-previous, .activity-next):is(:hover, :focus-visible) svg {
+.activity-carousel :is(.activity-previous, .activity-next, .activity-tool):is(:hover, :focus-visible) svg {
   filter: drop-shadow(0 1px 2px #000c) drop-shadow(0 0 3px #fff8);
 }
 .activity-indicators {

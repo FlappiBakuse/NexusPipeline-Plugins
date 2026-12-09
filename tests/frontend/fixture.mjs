@@ -42,7 +42,7 @@ function sourceFiles(directory) {
 const hostUiInputs = ['apps/web/src/ui','apps/web/src/extensions','sdk/frontend/src','apps/web/src/app/editor-drafts.ts']
   .flatMap(name => sourceFiles(path.join(hostRoot,name)));
 const hostUiTheme = path.join(hostRoot, 'apps/web/src/ui/theme.css');
-if (extension === 'game-checkin') for (const file of ['theme.css', 'workspace.css'])
+if (extension === 'game-checkin') for (const file of ['theme.css', 'painted-controls.css', 'workspace.css'])
   hostUiInputs.push(...sourceFiles(path.join(hostRoot, 'apps/web/src/styles', file)));
 const esbuild = await import(pathToFileURL(path.join(workRoot, 'node_modules/esbuild/lib/main.js')).href);
 const entries = {
@@ -58,7 +58,7 @@ const server = http.createServer((request, response) => {
   const target = new URL(request.url ?? '/', 'http://localhost');
   if (target.pathname === '/') {
     response.setHeader('content-type', 'text/html; charset=utf-8');
-    response.end('<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="/host-ui-theme.css"><link rel="stylesheet" href="/ui.css"><style>body{margin:1rem;background:#101722;color:#edf2ff;font:14px system-ui;--nx-color-surface:#202737;--nx-color-surface-secondary:#252e40;--nx-color-border:#414b60;--nx-color-text:#edf2ff;--nx-color-muted:#a9b4ca;--nx-color-danger:#ff8793;--input-bg:#1c2433}a{color:#a7c7ff}</style></head><body><main id="app"></main></body></html>');
+    response.end('<!doctype html><html><head><meta charset="utf-8"><link rel="icon" href="data:,"><link rel="stylesheet" href="/host-ui-theme.css"><link rel="stylesheet" href="/ui.css"><style>body{margin:1rem;background:#101722;color:#edf2ff;font:14px system-ui;--nx-color-surface:#202737;--nx-color-surface-secondary:#252e40;--nx-color-border:#414b60;--nx-color-text:#edf2ff;--nx-color-muted:#a9b4ca;--nx-color-danger:#ff8793;--input-bg:#1c2433}a{color:#a7c7ff}</style></head><body><main id="app"></main></body></html>');
     return;
   }
   if (target.pathname === '/host-ui-theme.css') {
@@ -89,6 +89,9 @@ page.setDefaultTimeout(10000);
 page.on('dialog', dialog => { void dialog.dismiss(); failures.push({ name: 'unexpected native dialog', error: dialog.type() }); });
 const failures = [];
 const checks = [];
+const consoleErrors = [];
+page.on('console', message => { if (message.type() === 'error') consoleErrors.push(message.text()); });
+page.on('pageerror', error => consoleErrors.push(String(error)));
 async function test(name, action) {
   const owner = /screenshot/i.test(name) ? 'live-screenshot' : /wallpaper/i.test(name) ? 'custom-wallpaper'
     : /activit/i.test(name) ? 'game-activities' : /check-?in/i.test(name) ? 'game-checkin'
@@ -96,7 +99,9 @@ async function test(name, action) {
   if (!owner) throw new Error('Browser case lacks an explicit plugin owner: ' + name);
   if (owner !== 'shared' && owner !== extension || scenario !== 'all' && scenario !== name) return;
   const started = Date.now();
-  try { await action(); checks.push({ name, status: 'PASS', milliseconds: Date.now() - started }); }
+  const consoleStart = consoleErrors.length;
+  try { await action(); checks.push({ name, status: 'PASS', milliseconds: Date.now() - started,
+    consoleErrors: consoleErrors.slice(consoleStart) }); }
   catch (error) {
     const text=await page.locator('body').innerText();
     failures.push({ name, error: String(error), visibleText:text.slice(-3000) });
@@ -314,13 +319,68 @@ await test('activities carousel and details', async () => {
         { id: 'other', game: 'Other', server: 'Global', progressionId: 'global', contentLocale: 'en-US', enabled: true,
           overview: { title: 'Version Two', coverId: 'two' },
           events: [{ id: 'two', title: 'Event Two', coverId: 'two', endsAt: '2030-01-02T00:00:00Z' }] }] };
+    const readCover = id => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 800;
+      canvas.height = 300;
+      const context = canvas.getContext('2d');
+      const gradient = context.createLinearGradient(0, 0, 800, 0);
+      gradient.addColorStop(0, '#19345e');
+      gradient.addColorStop(1, id === 'two' ? '#fff7eb' : '#4c6ba1');
+      context.fillStyle = gradient;
+      context.fillRect(0, 0, 800, 300);
+      return new Promise(resolve => canvas.toBlob(resolve));
+    };
     await window.testMount('game-activities', { readState: async () => state,
       saveSettings: async next => { state = { ...next, revision: state.revision + 1 }; window.activitySaved = state; return state; }, refreshAll: async () => state,
-      readCover: async () => new Blob(['<svg xmlns="http://www.w3.org/2000/svg" width="800" height="300"><defs><linearGradient id="g"><stop stop-color="#19345e"/><stop offset="1" stop-color="#4c6ba1"/></linearGradient></defs><rect width="800" height="300" fill="url(#g)"/><circle cx="650" cy="100" r="95" fill="#879bd6" opacity=".55"/></svg>'],
-        { type: 'image/svg+xml' }), subscribe: () => () => {}, }, 'overview.cards');
+      readCover, readCachedCover: readCover, subscribe: () => () => {}, }, 'overview.cards');
   });
   await page.getByText(/Version One/).waitFor();
-  await page.getByRole('button', { name: '下一款游戏', exact: true }).click();
+  const tools = page.locator('.activity-tools button');
+  const toolStyles = () => tools.evaluateAll(buttons => buttons.map(button => {
+    const style = getComputedStyle(button);
+    return [button.title === button.getAttribute('aria-label'), style.color, style.backgroundColor,
+      style.borderTopWidth, style.boxShadow, getComputedStyle(button.querySelector('svg')).filter];
+  }));
+  const expected = (color, filter) => [true, color, 'rgba(0, 0, 0, 0)', '0px', 'none', filter];
+  const shadow = 'drop-shadow(rgba(0, 0, 0, 0.8) 0px 1px 2px)';
+  const glow = 'drop-shadow(rgba(255, 255, 255, 0.533) 0px 0px 3px)';
+  const next = page.getByRole('button', { name: '下一款游戏', exact: true });
+  const previous = page.getByRole('button', { name: '上一款游戏', exact: true });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.locator('.activity-slide[aria-hidden=false] .activity-cover').waitFor();
+  await page.mouse.move(0, 0);
+  if (await page.evaluate(() => document.documentElement.scrollWidth) > 1280)
+    throw Error('Activity banner overflows the viewport');
+  await page.screenshot({ path: path.join(reportRoot, 'activity-banner-1280.png'), animations: 'disabled' });
+  for (const scheme of ['dark', 'light']) {
+    await page.emulateMedia({ colorScheme: scheme });
+    for (const advance of [next, previous]) {
+      await page.mouse.move(0, 0);
+      const defaults = await toolStyles();
+      if (defaults.length !== 4 || defaults.some(style =>
+        String(style) !== String(expected('rgb(230, 234, 240)', shadow)))) throw Error('Banner tools lost the arrow styling');
+      for (const [index, tool] of (await tools.all()).entries()) {
+        await tool.hover();
+        if (String((await toolStyles())[index]) !== String(expected('rgb(255, 255, 255)', shadow + ' ' + glow)))
+          throw Error('A banner tool lost its hover highlight');
+      }
+      await page.mouse.move(0, 0);
+      await next.focus();
+      await page.keyboard.press('Tab');
+      await page.keyboard.press('Tab');
+      const focus = await tools.first().evaluate(button => {
+        const style = getComputedStyle(button);
+        return [button.matches(':focus-visible'), style.outlineWidth, style.color, getComputedStyle(button.querySelector('svg')).filter];
+      });
+      if (String(focus) !== String([true, '2px', 'rgb(255, 255, 255)', shadow + ' ' + glow]))
+        throw Error('A banner tool lost its keyboard highlight');
+      await advance.click();
+      await page.locator('.activity-slide[aria-hidden=false] .activity-cover').waitFor();
+    }
+  }
+  await page.emulateMedia({ colorScheme: null });
+  await next.click();
   await page.locator('.activity-slide[aria-hidden=false]').getByText('Version Two', { exact: true }).waitFor();
   await page.getByRole('button', { name: '暂停轮播', exact: true }).click();
   await page.getByRole('button', { name: '继续轮播', exact: true }).waitFor();

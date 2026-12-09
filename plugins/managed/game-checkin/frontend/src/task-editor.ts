@@ -221,7 +221,29 @@ function taskEditorPages(panel: Panel, dialog: PluginModal, title: string, state
     if (hasGames(draft)) clearError();
   });
   dialog.body.append(main, details);
-  const { trail, ancestor, current } = gameSettingsBreadcrumb(panel, title, url);
+  const header = document.createElement('div');
+  header.slot = 'title';
+  header.className = 'checkin-editor-heading';
+  const heading = document.createElement('h2');
+  const returnButton = document.createElement('button');
+  returnButton.type = 'button';
+  returnButton.hidden = true;
+  returnButton.className = 'checkin-editor-back';
+  const arrow = document.createElement('span');
+  arrow.setAttribute('aria-hidden', 'true');
+  arrow.textContent = '←';
+  const returnLabel = document.createElement('span');
+  returnButton.append(arrow, returnLabel);
+  header.append(returnButton, heading);
+  dialog.element.append(header);
+
+  const updateHeading = () => {
+    const base = panel.t(title);
+    heading.textContent = inGames ? `${base} · ${panel.t('游戏自动签到')}` : base;
+    dialog.element.title = heading.textContent;
+    returnLabel.textContent = panel.t('返回');
+  };
+  bindLocale(panel.t, panel.signal, header, 'textContent', updateHeading);
 
   function clearError() {
     missing.hidden = true;
@@ -230,7 +252,7 @@ function taskEditorPages(panel: Panel, dialog: PluginModal, title: string, state
 
   const focusPage = () => {
     dialog.element.scrollTop = inGames ? 0 : parentScroll;
-    (inGames ? (!missing.hidden && firstGame ? firstGame : current) : entry).focus({ preventScroll: true });
+    (inGames ? (!missing.hidden && firstGame ? firstGame : returnButton) : entry).focus({ preventScroll: true });
     restoreFocus = false;
   };
   const visibility = (value: boolean, leaving: boolean) => {
@@ -248,14 +270,12 @@ function taskEditorPages(panel: Panel, dialog: PluginModal, title: string, state
     restoreFocus = true;
     details.hidden = !inGames;
     main.hidden = inGames;
-    if (inGames) dialog.element.append(trail); else trail.remove();
-    dialog.element.title = panel.t(inGames ? '游戏自动签到' : title);
+    returnButton.hidden = !inGames;
+    (inGames ? details : main).dataset.enter = inGames ? 'forward' : 'back';
+    updateHeading();
     changed();
     visibility(visible(), !next);
   };
-  bindLocale(panel.t, panel.signal, dialog.element, 'title', () => {
-    dialog.element.title = panel.t(inGames ? '游戏自动签到' : title);
-  });
   const ownsEntry = (state: { checkinEditorView?: string } | null) =>
     window.location.href === url && state?.checkinEditorView === editorId;
   const back = () => {
@@ -269,7 +289,7 @@ function taskEditorPages(panel: Panel, dialog: PluginModal, title: string, state
     showGames(true);
   };
   entry.addEventListener('click', openGames, { signal: panel.signal });
-  ancestor.addEventListener('click', (event) => { event.preventDefault(); back(); }, { signal: panel.signal });
+  returnButton.addEventListener('click', back, { signal: panel.signal });
   window.addEventListener('popstate', (event) => {
     returning = false;
     showGames(ownsEntry(event.state) && canEdit());
@@ -288,27 +308,6 @@ function taskEditorPages(panel: Panel, dialog: PluginModal, title: string, state
       entry.focus();
     }
   };
-}
-
-function gameSettingsBreadcrumb(panel: Panel, title: string, url: string) {
-  const trail = document.createElement('nav'), list = document.createElement('ol');
-  const parent = document.createElement('li'), child = document.createElement('li');
-  const ancestor = document.createElement('a'), current = document.createElement('h2');
-  trail.slot = 'title';
-  trail.className = 'editor-breadcrumb';
-  ancestor.href = url;
-  current.tabIndex = -1;
-  current.setAttribute('aria-current', 'page');
-  bindLocale(panel.t, panel.signal, trail, 'labels', () => {
-    trail.setAttribute('aria-label', panel.t('任务编辑路径'));
-    ancestor.textContent = panel.t(title);
-    current.textContent = panel.t('游戏自动签到');
-  });
-  parent.append(ancestor);
-  child.append(current);
-  list.append(parent, child);
-  trail.append(list);
-  return { trail, ancestor, current };
 }
 
 function hasGames(draft: TaskDraft): boolean {
