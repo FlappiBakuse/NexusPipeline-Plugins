@@ -9,6 +9,17 @@ from source_snapshot import ALGORITHM, encode, sha, source_files
 REPOSITORIES = {"host": "FlappiBakuse/NexusPipeline", "plugins": "FlappiBakuse/NexusPipeline-Plugins"}
 
 
+def plan_error(reason, alternative):
+    return ValueError(
+        f"{reason}\n"
+        f"  原因: {reason}\n"
+        "  禁止绕过: 禁止手改计划 JSON、伪造提交或手改发布目录 packages/、catalog.json。\n"
+        f"  替代方案: {alternative}\n"
+        "  复验命令: python -B tooling/ci_check.py plan --base \"$base\" --head \"$head\" "
+        "--checkout \"$checkout\" --report \"$report\""
+    )
+
+
 def source_identity(root, commit):
     records = source_files(root, captured=None)
     manifest = encode({"manifestAlgorithm": ALGORITHM, "files": records})
@@ -19,7 +30,8 @@ def source_identity(root, commit):
 
 def full_sha(value):
     if not value or not re.fullmatch(r"[0-9a-f]{40}", value):
-        raise ValueError("PR identities require full lowercase Git SHAs")
+        raise plan_error("PR identities require full lowercase Git SHAs",
+                         "将实际 PR 基线、头提交及检出的 40 位小写 SHA 分别传给 --base、--head 和 --checkout。")
     return value
 
 
@@ -34,7 +46,8 @@ def difference(root, base, head, checkout, local):
     if checkout != head:
         parents = git(root, "show", "-s", "--format=%P", checkout, data=None).decode().split()
         if len(parents) != 2 or set(parents) != {base, head}:
-            raise ValueError("Checkout is neither the PR head nor its exact base/head merge")
+            raise plan_error("Checkout is neither the PR head nor its exact base/head merge",
+                             "检出 PR 头提交，或使用父提交恰好为 PR 基线与头提交的干净合并提交。")
     merge = git(root, "merge-base", base, head, data=None).decode().strip()
     paths = git(root, "diff", "--name-only", "--no-renames", "-z", merge, head, data=None).decode("utf-8")
     return sorted(set(paths.split("\0")) - {""}), merge
@@ -88,7 +101,8 @@ def plugin_scope(root, paths, prior=None):
 
 def make_plan(root, kind, base, head, checkout, local, partner_root):
     if kind != "plugins":
-        raise ValueError("This CI owner accepts only the plugins repository")
+        raise plan_error("This CI owner accepts only the plugins repository",
+                         "在 NexusPipeline-Plugins 仓运行其 CI 入口。")
     paths, merge = difference(root, base, head, checkout, local)
     forbidden = [path for path in paths if path in ("catalog.json", "metadata/catalog/stable.json", "metadata/releases/stable-state.json")
                  or path.startswith("packages/")]
@@ -99,14 +113,17 @@ def make_plan(root, kind, base, head, checkout, local, partner_root):
     if production:
         if local:
             if partner_root is None:
-                raise ValueError("Local production plans require an explicit partner root")
+                raise plan_error("Local production plans require an explicit partner root",
+                                 "预览本机生产范围时运行 python -B tooling/ci_check.py plan --local "
+                                 "--partner-root ../NexusPipeline --report \"$report\"。")
             partner = {"repository": REPOSITORIES[partner_kind], "ref": "local-uncommitted",
                        "source": source_identity(partner_root, commit=None)}
         else:
             url = "https://github.com/" + REPOSITORIES[partner_kind] + ".git"
             values = git(root, "ls-remote", "--exit-code", url, "refs/heads/next", data=None).decode().splitlines()
             if len(values) != 1:
-                raise ValueError("Partner next is unavailable")
+                raise plan_error("Partner next is unavailable",
+                                 "确认官方 NexusPipeline 仓的 refs/heads/next 可读取，再重新生成计划。")
             partner = {"repository": REPOSITORIES[partner_kind], "ref": "refs/heads/next",
                        "commit": full_sha(values[0].split()[0])}
     return {"format": "nexus.ci.plan", "version": 1, "kind": kind, "repository": REPOSITORIES[kind],
@@ -121,26 +138,32 @@ def make_plan(root, kind, base, head, checkout, local, partner_root):
 def verify_plan(root, plan):
     if plan.get("format") != "nexus.ci.plan" or plan.get("version") != 1 or plan.get("publishable") is not False or \
             plan.get("qualification") != "pull-request-check-only":
-        raise ValueError("Only a fixed clean PR plan can execute the PR production check")
+        raise plan_error("Only a fixed clean PR plan can execute the PR production check",
+                         "从干净的 PR 检出重新生成计划，再把新报告传给 run --plan。")
     if plan.get("kind") != "plugins" or plan.get("repository") != REPOSITORIES["plugins"]:
-        raise ValueError("PR plan repository identity differs")
+        raise plan_error("PR plan repository identity differs", "使用 Plugins 仓自身生成的 PR 计划。")
     paths, merge = difference(root, plan["base"], plan["head"], plan["checkout"], False)
     forbidden = [path for path in paths if path in ("catalog.json", "metadata/catalog/stable.json", "metadata/releases/stable-state.json")
                  or path.startswith("packages/")]
     if forbidden or plan.get("forbiddenChanges") != forbidden:
-        raise ValueError("Stable generated catalog, state and packages are publisher-owned")
+        raise plan_error("Stable generated catalog, state and packages are publisher-owned: " +
+                         ", ".join(forbidden or plan.get("forbiddenChanges", [])),
+                         "移除改动中的发布产物，从插件源码和打包输入修复后重新生成 PR 计划。")
     scope = plugin_scope(root, paths, merge)
     if paths != plan["changedPaths"] or merge != plan["mergeBase"] or scope != plan["scope"] or \
             source_identity(root, plan["checkout"]) != plan["source"]:
-        raise ValueError("PR source or production scope changed after planning")
+        raise plan_error("PR source or production scope changed after planning",
+                         "以当前干净 PR 检出重新生成计划，并将新报告传给 run --plan。")
     production = bool(scope["extensions"])
     required = ("productionRequired", "partnerRequired", "dotnetRequired", "nodeRequired")
     if any(plan.get(name) is not production for name in required) or (plan["partner"] is not None) != production:
-        raise ValueError("PR toolchain or partner selection differs from its production scope")
+        raise plan_error("PR toolchain or partner selection differs from its production scope",
+                         "重新生成计划，由工具根据变更路径计算工具链和配对仓的需求。")
     if production:
         partner = plan["partner"]
         other = "host"
         if set(partner) != {"repository", "ref", "commit"} or partner["repository"] != REPOSITORIES[other] or \
                 partner["ref"] != "refs/heads/next":
-            raise ValueError("PR partner does not use the fixed official next source")
+            raise plan_error("PR partner does not use the fixed official next source",
+                             "重新生成计划，由工具固定官方 Host 的 next 提交，按计划检出配对仓。")
         full_sha(partner["commit"])
