@@ -74,18 +74,41 @@
 
 ## 六、自动化 Lint 规则映射与 LLM 时代工程原则
 
-运行 `python -B tooling/source_checks.py` 检查版本、源码文本、Python 语法与性能规则。前端构建另行执行 TypeScript 语法树检查。其余编码规范由代码审查把关。
+运行 `python -B tooling/source_checks.py` 检查版本和源码。运行 `python -B tooling/source_lint.py` 可单独复验 Lint。TypeScript 语法在前端构建阶段另行检查。
 
-| 原则或性能反模式 | Lint Rule ID | 人工审查项 |
-|---|---|---|
-| Jint 适配器逐字符重扫 JSON | 人工审查 | 检查解析边界与输入上限，核对共享 `strict-jsonc.js` 的语法职责。 |
-| 前端固定轮询 | `PERF_NO_FRONTEND_POLLING` | 检查事件订阅、隐藏页暂停和卸载取消。 |
-| 资源树重复传输与哈希、SDK 重复检查、观察流重编码、内部 Schema 求值 | 人工审查 | 核查 SDK 所有权、重复 I/O 和处理次数，并量化增量成本。 |
-| 线性优于嵌套 | 人工审查 | 控制流最多 4 层，线性 `else if` 链计 1 层。函数超过 200 行，或超过 100 行且嵌套超过 4 层时审查拆分。 |
-| 内聚优于拆分 | 人工审查 | 生产源码最多 800 个物理行。核对不足 40 个有效行的文件是否具备独立边界，并检查末级目录的共改关系。 |
-| 代码优于注释 | 人工审查 | 用命名表达职责，保留资源归属和事务时序等边界说明。 |
-| Lint 优于约定 | 人工审查 | 核对豁免的适用位置、原因和架构边界。 |
-| 暴露优于隐藏 | 人工审查 | 显式传递行为参数，处理具名异常，核对公开导出。 |
-| 实测优于 Mock | 人工审查 | 用真实依赖和临时目录断言可观察行为，按同一行为场景组织测试。 |
+本仓启用 `enforcePluginsSdkOnly: true`。插件 C# 代码使用公开的 `NexusPipeline.Extensibility`，前端使用 `@nexuspipeline/extension-sdk` 或本仓 `frontend-ui`，专项适配器复用本仓 `adapter-runtime`。禁止通过项目引用、私有命名空间或相对导入访问 Host 内部实现。
 
-需要豁免时，在命中行或其上一行写 `// lint-allow: <RULE_ID> - <原因>`。Python 使用 `#` 注释，保留相同指令和理由格式。豁免限于检查器支持的规则，原因须说明实际边界或必要性。
+| 规则 ID | 命中条件 | 整改方案 |
+| --- | --- | --- |
+| `DEF_NO_BANNED_ARCHETYPES` | 文件名命中已禁用的防御性结构或生成物。 | 删除冗余结构，复用 ConfigurationDocument 或 DatabaseConnections。 |
+| `DEF_NO_VERIFY_TREE_RESCAN` | 写入路径调用 VerifyTree 重新扫描资源树。 | 复用事务开始时捕获的配置快照及文件元数据。 |
+| `DEF_FILE_LINE_BUDGET` | 手写文件超过 800 个物理行。 | 沿现有业务职责拆分源码，保持入口和资源生命周期清晰。 |
+| `DEF_NO_RUNTIME_JSON_SCHEMA` | 命中运行期 JSON Schema 校验或依赖声明错误。 | 使用 BoundedJson、StrictJson 或 DTO 的显式字段校验。 |
+| `DEF_NO_ROUNDTRIP_DEEP_EQUALS` | 将 JsonSerializer.Serialize 用于往返判等。 | 直接比较类型化字段，或对已有 JsonNode 使用 JsonNode.DeepEquals。 |
+| `DEF_SQLITE_TABLE_LOCK` | CREATE TABLE 超出已登记的 SQLite 表归属或额度。 | 复用 NexusStateSchema.sql 中现有表及 DatabaseConnections 事务。 |
+| `DEF_NO_SQLITE_HOT_CHECK` | 在数据库检查入口以外运行全库 PRAGMA 检查。 | 通过 DatabaseInspection 执行维护检查，业务路径查询所需记录。 |
+| `DEF_NO_OS_HANDLE_SPREAD` | 原生句柄 API 或物理身份逸出底层资源所有者。 | 通过现有文件、流或 Storage/Files 的所有者接口访问资源。 |
+| `LLM_NO_SILENT_CATCH` | 空 catch 吞掉未限定的异常。 | 捕获具体可恢复异常，或将错误交给现有失败处理（如控制面 ControlErrors）。 |
+| `PERF_SHA256_HOT_PATH_GUARD` | 变更检测热路径调用 SHA256。 | 使用 ConfigFingerprint 或 XxHash64 进行非安全用途的变更检测。 |
+| `PERF_NO_BUSY_POLLING` | Thread.Sleep 阻塞线程等待。 | 等待现有完成信号，或使用可取消的 Task.Delay。 |
+| `PERF_NO_WRITETHROUGH_OR_FSYNC` | WriteThrough、Flush(true) 或 FlushFileBuffers 强制落盘。 | 使用普通缓冲写入，或复用 DatabaseConnections 的现有持久化事务。 |
+| `PERF_NO_FRONTEND_POLLING` | setInterval 引入固定间隔前端轮询。 | 通过公开 SDK 订阅事件，按修订刷新视图并在卸载时取消。 |
+| `PERF_NO_NAMED_MUTEX` | 创建 Mutex 超出安装器的进程互斥边界。 | 复用进程内同步原语，安装器复用 InstallerRuntimeGate。 |
+| `PERF_NO_SQLITE_UNSAFE_PRAGMA` | PRAGMA 关闭同步保障或使用易失日志模式。 | 复用 DatabaseConnections 配置的连接和事务。 |
+| `DEF_LINT_ALLOW_LOCK` | lint-allow 规则、路径、事由、绑定或额度超出授权。 | 按触发规则的替代方案改写，并移除对应无效标记。 |
+| `TEXT_FORMAT` | 源码文本格式无效。 | 使用无 BOM 的 UTF-8 和 LF 保存文件，移除 NUL 并补齐文件末尾 LF。 |
+| `PYTHON_SYNTAX` | Python 源码语法无效。 | 按仓库支持的 Python 语法修复报错语句及其上下文。 |
+| `PERF_NO_GC_COLLECT` | 显式触发 GC 或阻塞等待终结器。 | 使用 using 或 await using 确定性释放资源，热路径复用 ArrayPool<byte>。 |
+| `LLM_NO_UNFINISHED_STUB` | 生产路径主动抛出 NotImplementedException。 | 完成领域用例，按现有结果契约返回明确的失败状态。 |
+| `SEC_NO_BROWSER_SECRET_STORAGE` | 浏览器存储访问了明确的敏感字面键。 | 通过公开 SDK 提交凭据，前端保留状态字段。 |
+| `ARCH_PLUGINS_SDK_ONLY` | 插件依赖了公开 SDK 及仓内共享模块以外的源码。 | C# 使用 NexusPipeline.Extensibility，前端使用 @nexuspipeline/extension-sdk 或仓内 frontend-ui。 |
+| `PERF_NO_SYNC_OVER_ASYNC` | 同步阻塞等待异步任务完成。 | 沿调用链传递 async/await 与 CancellationToken，或向现有异步队列派发。 |
+| `PERF_NO_NONSECRET_ZEROMEMORY` | 在已登记的安全或凭据清理边界以外调用 CryptographicOperations.ZeroMemory。 | 普通缓冲区复用 ArrayPool<byte> 或正常回收，凭据交由其 SDK 或进程边界的资源所有者处理。 |
+
+Jint 解析边界、重复 I/O、控制流嵌套、源码内聚和公开导出仍需人工审查。
+
+### 被拦截后标准处理三步法
+
+1. 阅读首行的文件位置和规则 ID，再核对诊断中的原因及命中值。
+2. 按替代方案修改责任源码。禁止新增 `lint-allow`、放宽策略或手改 Host 工具镜像来绕过拦截。确需新例外时，先说明具体边界并取得用户授权。
+3. 执行诊断中的复验命令。暂存后运行 `python -B tooling/source_lint.py --index`，确认本次提交的内容通过。
