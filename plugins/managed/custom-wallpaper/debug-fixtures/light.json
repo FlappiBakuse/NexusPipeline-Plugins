@@ -12,7 +12,7 @@
         "assets": [
           {
             "id": "86ef53fcb7866b0811381007d4a3559d3258efc104ccd738fab3a71fd70f022b",
-            "name": "????.png",
+            "name": "晨曦山谷.png",
             "sizeBytes": 850,
             "palette": {
               "--accent": "#c35f47"
@@ -20,7 +20,7 @@
           },
           {
             "id": "c75540933e583d849fe437cd06dd1fe2b6317e93bfe41b1c888c5367c67aa32a",
-            "name": "????.png",
+            "name": "海岸薄雾.png",
             "sizeBytes": 853,
             "palette": {
               "--accent": "#267985"

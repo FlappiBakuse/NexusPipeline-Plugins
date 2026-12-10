@@ -12,7 +12,7 @@
         "assets": [
           {
             "id": "86ef53fcb7866b0811381007d4a3559d3258efc104ccd738fab3a71fd70f022b",
-            "name": "????.png",
+            "name": "晨曦山谷.png",
             "sizeBytes": 850,
             "palette": {
               "--accent": "#c35f47"
@@ -20,7 +20,7 @@
           },
           {
             "id": "c75540933e583d849fe437cd06dd1fe2b6317e93bfe41b1c888c5367c67aa32a",
-            "name": "????.png",
+            "name": "海岸薄雾.png",
             "sizeBytes": 853,
             "palette": {
               "--accent": "#267985"
@@ -28,7 +28,7 @@
           },
           {
             "id": "2c9dfae345582bd9022d7178cc8e0459a2f49c9b238b1125963627ed1ff9cb0c",
-            "name": "????.png",
+            "name": "沙丘暮色.png",
             "sizeBytes": 883,
             "palette": {
               "--accent": "#a74f50"
@@ -36,7 +36,7 @@
           },
           {
             "id": "8e9c76c6a45b7745e21a8613066699a7bdcc58354a32fe53252b8f9c76f054fd",
-            "name": "????.png",
+            "name": "夜色山脊.png",
             "sizeBytes": 822,
             "palette": {
               "--accent": "#617abb"
@@ -44,7 +44,7 @@
           },
           {
             "id": "c3815d70550050a534719e520e855ea2fba5c29119d7c2e6ad1982978057f622",
-            "name": "????.png",
+            "name": "秋林幽谷.png",
             "sizeBytes": 800,
             "palette": {
               "--accent": "#966233"

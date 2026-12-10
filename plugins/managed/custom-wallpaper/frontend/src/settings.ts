@@ -42,11 +42,9 @@ export function mountSettings(surface: ExtensionSurface, ports: WallpaperPorts |
       panel.say(writeError, !!writeError);
     }
   };
-  controls.root.addEventListener('nexus-toggle', () => assets?.setVisible(visible && controls.root.expanded),
-    { signal: panel.signal });
   const visibility = surface.onVisibilityChanged(value => {
     visible = value; runtime?.setSettingsVisible(value);
-    assets?.setVisible(value && controls.root.expanded);
+    assets?.setVisible(value);
     if (value) { void writer?.resume(); update(); }
   });
   const unsubscribe = runtime?.listen(next => {
@@ -61,6 +59,7 @@ export function mountSettings(surface: ExtensionSurface, ports: WallpaperPorts |
     state = runtime.state; writer = runtime.settingCommands(); stopWrites = writer.listen(update);
   }
   runtime?.setSettingsVisible(visible);
+  assets?.setVisible(visible);
   if (!ports || !runtime) panel.say('壁纸服务尚未接入', false);
   update();
   return () => {
