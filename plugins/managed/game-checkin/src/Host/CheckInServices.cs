@@ -40,7 +40,8 @@ internal sealed class CheckInServices : IAsyncDisposable
         var runtime = new SdkCheckInRuntime(work, persistence, control, targets); var execution = new SdkCheckInExecution(work, effects);
         var protocols = new CheckInProtocols(network, execution, devices, clock); var runner = new CheckInRunner(persistence, protocols, execution, clock);
         Work = new(persistence, runner, control, targets, new(context.Notifications, targets));
-        var application = new CheckInFrontend(new(persistence, editors, runtime), new(persistence, runtime, native), editors,
+        var simulation = new SdkCheckInSimulation(documents, persistence, work);
+        var application = new CheckInFrontend(new(persistence, editors, runtime), new(persistence, runtime, native, simulation.RunAsync), editors,
             new(persistence, editors, grants), browser, tajiduo);
         var initializationCancellation = lifetime.Token;
         async Task InitializeAsync()

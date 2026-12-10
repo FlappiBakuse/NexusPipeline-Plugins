@@ -91,7 +91,7 @@ internal sealed class SdkCheckInPersistence(IExtensionDocuments documents, IExte
         try { characters = Encoding.UTF8.GetChars(bytes); return SecretChange.Set(new SecretDraft(characters)); }
         finally { Array.Clear(bytes); if (characters is not null) Array.Clear(characters); }
     }
-    private static string RunName(Guid taskId)
+    internal static string RunName(Guid taskId)
     { if (taskId == Guid.Empty) throw new CheckInFailure("checkin_task_not_found"); return "run-" + taskId.ToString("N"); }
 }
 

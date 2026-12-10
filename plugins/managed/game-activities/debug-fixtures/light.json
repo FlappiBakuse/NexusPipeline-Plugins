@@ -7,6 +7,7 @@
       "name": "settings",
       "content": {
         "formatVersion": 1,
+        "offlineSimulation": true,
         "selectedGames": ["blue-archive", "genshin-impact", "neverness-to-everness"],
         "gameOrder": ["blue-archive", "genshin-impact", "neverness-to-everness", "arknights-endfield", "stella-sora", "honkai-star-rail", "wuthering-waves", "zenless-zone-zero"],
         "progressions": {

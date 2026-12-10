@@ -19,6 +19,7 @@ internal sealed class ActivityCoordinator(IActivityDocuments documents, IActivit
     private Task? initialization, scheduler;
     private long settingsRevision, revision = 1;
     private int imageFailures;
+    private bool offlineSimulation;
     private CancellationTokenRegistration activationCancellation;
 
     internal void StartWhenReady(Func<CancellationToken, ValueTask> ready, CancellationToken scopeCancellation)
@@ -32,8 +33,12 @@ internal sealed class ActivityCoordinator(IActivityDocuments documents, IActivit
     }
 
     internal Task WaitInitializedAsync(CancellationToken cancellationToken) => initialization!.WaitAsync(cancellationToken);
-    internal Task InitializeAsync(CancellationToken cancellationToken) => ReadSettingsAsync(cancellationToken);
-    internal void Start() => scheduler = ScheduleAsync();
+    internal Task InitializeAsync(CancellationToken cancellationToken) => ReadSettingsAsync(cancellationToken, initialize: true);
+
+    internal void Start()
+    {
+        if (!offlineSimulation) scheduler = ScheduleAsync();
+    }
 
     private async Task ScheduleAsync()
     {
@@ -82,14 +87,14 @@ internal sealed class ActivityCoordinator(IActivityDocuments documents, IActivit
     internal Task TickAsync(CancellationToken token) => Locked(() => { Tick(); return Task.CompletedTask; }, token);
     private void Tick()
     {
-        if (operation?.Status == "running") return;
+        if (offlineSimulation || operation?.Status == "running") return;
         var due = Selected().Where(source => !feeds[source.Id].Unsupported && NextCheck(source) <= clock.GetUtcNow()).ToArray();
         if (due.Length > 0) QueueRefresh(due);
     }
 
     internal Task SaveAsync(Guid operationId, long expectedRevision, ActivitySettings proposed, CancellationToken token) =>
         Locked(async () => {
-            proposed = proposed.Validate();
+            proposed = (proposed with { OfflineSimulation = offlineSimulation }).Validate();
             var commit = await documents.WriteAsync(operationId, "settings", expectedRevision, ActivityJson.Bytes(proposed), token);
             if (commit.IsNew) await SelectAsync(proposed, commit.Revision, token);
             else await ReadSettingsAsync(token);
@@ -97,14 +102,18 @@ internal sealed class ActivityCoordinator(IActivityDocuments documents, IActivit
         }, token);
 
     internal Task ReloadSettingsAsync(CancellationToken token) => Locked(() => ReadSettingsAsync(token), token);
-    private async Task ReadSettingsAsync(CancellationToken token)
+    private async Task ReadSettingsAsync(CancellationToken token, bool initialize = false)
     {
-        if (await documents.ReadAsync("settings", token) is { } saved && saved.Revision > settingsRevision)
-            await SelectAsync(ActivityJson.Read<ActivitySettings>(saved.Json).Validate(), saved.Revision, token);
+        if (await documents.ReadAsync("settings", token) is not { } saved || saved.Revision <= settingsRevision) return;
+        var loaded = ActivityJson.Read<ActivitySettings>(saved.Json).Validate();
+        if (initialize) offlineSimulation = loaded.OfflineSimulation;
+        await SelectAsync(loaded, saved.Revision, token);
     }
 
     private async Task SelectAsync(ActivitySettings value, long documentRevision, CancellationToken token)
     {
+        var simulatedRefresh = offlineSimulation && await documents.ReadAsync("refresh-control", token) is { } control
+            ? ActivityJson.Read<ActivityRefreshControl>(control.Json) : null;
         foreach (var source in ActivitySources.Selected(value))
         {
             var entry = feeds[source.Id];
@@ -116,6 +125,9 @@ internal sealed class ActivityCoordinator(IActivityDocuments documents, IActivit
                 try { entry.Cache = ActivityJson.Read<ActivityCache>(saved.Json).Validate(source); }
                 catch (Exception error) when (error is ActivityFailure or JsonException) { entry.Unsupported = true; Report(error); }
             }
+            var refreshed = simulatedRefresh?.Requests.LastOrDefault(request => request.FeedIds.Contains(source.Id));
+            if (refreshed is not null && !entry.Unsupported)
+                entry.Cache = ActivitySimulation.Refresh(entry.Cache, refreshed.AcceptedAt);
             entry.Loaded = true;
         }
         selection.Cancel();
@@ -133,15 +145,27 @@ internal sealed class ActivityCoordinator(IActivityDocuments documents, IActivit
         var control = document is null ? new ActivityRefreshControl() : ActivityJson.Read<ActivityRefreshControl>(document.Json);
         if (control.Requests.Any(request => request.OperationId == operationId)) return;
         var now = clock.GetUtcNow();
-        if (control.Requests.Any(request => now - request.AcceptedAt < TimeSpan.FromMinutes(1)))
+        if (!offlineSimulation && control.Requests.Any(request => now - request.AcceptedAt < TimeSpan.FromMinutes(1)))
             throw new ActivityFailure("activity_manual_refresh_rate_limited", retryAfter: null);
         var sources = Selected().Where(source => !feeds[source.Id].Unsupported).ToArray();
-        var requests = control.Requests.Where(request => now - request.AcceptedAt < TimeSpan.FromHours(1)).TakeLast(31)
+        var requests = control.Requests.Where(request => offlineSimulation || now - request.AcceptedAt < TimeSpan.FromHours(1)).TakeLast(31)
             .Append(new(operationId, now, sources.Select(source => source.Id).ToArray())).ToArray();
         await documents.WriteAsync(operationId, "refresh-control", document?.Revision ?? 0, ActivityJson.Bytes(control with { Requests = requests }), token);
         foreach (var id in covers.Where(pair => pair.Value.Image is null).Select(pair => pair.Key).ToArray()) covers.Remove(id);
-        QueueRefresh(sources);
+        if (offlineSimulation) RefreshSimulation(sources, now);
+        else QueueRefresh(sources);
     }, token);
+
+    private void RefreshSimulation(ActivitySource[] sources, DateTimeOffset now)
+    {
+        foreach (var source in sources)
+        {
+            var entry = feeds[source.Id];
+            entry.Cache = ActivitySimulation.Refresh(entry.Cache, now);
+        }
+        operation = new() { Status = "succeeded", Checked = sources.Length, Changed = sources.Length };
+        revision++;
+    }
 
     private void QueueRefresh(ActivitySource[] sources)
     {
@@ -270,7 +294,7 @@ internal sealed class ActivityCoordinator(IActivityDocuments documents, IActivit
                 return (url, image, selection.Token);
             }, token);
             if (cached is not null) return cached;
-            if (!allowNetwork) throw new ActivityFailure("activity_cover_not_cached", retryAfter: null);
+            if (!allowNetwork || offlineSimulation) throw new ActivityFailure("activity_cover_not_cached", retryAfter: null);
             using var selected = CancellationTokenSource.CreateLinkedTokenSource(token, owner);
             var active = selected.Token;
             try

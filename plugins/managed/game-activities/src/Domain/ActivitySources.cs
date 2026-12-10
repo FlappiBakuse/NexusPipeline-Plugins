@@ -28,6 +28,8 @@ internal static class ActivitySources
 internal sealed record ActivitySettings
 {
     [System.Text.Json.Serialization.JsonRequired] public int FormatVersion { get; init; } = 1;
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool OfflineSimulation { get; init; }
     [System.Text.Json.Serialization.JsonRequired] public string[] SelectedGames { get; init; } = [];
     [System.Text.Json.Serialization.JsonRequired] public string[] GameOrder { get; init; } = ActivitySources.Games.ToArray();
     [System.Text.Json.Serialization.JsonRequired] public Dictionary<string, string> Progressions { get; init; } = new(StringComparer.Ordinal)

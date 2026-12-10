@@ -66,8 +66,8 @@ internal sealed class CheckInFrontend(CheckInTaskEditing editing, CheckInViews v
                 var nativeCancel = CheckInJson.Read<CheckInFrontendInputs.CancelTajiduo>(payload);
                 tajiduo.Cancel(client, nativeCancel.LoginOperationId, nativeCancel.EditorSessionId); return new { };
             case "run-task":
-                var run = CheckInJson.Read<CheckInFrontendInputs.Run>(payload); RequireOperation(operationId);
-                await views.RunNowAsync(client, run.TaskId, cancellationToken); return await views.StateAsync(client, cancellationToken);
+                var run = CheckInJson.Read<CheckInFrontendInputs.Run>(payload);
+                await views.RunNowAsync(client, RequireOperation(operationId), run.TaskId, cancellationToken); return await views.StateAsync(client, cancellationToken);
             case "save-task": case "delete-task": case "reorder-tasks":
                 return await MutateAsync(operation, RequireOperation(operationId), client, payload, cancellationToken);
             default: throw new CheckInFailure("checkin_operation_unknown");
@@ -264,7 +264,8 @@ internal sealed record CheckInState(long Revision, long ConfigurationRevision, s
     CheckInPlatformView[] Platforms, CheckInNotificationTarget[] NotificationTasks);
 internal sealed record CheckInEditorState(string EditorSessionId, long Revision, Dictionary<string, CredentialFieldView> Fields, CheckInTaskDraft? Task);
 
-internal sealed class CheckInViews(ICheckInPersistence persistence, ICheckInRuntime runtime, ICheckInNativeLogin native)
+internal sealed class CheckInViews(ICheckInPersistence persistence, ICheckInRuntime runtime, ICheckInNativeLogin native,
+    Func<Guid, CheckInTask, CancellationToken, ValueTask>? simulateManualRun = null)
 {
     private long revision;
     private readonly Dictionary<CheckInClient, (string Json, long Revision)> states = [];
@@ -292,11 +293,13 @@ internal sealed class CheckInViews(ICheckInPersistence persistence, ICheckInRunt
             return state with { Revision = current };
         }
     }
-    internal async ValueTask RunNowAsync(CheckInClient client, Guid taskId, CancellationToken cancellationToken)
+    internal async ValueTask RunNowAsync(CheckInClient client, Guid operationId, Guid taskId, CancellationToken cancellationToken)
     {
         client.Require(); var snapshot = await persistence.ReadTasksAsync(cancellationToken);
         var task = snapshot.Store.Tasks.SingleOrDefault(task => task.Id == taskId) ?? throw new CheckInFailure("checkin_task_not_found");
-        await runtime.RunNowAsync(task.Id, task.Revision, cancellationToken);
+        try { await runtime.RunNowAsync(task.Id, task.Revision, cancellationToken); }
+        catch (IOException error) when (error.Message == "debug_mock_mode_blocked" && simulateManualRun is not null)
+        { await simulateManualRun(operationId, task, cancellationToken); }
     }
     internal static CheckInTaskView View(CheckInTask task, CheckInTaskFact? fact) => new(task.Id, task.Name, task.Remark, task.Enabled,
         task.Games, task.Schedules, task.Notification, fact?.IsRunning ?? false, fact?.NextRunAt, fact?.RecentRun, fact?.Runs ?? []);
