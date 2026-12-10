@@ -52,6 +52,7 @@ internal sealed class ActivityCoordinator(IActivityDocuments documents, IActivit
                 await gate.WaitAsync(token);
                 try
                 {
+                    if (offlineSimulation) return;
                     Tick();
                     wake = changed.Task;
                     deadline = operation?.Status == "running" ? null
@@ -126,7 +127,7 @@ internal sealed class ActivityCoordinator(IActivityDocuments documents, IActivit
                 catch (Exception error) when (error is ActivityFailure or JsonException) { entry.Unsupported = true; Report(error); }
             }
             var refreshed = simulatedRefresh?.Requests.LastOrDefault(request => request.FeedIds.Contains(source.Id));
-            if (refreshed is not null && !entry.Unsupported)
+            if (refreshed is not null && !entry.Unsupported && refreshed.AcceptedAt >= (entry.Cache.LastCheckedAt ?? DateTimeOffset.MinValue))
                 entry.Cache = ActivitySimulation.Refresh(entry.Cache, refreshed.AcceptedAt);
             entry.Loaded = true;
         }
@@ -152,19 +153,23 @@ internal sealed class ActivityCoordinator(IActivityDocuments documents, IActivit
             .Append(new(operationId, now, sources.Select(source => source.Id).ToArray())).ToArray();
         await documents.WriteAsync(operationId, "refresh-control", document?.Revision ?? 0, ActivityJson.Bytes(control with { Requests = requests }), token);
         foreach (var id in covers.Where(pair => pair.Value.Image is null).Select(pair => pair.Key).ToArray()) covers.Remove(id);
-        if (offlineSimulation) RefreshSimulation(sources, now);
+        if (offlineSimulation) await RefreshSimulationAsync(sources, now, token);
         else QueueRefresh(sources);
     }, token);
 
-    private void RefreshSimulation(ActivitySource[] sources, DateTimeOffset now)
+    private async Task RefreshSimulationAsync(IEnumerable<ActivitySource> sources, DateTimeOffset now, CancellationToken token)
     {
+        var refresh = new ActivityRefreshOperation();
+        operation = refresh;
         foreach (var source in sources)
         {
             var entry = feeds[source.Id];
-            entry.Cache = ActivitySimulation.Refresh(entry.Cache, now);
+            var cache = ActivitySimulation.Refresh(entry.Cache, now);
+            refresh.Checked++;
+            if (await SaveCacheAsync(entry, cache, now, token)) refresh.Changed++;
+            else refresh.Failed++;
         }
-        operation = new() { Status = "succeeded", Checked = sources.Length, Changed = sources.Length };
-        revision++;
+        Dispatch(refresh);
     }
 
     private void QueueRefresh(ActivitySource[] sources)
@@ -211,6 +216,16 @@ internal sealed class ActivityCoordinator(IActivityDocuments documents, IActivit
                 throw new ActivityFailure("activity_http_" + response.StatusCode, RetryAfter(response));
             (content, diagnostics) = SraFeed.Parse(source, response.Content);
         }
+        catch (Exception error) when (!token.IsCancellationRequested && error is HttpRequestException or IOException &&
+            error.Message.Contains("debug_mock_mode_blocked", StringComparison.Ordinal))
+        {
+            await Locked(async () => {
+                if (offlineSimulation) return;
+                offlineSimulation = true;
+                await RefreshSimulationAsync(refresh.FeedIds.Select(id => feeds[id].Source), clock.GetUtcNow(), token);
+            }, token);
+            return;
+        }
         catch (Exception error) when (!token.IsCancellationRequested && error is not OutOfMemoryException)
         {
             var failure = error as ActivityFailure;
@@ -219,6 +234,7 @@ internal sealed class ActivityCoordinator(IActivityDocuments documents, IActivit
             Report(error);
         }
         await Locked(async () => {
+            if (offlineSimulation) return;
             var entry = feeds[source.Id];
             var previous = entry.Cache;
             var now = clock.GetUtcNow();
@@ -231,36 +247,41 @@ internal sealed class ActivityCoordinator(IActivityDocuments documents, IActivit
                 LastCheckedAt = now, NextCheckAt = now.AddMinutes(minutes), FailureCount = failures, Diagnostics = diagnostics,
                 BoundaryChecks = markers.OrderByDescending(pair => pair.Value).Take(1024).ToDictionary() };
             refresh.Checked++;
-            try
-            {
-                var commit = await documents.WriteAsync(Guid.NewGuid(), source.DocumentName, entry.Revision, ActivityJson.Bytes(cache), token);
-                entry.Revision = commit.Revision;
-                entry.Cache = cache;
-                entry.RetryAt = default;
-                if (content is null) refresh.Failed++;
-                else if (content.SnapshotId != previous.Content?.SnapshotId) refresh.Changed++;
-            }
-            catch (Exception error) when (!token.IsCancellationRequested && error is not OutOfMemoryException)
-            {
-                entry.RetryAt = now.AddMinutes(1);
-                entry.Loaded = false;
-                refresh.Failed++;
-                Report(error);
-                try
-                {
-                    if (await documents.ReadAsync(source.DocumentName, token) is { } winner)
-                    {
-                        entry.Revision = winner.Revision;
-                        entry.Cache = ActivityJson.Read<ActivityCache>(winner.Json).Validate(source);
-                        entry.Loaded = true;
-                    }
-                }
-                catch (Exception lookup) when (!token.IsCancellationRequested && lookup is not OutOfMemoryException) { Report(lookup); }
-            }
+            if (!await SaveCacheAsync(entry, cache, now, token) || content is null) refresh.Failed++;
+            else if (content.SnapshotId != previous.Content?.SnapshotId) refresh.Changed++;
             revision++;
             refresh.Active--;
             Dispatch(refresh);
         }, token);
+    }
+
+    private async Task<bool> SaveCacheAsync(ActivityCachedSource entry, ActivityCache cache, DateTimeOffset now, CancellationToken token)
+    {
+        try
+        {
+            var commit = await documents.WriteAsync(Guid.NewGuid(), entry.Source.DocumentName, entry.Revision, ActivityJson.Bytes(cache), token);
+            entry.Revision = commit.Revision;
+            entry.Cache = cache;
+            entry.RetryAt = default;
+            return true;
+        }
+        catch (Exception error) when (!token.IsCancellationRequested && error is not OutOfMemoryException)
+        {
+            entry.RetryAt = offlineSimulation ? default : now.AddMinutes(1);
+            entry.Loaded = false;
+            Report(error);
+            try
+            {
+                if (await documents.ReadAsync(entry.Source.DocumentName, token) is { } winner)
+                {
+                    entry.Revision = winner.Revision;
+                    entry.Cache = ActivityJson.Read<ActivityCache>(winner.Json).Validate(entry.Source);
+                    entry.Loaded = true;
+                }
+            }
+            catch (Exception lookup) when (!token.IsCancellationRequested && lookup is not OutOfMemoryException) { Report(lookup); }
+            return false;
+        }
     }
 
     private DateTimeOffset? RetryAfter(ActivityResponse response)

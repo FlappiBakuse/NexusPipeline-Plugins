@@ -13,7 +13,14 @@ internal sealed class SdkCheckInSimulation(IExtensionDocuments documents, ICheck
         await writes.WaitAsync(cancellationToken);
         try
         {
-            if (await documents.ReadCommitAsync(operationId, cancellationToken) is not null) return;
+            if (await documents.ReadCommitAsync(operationId, cancellationToken) is not null)
+            {
+                var saved = await persistence.ReadRunAsync(task.Id, cancellationToken);
+                var runId = operationId.ToString("D");
+                bool Matches(CheckInRun run) => run.Id == runId && run.TaskRevision == task.Revision;
+                if (saved.Run is { } run && Matches(run) || saved.PreviousRuns?.Any(Matches) == true) return;
+                throw new CheckInFailure("checkin_operation_conflict");
+            }
             var current = await persistence.ReadTasksAsync(cancellationToken);
             if (!current.Store.Tasks.Any(saved => saved.Id == task.Id && saved.Revision == task.Revision))
                 throw new CheckInFailure("checkin_task_revision_conflict");

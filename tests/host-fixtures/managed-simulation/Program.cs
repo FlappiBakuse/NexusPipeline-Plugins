@@ -2,6 +2,7 @@ using System.Text.Json;
 using NexusPipeline.Extensibility.Assets;
 using NexusPipeline.Extensibility.Frontend;
 using NexusPipeline.Extensibility.Lifecycle;
+using NexusPipeline.Extensibility.Networking;
 using NexusPipeline.Extensibility.Notifications;
 using NexusPipeline.Extensibility.Scheduling;
 using NexusPipeline.Extensibility.Secrets;
@@ -11,11 +12,45 @@ using NexusPipeline.Extensions.GameActivities;
 using NexusPipeline.Extensions.GameCheckIn;
 using static FixtureStore;
 
+await EmptyActivitiesAsync(new HttpRequestException("debug_mock_mode_blocked"));
+await EmptyActivitiesAsync(new IOException("debug_mock_mode_blocked"));
 foreach (var mode in new[] { "light", "heavy" })
 {
     await WallpaperAsync(mode, mode == "light" ? 2 : 5);
     await ActivitiesAsync(mode, mode == "light" ? 3 : 8);
     await CheckInAsync(mode);
+}
+
+static async Task EmptyActivitiesAsync(Exception blocked)
+{
+    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+    var token = timeout.Token;
+    var documents = new SdkActivityDocuments(new FixtureStore());
+    var http = new BlockedActivityHttp(blocked);
+    var network = new SdkActivityNetwork(http);
+    var clock = new SimulationClock();
+    var source = ActivitySources.Resolve("blue-archive/cn");
+    await using var service = new ActivityCoordinator(documents, network, clock, null);
+    await service.InitializeAsync(token);
+    service.Start();
+    await service.TickAsync(token);
+    Require(http.Requests == 0, "empty activities idle before selection");
+    await service.SaveAsync(Guid.NewGuid(), 0, new() { SelectedGames = [source.GameId] }, token);
+    async Task<JsonElement> ReadStateAsync() => JsonSerializer.SerializeToElement(await service.StateAsync(token), ActivityJson.Options);
+    while ((await ReadStateAsync()).GetProperty("refreshing").GetBoolean()) await Task.Delay(10, token);
+    Require((await ReadStateAsync()).GetProperty("refreshOperation").GetProperty("status").GetString() == "succeeded",
+        "blocked activity refresh succeeds offline");
+    var saved = ActivityJson.Read<ActivityCache>((await documents.ReadAsync(source.DocumentName, token))!.Json);
+    Require(saved.NextCheckAt == DateTimeOffset.MaxValue && saved.FailureCount == 0 && saved.Diagnostics.Length == 0 &&
+        saved.Content?.Events.Single().Title == "Offline refresh preview", "offline activity refresh persisted");
+    clock.Now = clock.Now.AddDays(30);
+    await service.TickAsync(token);
+    Require(!(await ReadStateAsync()).GetProperty("refreshing").GetBoolean(), "offline activity has no due retry");
+    await service.RefreshAsync(Guid.NewGuid(), token);
+    var refreshed = ActivityJson.Read<ActivityCache>((await documents.ReadAsync(source.DocumentName, token))!.Json);
+    Require(refreshed.LastCheckedAt == clock.Now && refreshed.NextCheckAt == DateTimeOffset.MaxValue && http.Requests == 1,
+        "manual refresh stays offline after the first block");
+    Console.WriteLine($"PASS game-activities/empty ({blocked.GetType().Name}, persisted refresh, no retry)");
 }
 
 static async Task WallpaperAsync(string mode, int count)
@@ -103,12 +138,33 @@ static async Task CheckInAsync(string mode)
     var initial = (await views.StateAsync(client, default)).Tasks.Single(view => view.Id == task.Id);
     Require(initial.RecentRun is { Status: "partial" } first && first.Id == operation.ToString("D") &&
         first.Results.Any(row => row.Code == "success") && first.Results.Any(row => row.Code == "rate_limited") &&
-        initial.NextRunAt is not null, "check-in offline state");
+        initial.NextRunAt is not null && initial.Runs.Count(run => run.Id == first.Id) == 1, "check-in offline state and single recorded run");
+    async Task RequireConflictAsync(CheckInTask conflicting)
+    {
+        try { await simulation.RunAsync(operation, conflicting, default); }
+        catch (CheckInFailure error) when (error.Code == "checkin_operation_conflict") { return; }
+        throw new InvalidOperationException("Expected check-in operation conflict");
+    }
+    await RequireConflictAsync(tasks.First(other => other.Id != task.Id));
+    await RequireConflictAsync(task with { Revision = task.Revision + 1 });
     await views.RunNowAsync(client, Guid.NewGuid(), task.Id, default);
+    await views.RunNowAsync(client, operation, task.Id, default);
     var repeated = (await views.StateAsync(client, default)).Tasks.Single(view => view.Id == task.Id);
-    Require(repeated.RecentRun!.Results.Any(row => row.Code == "already") && repeated.Runs[1].Id == operation.ToString("D"),
-        "check-in duplicate operation and history");
-    Console.WriteLine($"PASS game-checkin/{mode}");
+    Require(repeated.RecentRun!.Results.Any(row => row.Code == "already") && repeated.Runs.Count(run => run.Id == operation.ToString("D")) == 1 &&
+        repeated.Runs[1].Id == operation.ToString("D"), "check-in duplicate operation and history");
+    Console.WriteLine($"PASS game-checkin/{mode} (idempotent replay, conflicting task and revision rejected)");
+}
+
+internal sealed class BlockedActivityHttp(Exception blocked) : IExtensionHttp
+{
+    private int requests;
+    internal int Requests => Volatile.Read(ref requests);
+
+    public ValueTask<ExtensionHttpResponse> SendAsync(ExtensionHttpRequest request, CancellationToken cancellationToken)
+    {
+        Interlocked.Increment(ref requests);
+        return ValueTask.FromException<ExtensionHttpResponse>(blocked);
+    }
 }
 
 internal sealed class SimulationClock : TimeProvider
