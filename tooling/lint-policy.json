@@ -4,6 +4,7 @@
   "sqliteCheckPaths": [],
   "osHandlePaths": [],
   "banPhysicalIdentity": true,
+  "enforcePluginsSdkOnly": true,
   "maxLintAllows": 0,
   "maxLintAllowsByRule": {
     "LLM_NO_SILENT_CATCH": 0,
@@ -18,6 +19,15 @@
     "PERF_NO_WRITETHROUGH_OR_FSYNC": [],
     "PERF_NO_FRONTEND_POLLING": [],
     "PERF_NO_NAMED_MUTEX": [],
-    "PERF_NO_SQLITE_UNSAFE_PRAGMA": []
+    "PERF_NO_SQLITE_UNSAFE_PRAGMA": [],
+    "PERF_NO_SYNC_OVER_ASYNC": [
+      "plugins/managed/maa-framework/src/Application/MaaWorkerRunner.cs",
+      "plugins/managed/maa-framework/src/Infrastructure/MaaControllerBridge.cs",
+      "plugins/managed/maa-framework/src/Infrastructure/MaaProgramProcess.cs"
+    ],
+    "PERF_NO_NONSECRET_ZEROMEMORY": [
+      "plugins/managed/maa-framework/src/Application/MaaTaskSession.cs",
+      "plugins/managed/maa-framework/src/Application/MaaWorkerRunner.cs"
+    ]
   }
 }
