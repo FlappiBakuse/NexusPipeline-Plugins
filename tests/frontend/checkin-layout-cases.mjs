@@ -36,6 +36,9 @@ export async function checkinLayoutCases({ page, test, hostRoot, reportRoot }) {
       await dialog.waitFor();
       const back = editor.getByRole('button', { name: 'Back', exact: true });
       const current = editor.getByRole('heading', { name: title, exact: true });
+      const activePage = editor.locator('.checkin-editor-page:visible');
+      if (await activePage.evaluate(element => getComputedStyle(element).animationName) !== 'none')
+        throw Error('Game settings should appear without a page animation');
       if (!await back.evaluate(element => document.activeElement === element))
         throw Error('Opening the game settings did not focus the header return button');
       await back.evaluate(button => {
@@ -79,15 +82,16 @@ export async function checkinLayoutCases({ page, test, hostRoot, reportRoot }) {
       await editor.getByRole('button', { name: '返回', exact: true }).press('Enter');
       const restoredEntry = editor.getByRole('button', { name: '游戏自动签到', exact: true });
       await restoredEntry.waitFor();
+      if (await activePage.evaluate(element => getComputedStyle(element).animationName) !== 'none')
+        throw Error('The main editor should reappear without a page animation');
       if (!await restoredEntry.evaluate(element => document.activeElement === element)
         || await editor.evaluate(element => element.scrollTop) !== parentScroll) throw Error('Return did not restore the parent entry and scroll position');
       if (!await editor.evaluate((element, original) => element === original && element.open, shell))
         throw Error('Page navigation replaced or closed the editor modal');
       await page.emulateMedia({ reducedMotion: 'reduce' });
       await restoredEntry.press('Enter');
-      const games = editor.locator('.checkin-editor-page:visible');
-      if (await games.evaluate(element => getComputedStyle(element).animationName) !== 'none')
-        throw Error('Reduced motion must disable the slide');
+      if (await activePage.evaluate(element => getComputedStyle(element).animationName) !== 'none')
+        throw Error('Game settings should also be immediate in reduced motion mode');
       await leaveCheckinSettings(page);
     } finally {
       await Promise.all(styles.map(style => style.evaluate(element => element.remove())));
@@ -172,10 +176,10 @@ export async function checkinLayoutCases({ page, test, hostRoot, reportRoot }) {
       const style = getComputedStyle(element);
       const header = element.querySelector('.checkin-heading').getBoundingClientRect();
       const grid = element.querySelector('.checkin-task-list').getBoundingClientRect();
-      return [style.borderTopWidth, style.paddingTop, style.backgroundColor, style.boxShadow, grid.top - header.bottom];
+      return [style.borderTopWidth, style.paddingTop, style.backgroundColor, style.boxShadow, header.height, grid.top - header.bottom];
     });
-    if (String(canvas) !== '0px,0px,rgba(0, 0, 0, 0),none,24')
-      throw Error('Check-in page must sit on the workspace with a 24px header gap: ' + canvas);
+    if (String(canvas) !== '0px,0px,rgba(0, 0, 0, 0),none,50,16')
+      throw Error('Check-in page must sit on the workspace with a 50px heading and a 16px header gap: ' + canvas);
     await first.getByRole('button', { name: '运行记录', exact: true }).click();
     const fallback = page.locator('.checkin-records-modal');
     await fallback.locator('.checkin-record-run[open]').getByText('原神', { exact: true }).waitFor();

@@ -257,7 +257,6 @@ function taskEditorPages(panel: Panel, dialog: PluginModal, title: string, state
     details.hidden = !inGames;
     main.hidden = inGames;
     returnButton.hidden = !inGames;
-    (inGames ? details : main).dataset.enter = inGames ? 'forward' : 'back';
     updateHeading();
     changed();
     visibility(visible(), !next);

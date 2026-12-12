@@ -42,6 +42,10 @@ function mountPage(surface: ExtensionSurface, t: Translate, locale: string, prov
   list.className = 'checkin-task-list';
   const empty = document.createElement('nexus-empty-state') as UiElement<'nexus-empty-state'>;
   empty.className = 'checkin-empty';
+  const calendar = document.createElement('nexus-icon');
+  calendar.slot = 'icon';
+  calendar.setAttribute('name', 'checkin');
+  empty.append(calendar);
   bindLocale(t, panel.signal, empty, 'title', () => {
     empty.title = t('正在读取签到任务…');
   });
@@ -138,6 +142,12 @@ function mountPage(surface: ExtensionSurface, t: Translate, locale: string, prov
   });
   const draw = () => {
     add.disabled = !state;
+    const showEmpty = !!state && !state.tasks.length;
+    const destination = showEmpty ? empty : heading;
+    if (add.parentElement !== destination) {
+      add.slot = showEmpty ? 'actions' : '';
+      destination.append(add);
+    }
     list.hidden = !state?.tasks.length;
     empty.hidden = !!state?.tasks.length;
     bindLocale(t, panel.signal, empty, 'title', () => {
