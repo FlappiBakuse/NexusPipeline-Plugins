@@ -41,3 +41,9 @@ MaaEnd 与 MaaStellaSora 专项直接调用用户本机已安装的上游程序�
 ## 构建与验证
 
 按改动范围挑选对应产品假设——如固定入口消费方、真实日志来源、配置 CAS、任务结果判定与重试边界；若改动共享 `adapter-runtime`，须扩大至全部受影响消费者。Node 与 Host/Jint 验证命令见[定向验证](../development/validation.md)，切片构建与打包命令见[构建指南](../development/building.md)。
+
+## 观察任务选择
+
+MaaEnd、MaaS 和通用 MaaFramework 共用选择逻辑。每批以集合核对启用且已选的任务 ID，重复或越界选择仍拒绝。按原任务顺序生成观察视图，省略选择与显式空选择保持不同语义。
+
+BetterGI、BAAH 和 MaaEnd 在每批内按任务 ID 查找第一条结果，更新直接作用于原记录。新增结果按到达顺序追加。检查点只保存原始数组，索引不参与序列化，重名任务的判定仍依赖各专项原有证据。
