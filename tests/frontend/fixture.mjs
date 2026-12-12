@@ -299,7 +299,7 @@ await test('activities carousel and details', async () => {
     for (const advance of [next, previous]) {
       await page.mouse.move(0, 0);
       const defaults = await toolStyles();
-      if (defaults.length !== 4 || defaults.some(style =>
+      if (defaults.length !== 3 || defaults.some(style =>
         String(style) !== String(expected('rgb(230, 234, 240)', shadow)))) throw Error('Banner tools lost the arrow styling');
       for (const [index, tool] of (await tools.all()).entries()) {
         await tool.hover();
@@ -325,8 +325,6 @@ await test('activities carousel and details', async () => {
   await page.locator('.activity-slide[aria-hidden=false]').getByText('Version Two', { exact: true }).waitFor();
   await page.getByRole('button', { name: '暂停轮播', exact: true }).click();
   await page.getByRole('button', { name: '继续轮播', exact: true }).waitFor();
-  await page.getByRole('button', { name: '整行加高', exact: true }).click();
-  await page.getByRole('button', { name: '恢复整行', exact: true }).click();
   await page.getByRole('button', { name: '查看Other活动详情', exact: true }).click();
   await page.getByRole('heading', { name: '活动详情', exact: true }).waitFor();
   await page.getByRole('heading', { name: 'Event Two', exact: true }).waitFor();

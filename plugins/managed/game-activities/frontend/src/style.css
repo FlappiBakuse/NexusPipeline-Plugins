@@ -16,7 +16,9 @@
 .activity-carousel {
   box-sizing: border-box;
   width: 100%;
-  height: clamp(206px, 29vh + 2px, 272px);
+  height: var(--nx-dashboard-height, auto);
+  min-height: var(--nx-dashboard-min-height, 0px);
+  aspect-ratio: var(--nx-dashboard-aspect, 2.7);
   position: relative;
   min-width: 0;
   border: 1px solid var(--nx-color-border);
@@ -26,12 +28,6 @@
   color: white;
   box-shadow: var(--nx-surface-shadow);
 }
-.activity-carousel:is([data-size="wide"], [data-size="tall"]) {
-  height: auto;
-  min-height: 300px;
-  aspect-ratio: 2.7;
-}
-.activity-carousel[data-size="tall"] { aspect-ratio: 16 / 9; }
 .activity-viewport {
   position: absolute;
   inset: 0;
@@ -230,14 +226,32 @@
 .activity-indicator:hover {
   background: transparent;
 }
+.activity-tools[hidden] { display: none; }
 .activity-empty {
   display: grid;
-  place-items: center;
-  min-height: 190px;
+  place-content: center;
+  justify-items: center;
+  gap: 14px;
   width: 100%;
-  margin: 0;
-  color: white;
+  background: radial-gradient(ellipse at 65% 120%, #6392ac, transparent 60%), linear-gradient(155deg, #101c30, #26476c);
 }
+.activity-empty::before {
+  content: '';
+  width: 42px;
+  height: 21px;
+  border: 2px solid;
+  border-radius: 24px 24px 0 0;
+  box-shadow: 0 6px 0 -4px, 0 12px 0 -5px;
+}
+.activity-panel .activity-empty h3 { margin: 0; color: white; }
+.activity-panel .activity-empty button {
+  color: white;
+  padding: 8px 16px;
+  border: 1px solid #ffffff66;
+  background: #ffffff10;
+  border-radius: var(--nx-radius-md);
+}
+.activity-panel .activity-empty button:hover { background: #ffffff24; }
 .activity-panel [hidden] {
   display: none !important;
 }
@@ -249,8 +263,10 @@
 }
 .activity-panel nexus-modal .plugin-actions {
   justify-content: flex-end;
-  gap: 12px;
   width: 100%;
+}
+@media (pointer: coarse) {
+  .activity-tool { width: 44px; height: 44px; }
 }
 @media (max-width: 768px) {
   .activity-game-row {
@@ -258,8 +274,6 @@
   }
 }
 @media (max-width: 600px) {
-  .activity-carousel[data-size="wide"] { height: 204px; min-height: 0; aspect-ratio: auto; }
-  .activity-carousel[data-size="tall"] { height: 310px; min-height: 0; aspect-ratio: auto; }
   .activity-panel .activity-copy h3 { font-size: 18px; -webkit-line-clamp: 1; }
   .activity-deadline { font-size: 11px; }
   .activity-copy {
