@@ -14,6 +14,9 @@
   display: block;
 }
 .activity-carousel {
+  box-sizing: border-box;
+  width: 100%;
+  height: clamp(206px, 29vh + 2px, 272px);
   position: relative;
   min-width: 0;
   border: 1px solid var(--nx-color-border);
@@ -23,11 +26,19 @@
   color: white;
   box-shadow: var(--nx-surface-shadow);
 }
+.activity-carousel:is([data-size="wide"], [data-size="tall"]) {
+  height: auto;
+  min-height: 300px;
+  aspect-ratio: 2.7;
+}
+.activity-carousel[data-size="tall"] { aspect-ratio: 16 / 9; }
 .activity-viewport {
-  min-height: 190px;
+  position: absolute;
+  inset: 0;
   overflow: hidden;
 }
 .activity-track {
+  height: 100%;
   display: flex;
   transition: transform 450ms cubic-bezier(0.22, 0.68, 0, 1);
 }
@@ -35,13 +46,9 @@
   position: relative;
   flex: 0 0 100%;
   min-width: 0;
-  min-height: 300px;
-  aspect-ratio: 2.7;
+  height: 100%;
   overflow: hidden;
   background: linear-gradient(125deg, #1b335b, #29394b);
-}
-.activity-expanded .activity-slide {
-  aspect-ratio: 16 / 9;
 }
 .activity-cover {
   position: absolute;
@@ -63,7 +70,7 @@
   z-index: 1;
   left: 64px;
   right: 64px;
-  bottom: 48px;
+  bottom: 36px;
   pointer-events: none;
 }
 .activity-meta {
@@ -81,9 +88,13 @@
   font-size: 11px;
 }
 .activity-panel .activity-copy h3 {
-  margin: 10px 0;
+  margin: 6px 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
   color: white;
-  font-size: clamp(22px, 2.8vw, 32px);
+  font-size: clamp(20px, 2.1vw, 28px);
   font-weight: 700;
   line-height: 1.25;
 }
@@ -128,12 +139,12 @@
   gap: 4px;
 }
 .activity-tool {
-  width: 40px;
-  height: 40px;
+  width: 32px;
+  height: 32px;
 }
 .activity-tool svg {
-  width: 24px;
-  height: 24px;
+  width: 18px;
+  height: 18px;
 }
 .activity-carousel :is(.activity-previous, .activity-next) {
   position: absolute;
@@ -247,12 +258,13 @@
   }
 }
 @media (max-width: 600px) {
-  .activity-slide {
-    min-height: 310px;
-  }
+  .activity-carousel[data-size="wide"] { height: 204px; min-height: 0; aspect-ratio: auto; }
+  .activity-carousel[data-size="tall"] { height: 310px; min-height: 0; aspect-ratio: auto; }
+  .activity-panel .activity-copy h3 { font-size: 18px; -webkit-line-clamp: 1; }
+  .activity-deadline { font-size: 11px; }
   .activity-copy {
-    left: 56px;
-    right: 56px;
+    left: 38px;
+    right: 38px;
   }
   .activity-game-row > nexus-select {
     width: 120px;
@@ -261,10 +273,10 @@
     gap: 4px 8px;
   }
   .activity-previous {
-    left: 8px;
+    left: 0;
   }
   .activity-next {
-    right: 8px;
+    right: 0;
   }
 }
 @media (prefers-reduced-motion: reduce) {

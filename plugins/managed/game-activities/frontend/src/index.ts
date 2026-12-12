@@ -31,7 +31,6 @@ async function mountCarousel(surface: ExtensionSurface, t: Translate, locale: st
     hovered = false,
     focused = false;
   let paused = false,
-    expanded = false,
     visible = surface.visible,
     refreshing = false;
   let details: ReturnType<typeof openActivityDetails> | undefined, settings: ReturnType<typeof openActivitySettings> | undefined;
@@ -132,12 +131,8 @@ async function mountCarousel(surface: ExtensionSurface, t: Translate, locale: st
     },
     pause: () => {
       paused = !paused;
-      view.appearance(expanded, paused);
+      view.appearance(paused);
       reset();
-    },
-    expand: () => {
-      expanded = !expanded;
-      view.appearance(expanded, paused);
     }
   }, covers);
   function update(next: ActivityState): void {
@@ -153,7 +148,7 @@ async function mountCarousel(surface: ExtensionSurface, t: Translate, locale: st
       const index = feeds().findIndex((feed) => feed.id === selected);
       active = Math.max(0, index);
       view.render(next, feeds(), active);
-      view.appearance(expanded, paused);
+      view.appearance(paused);
       if (details) {
         const opened = feeds().find(feed => feed.id === details?.feedId);
         details.replace(opened ? activityDetailReads(ports!, opened, next.revision, panel.signal) : undefined, now());

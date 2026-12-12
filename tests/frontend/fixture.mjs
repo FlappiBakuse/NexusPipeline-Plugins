@@ -325,7 +325,8 @@ await test('activities carousel and details', async () => {
   await page.locator('.activity-slide[aria-hidden=false]').getByText('Version Two', { exact: true }).waitFor();
   await page.getByRole('button', { name: '暂停轮播', exact: true }).click();
   await page.getByRole('button', { name: '继续轮播', exact: true }).waitFor();
-  await page.getByRole('button', { name: '放大卡片', exact: true }).click();
+  await page.getByRole('button', { name: '整行加高', exact: true }).click();
+  await page.getByRole('button', { name: '恢复整行', exact: true }).click();
   await page.getByRole('button', { name: '查看Other活动详情', exact: true }).click();
   await page.getByRole('heading', { name: '活动详情', exact: true }).waitFor();
   await page.getByRole('heading', { name: 'Event Two', exact: true }).waitFor();

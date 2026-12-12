@@ -19,7 +19,6 @@ export function createCarousel(
     settings: () => void;
     refresh: () => void;
     pause: () => void;
-    expand: () => void;
   },
   prepared: ReadonlyMap<string, Blob>
 ) {
@@ -51,7 +50,6 @@ export function createCarousel(
     state: ActivityState | undefined,
     selected = 0;
   let visible = surface.visible,
-    expanded = false,
     paused = false;
   const timings = new Map<string, HTMLElement>();
   const icon = (label: () => string, drawing: string, action: () => void) => {
@@ -87,8 +85,47 @@ export function createCarousel(
   };
   const collapsedIcon = 'M3 8V3H8M3 3 10 10M16 21H21V16M21 21 14 14';
   const pauseIcon = 'M9 5v14M15 5v14';
+  let size: 'compact' | 'wide' | 'tall' = 'compact';
+  const canShare = () => getComputedStyle(stage).getPropertyValue('--nx-dashboard-compact').trim() === '1';
+  const currentSize = () => size === 'compact' && !canShare() ? 'wide' : size;
   const { button: expandButton, path: resizePath, updateLabel: labelExpand } =
-    icon(() => expanded ? '缩小卡片' : '放大卡片', collapsedIcon, actions.expand);
+    icon(() => currentSize() === 'compact' ? '放大至整行' : size !== 'tall' ? '整行加高' :
+      canShare() ? '缩为小卡片' : '恢复整行', collapsedIcon, resize);
+  function syncSize() {
+    const current = currentSize();
+    if (stage.dataset.size === current && stage.dataset.share === String(canShare())) return;
+    stage.dataset.size = current;
+    stage.dataset.share = String(canShare());
+    resizePath.setAttribute('d', current === 'tall' ? 'M3 10H10V3M10 10 3 3M21 14H14V21M14 14 21 21' :
+      current === 'wide' ? 'M12 3v18m-5-13 5-5 5 5M7 16l5 5 5-5' : collapsedIcon);
+    labelExpand();
+  }
+  function fullRow(value: boolean) {
+    stage.dispatchEvent(new CustomEvent('nexus-dashboard-full-row', { bubbles: true, composed: true, detail: value }));
+  }
+  let motion: Animation | undefined;
+  function resize() {
+    const before = stage.getBoundingClientRect();
+    motion?.cancel();
+    const current = currentSize();
+    size = current === 'compact' ? 'wide' : current === 'wide' ? 'tall' : 'compact';
+    fullRow(size !== 'compact');
+    syncSize();
+    // Measure the new row after the dashboard has applied its grid spans, before paint.
+    queueMicrotask(() => {
+      if (signal.aborted || !before.width || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      const duration = getComputedStyle(stage).getPropertyValue('--nx-motion-duration-normal');
+      if (duration && parseFloat(duration) === 0) return;
+      const after = stage.getBoundingClientRect();
+      if (!after.width) return;
+      // Animate the crop box, never scale the artwork, text or controls.
+      const frame = (rect: DOMRect) => ({
+        width: rect.width + 'px', height: rect.height + 'px', minHeight: '0', zIndex: '1',
+        transform: 'translateX(' + (rect.left - after.left) + 'px)'
+      });
+      motion = stage.animate([frame(before), frame(after)], { duration: 320, easing: 'cubic-bezier(.22,.8,.25,1)' });
+    });
+  }
   const { button: pauseButton, path: pausePath, updateLabel: labelPause } =
     icon(() => paused ? '继续轮播' : '暂停轮播', pauseIcon, actions.pause);
   const { button: refreshButton } = icon(() => '刷新', 'M20 9A8 8 0 1 0 20 15M20 4v5h-5', actions.refresh);
@@ -108,6 +145,9 @@ export function createCarousel(
   const next = pageButton('next', '下一款游戏', 1);
   stage.append(viewport, tools, indicators);
   panel.body.append(stage);
+  syncSize();
+  const observer = new ResizeObserver(syncSize);
+  observer.observe(panel.body);
   for (const button of [expandButton, pauseButton, refreshButton]) button.hidden = true;
   settingsButton.disabled = true;
   previous.hidden = next.hidden = indicators.hidden = true;
@@ -282,17 +322,9 @@ export function createCarousel(
     tick();
   }
 
-  function appearance(isExpanded: boolean, isPaused: boolean): void {
-    expanded = isExpanded;
+  function appearance(isPaused: boolean): void {
     paused = isPaused;
-    resizeCarousel(stage, expanded, signal);
-    resizePath.setAttribute(
-      'd',
-      expanded ? 'M3 10H10V3M10 10 3 3M21 14H14V21M14 14 21 21' : collapsedIcon
-    );
-    labelExpand();
     labelPause();
-    expandButton.setAttribute('aria-pressed', String(expanded));
     pauseButton.setAttribute('aria-pressed', String(paused));
     pausePath.setAttribute('d', paused ? 'M8 5l11 7-11 7z' : pauseIcon);
   }
@@ -326,31 +358,15 @@ export function createCarousel(
           void loadCover(feed, track.children[index]!.querySelector('img')!, generation);
     },
     dispose() {
+      observer.disconnect();
+      motion?.cancel();
+      if (size !== 'compact') fullRow(false);
       release(false);
       contentOwner.abort();
       owner.abort();
       stage.remove();
     }
   };
-}
-
-function resizeCarousel(stage: HTMLElement, expanded: boolean, signal: AbortSignal): void {
-  const viewport = stage.querySelector<HTMLElement>('.activity-viewport')!;
-  const surfaces = [viewport, ...stage.querySelectorAll<HTMLElement>('.activity-slide')];
-  const before = viewport.getBoundingClientRect().height;
-  for (const surface of surfaces)
-    for (const animation of surface.getAnimations()) animation.cancel();
-  stage.classList.toggle('activity-expanded', expanded);
-  const after = viewport.getBoundingClientRect().height;
-  const duration = getComputedStyle(stage).getPropertyValue('--nx-motion-duration-normal');
-  if (!before || before === after || signal.aborted || matchMedia('(prefers-reduced-motion: reduce)').matches ||
-      duration && parseFloat(duration) === 0) return;
-  const animations = surfaces.map(surface => surface.animate([{ height: before + 'px' }, { height: after + 'px' }],
-    { duration: 240, easing: 'cubic-bezier(.2,.8,.2,1)' }));
-  const cancel = () => animations.forEach(animation => animation.cancel());
-  signal.addEventListener('abort', cancel, { once: true });
-  void Promise.all(animations.map(animation => animation.finished)).catch(() => {})
-    .finally(() => signal.removeEventListener('abort', cancel));
 }
 
 function pageChevron(direction: 'previous' | 'next'): SVGSVGElement {
