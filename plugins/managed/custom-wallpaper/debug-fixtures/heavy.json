@@ -8,7 +8,7 @@
       "content": {
         "format": "nexus.wallpaper.settings",
         "version": 1,
-        "enabled": true,
+        "enabled": false,
         "assets": [
           {
             "id": "86ef53fcb7866b0811381007d4a3559d3258efc104ccd738fab3a71fd70f022b",

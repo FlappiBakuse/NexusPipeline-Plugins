@@ -62,21 +62,21 @@ static async Task WallpaperAsync(string mode, int count)
     await using var service = new WallpaperService(context);
     var result = await service.InvokeAsync(new("read-state", null, "fixture", true, "{}"u8.ToArray()), default);
     using var state = JsonDocument.Parse(result.Content);
-    var current = state.RootElement.GetProperty("currentId").GetString();
-    Require(state.RootElement.GetProperty("effectiveEnabled").GetBoolean() && state.RootElement.GetProperty("assets").GetArrayLength() == count, "wallpaper library");
-    var preview = await service.InvokeAsync(new("read-asset", null, "fixture", true, JsonSerializer.SerializeToUtf8Bytes(new { assetId = current })), default);
-    Require(preview.ContentType == "image/png" && preview.Content.Length > 100, "wallpaper preview");
+    Require(!state.RootElement.TryGetProperty("currentId", out _) && !state.RootElement.GetProperty("enabled").GetBoolean() &&
+        !state.RootElement.GetProperty("effectiveEnabled").GetBoolean() && state.RootElement.GetProperty("assets").GetArrayLength() == count, "wallpaper library");
     var seeded = WallpaperJson.Read((await store.ReadAsync("settings", default))!.Json);
+    var preview = await service.InvokeAsync(new("read-asset", null, "fixture", true, JsonSerializer.SerializeToUtf8Bytes(new { assetId = seeded.Order[0] })), default);
+    Require(preview.ContentType == "image/png" && preview.Content.Length > 100, "wallpaper preview");
     if (mode == "heavy")
     {
         var cursor = new WallpaperCursor();
         var start = DateTimeOffset.FromUnixTimeMilliseconds(seeded.Rotation.EpochUnixMs);
-        var first = cursor.Resolve(seeded, null, start);
-        var second = cursor.Resolve(seeded, null, start.AddMinutes(seeded.Rotation.IntervalMinutes));
+        var first = cursor.Resolve(seeded with { Enabled = true }, null, start);
+        var second = cursor.Resolve(seeded with { Enabled = true }, null, start.AddMinutes(seeded.Rotation.IntervalMinutes));
         Require(first.Next is not null && second.Current != first.Current, "wallpaper timed rotation");
     }
     var id = seeded.Order[^1];
-    var request = new { revision = 1, patch = new { selectedId = id, order = seeded.Order.Reverse(), rotation = new { mode = "off", intervalMinutes = 15 } } };
+    var request = new { revision = 1, patch = new { enabled = true, selectedId = id, order = seeded.Order.Reverse(), rotation = new { mode = "off", intervalMinutes = 15 } } };
     var reply = await service.InvokeAsync(new("save-settings", Guid.NewGuid(), "fixture", true, JsonSerializer.SerializeToUtf8Bytes(request)), default);
     using var applied = JsonDocument.Parse(reply.Content);
     Require(applied.RootElement.GetProperty("currentId").GetString() == id && applied.RootElement.GetProperty("order")[0].GetString() == id, "wallpaper apply");
@@ -124,6 +124,7 @@ static async Task CheckInAsync(string mode)
     var store = FixtureStore.Read("game-checkin", mode);
     var persistence = new SdkCheckInPersistence(store, Unused<IExtensionSecretPort>(), Unused<ISecretDocuments>());
     var tasks = (await persistence.ReadTasksAsync(default)).Store.Tasks;
+    Require(tasks.All(item => item.Games.Values.Any(games => games.Length > 0)), "check-in requires a game");
     var task = tasks.First(item => item.Games.GetValueOrDefault("kuro")?.Contains("ww") == true &&
         item.Games.Values.Sum(games => games.Length) > 1);
     var work = new SimulationWork(tasks);

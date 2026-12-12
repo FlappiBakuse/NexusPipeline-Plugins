@@ -8,21 +8,9 @@
       "content": {
         "formatVersion": 1,
         "tasks": [
-          {"id": "7f416ff1-f047-5e93-87f7-f9e8b3753ce7", "revision": 1, "name": "未配置游戏", "remark": "", "enabled": false, "games": {}, "schedules": [], "notification": {"enabled": false, "notificationTaskIds": []}, "protocol": {"cnDeviceId": "d6b96c39-0222-5bd3-bd49-8cdcaf31e4a5", "kuroDeviceId": "e3c4f758-2a89-5134-9dbf-5516efceef08", "kuroDistinctId": "e2303cf4-25e0-5575-8c55-fe17ddb60cf8"}},
           {"id": "943a0757-8583-5c32-97c1-8f9619143794", "revision": 1, "name": "原神国服", "remark": "离线模拟任务", "enabled": true, "games": {"cn": ["gi"]}, "schedules": [{"id": "12570840-c639-5739-bf18-925a53696410", "days": [1, 3, 5], "enabled": true, "time": "09:05"}], "notification": {"enabled": false, "notificationTaskIds": []}, "protocol": {"cnDeviceId": "a3ab8dad-a680-54c1-a7ba-57ed5789322e", "kuroDeviceId": "12d60e87-fa2c-5c0e-8bb1-6c37293ed5ee", "kuroDistinctId": "52a5f17f-80ca-54cc-9d90-79e8f78d8512"}},
           {"id": "c3d7453f-dac6-5336-af51-32f6f5d41c11", "revision": 1, "name": "星穹铁道与鸣潮", "remark": "离线模拟任务", "enabled": true, "games": {"os": ["hsr"], "kuro": ["ww"]}, "schedules": [{"id": "0a64132d-f287-5fb9-9243-8e5aff598997", "days": [1, 3, 5], "enabled": true, "time": "10:10"}, {"id": "6eaaef8f-5a97-5fd3-a280-56f5d4957a77", "days": [0, 6], "enabled": true, "time": "17:25"}], "notification": {"enabled": false, "notificationTaskIds": []}, "protocol": {"cnDeviceId": "ed430106-c29a-5c50-aae7-18faa86c2e2d", "kuroDeviceId": "d769e53b-571c-5272-8e78-feb63a771f18", "kuroDistinctId": "c6315fb2-559b-59c0-abc1-ffe56423ea7c"}},
           {"id": "f34855be-77d6-5adb-b4ad-6aaf410a87ab", "revision": 1, "name": "五款游戏的每周签到", "remark": "签到前检查国服、国际服及多账号状态。\n签到前检查国服、国际服及多账号状态。\n签到前检查国服、国际服及多账号状态。\n签到前检查国服、国际服及多账号状态。\n签到前检查国服、国际服及多账号状态。\n签到前检查国服、国际服及多账号状态。\n签到前检查国服、国际服及多账号状态。\n签到前检查国服、国际服及多账号状态。\n签到前检查国服、国际服及多账号状态。", "enabled": true, "games": {"cn": ["gi", "hsr", "zzz"], "skland": ["endfield"], "tajiduo": ["nte"]}, "schedules": [{"id": "d3c0abb4-fa47-5adf-9b37-8e4b2cbf2b44", "days": [1, 3, 5], "enabled": true, "time": "11:15"}, {"id": "d1e088ad-a755-500b-b893-2601829d1d01", "days": [0, 6], "enabled": false, "time": "18:30"}, {"id": "c11e56fe-d5f0-50aa-8657-b39e03f09087", "days": [0, 1, 2, 3, 4, 5, 6], "enabled": false, "time": "01:45"}], "notification": {"enabled": false, "notificationTaskIds": []}, "protocol": {"cnDeviceId": "8b93aa17-284d-5d79-b0e8-16c0fc8a73ff", "kuroDeviceId": "ea86eca0-12b5-5aec-b286-1c06568c58a3", "kuroDistinctId": "b75599c3-f6c0-5176-a649-0be1150a5679"}}
-        ]
-      }
-    },
-    {
-      "name": "run-7f416ff1f0475e9387f7f9e8b3753ce7",
-      "content": {
-        "formatVersion": 1,
-        "run": {"id": "16ad0714-456b-5759-9639-3c28184c4e86", "trigger": "manual", "status": "cancelled", "startedAt": "2026-12-07T00:30:00Z", "completedAt": "2026-12-07T00:30:12Z", "results": [], "attemptId": "e2b52668-49fa-5e7e-918a-8be80e0417c9", "taskRevision": 1},
-        "previousRuns": [
-          {"id": "f9707829-8118-5a4a-92b1-4972d671713a", "trigger": "scheduled", "status": "cancelled", "startedAt": "2026-12-06T00:30:00Z", "completedAt": "2026-12-06T00:30:12Z", "results": [], "attemptId": "80025912-144c-563d-80f0-b9e31af285b6", "taskRevision": 1},
-          {"id": "c6eb3db2-41e7-532d-bf27-70e05c99ef1b", "trigger": "manual", "status": "cancelled", "startedAt": "2026-12-05T00:30:00Z", "completedAt": "2026-12-05T00:30:12Z", "results": [], "attemptId": "d0afebd9-c8d3-552c-9deb-65aa92d302b6", "taskRevision": 1}
         ]
       }
     },
