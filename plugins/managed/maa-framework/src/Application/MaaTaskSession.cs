@@ -162,26 +162,30 @@ internal sealed class MaaTaskSession : IAsyncDisposable
                     }
                 }
                 Require(id > 0, "maa_task_not_accepted");
-                var status = await WaitAsync(() => native!.MaaTaskerStatus(tasker, id), timer, token).ConfigureAwait(false);
+                var status = await WaitAsync(() => native!.MaaTaskerStatus(tasker, id), timer, token, callbacks).ConfigureAwait(false);
                 lock (gate) facts.Add(new(task.OccurrenceId, task.SourceId, repetition, id, status));
                 Interlocked.Exchange(ref activeTask, 0);
                 token.ThrowIfCancellationRequested(); ThrowCallback(); agents?.RequireRunning();
                 if (status != 3000) return;
             }
     }
-    private async Task<int> WaitAsync(Func<int> status, Stopwatch timer, CancellationToken cancellation)
+    private async Task<int> WaitAsync(Func<int> status, Stopwatch timer, CancellationToken cancellation,
+        MaaControllerBridge? events = null)
     {
+        var signalled = false;
         while (true)
         {
             cancellation.ThrowIfCancellationRequested(); ThrowCallback();
             int value; lock (nativeGate) value = status();
             if (value is 3000 or 4000) return value;
             Require(value is 1000 or 2000, "maa_operation_status_invalid");
-            // The vendor wait calls block without cancellation. Sample status within the operation's deadline
-            // so cancellation and callback failure can hand off to the native drain before handles are released.
+            // Terminal events can precede the native status update. Only the status above completes a task.
             var remaining = operationTimeout - timer.Elapsed;
             if (remaining <= TimeSpan.Zero) throw new TimeoutException("maa_operation_timeout");
-            await Task.Delay(remaining < TimeSpan.FromMilliseconds(50) ? remaining : TimeSpan.FromMilliseconds(50), cancellation).ConfigureAwait(false);
+            var interval = TimeSpan.FromMilliseconds(events is null ? 50 : signalled ? 1 : 250);
+            var delay = remaining < interval ? remaining : interval;
+            if (events is null) await Task.Delay(delay, cancellation).ConfigureAwait(false);
+            else signalled = await events.WaitForTaskChangeAsync(delay, cancellation).ConfigureAwait(false);
         }
     }
     internal Task StopAsync()

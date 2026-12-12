@@ -16,6 +16,8 @@ internal sealed class MaaControllerBridge : IDisposable
     private readonly object gate = new();
     private readonly Queue<MaaNativeEvent> events = [];
     private readonly TaskCompletionSource drained = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly SemaphoreSlim taskChanged = new(0, 1);
+    internal Task<bool> WaitForTaskChangeAsync(TimeSpan timeout, CancellationToken token) => taskChanged.WaitAsync(timeout, token);
     private int active;
     private bool inputsClosed, closed;
     private string? fault;
@@ -92,7 +94,10 @@ internal sealed class MaaControllerBridge : IDisposable
     }
     private bool Capture(nint image)
     {
-        var bytes = port.Capture(cancellation).ToArray();
+        var frame = port.Capture(cancellation);
+        // The device client returns a dedicated frame. A slice must never expose its surrounding bytes to native code.
+        var bytes = MemoryMarshal.TryGetArray(frame, out var segment) && segment.Array is { } array && array.Length == frame.Length
+            ? array : frame.ToArray();
         if (bytes.Length is < 33 or > 8388608 || !bytes.AsSpan().StartsWith(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 })) throw new IOException("maa_capture_format_invalid");
         return native.MaaImageBufferSetEncoded(image, bytes, (ulong)bytes.Length) != 0;
     }
@@ -110,6 +115,7 @@ internal sealed class MaaControllerBridge : IDisposable
             {
                 if (events.Count == 256) events.Dequeue();
                 events.Enqueue(new(task, code));
+                if (code != "Tasker.Task.Starting" && taskChanged.CurrentCount == 0) taskChanged.Release();
             }
         }
         catch (Exception failure) { RecordFault(failure); }
@@ -119,6 +125,7 @@ internal sealed class MaaControllerBridge : IDisposable
     {
         if (failure is OperationCanceledException && cancellation.IsCancellationRequested) return;
         Interlocked.CompareExchange(ref fault, "maa_controller_callback_" + failure.GetType().Name, null);
+        lock (gate) if (taskChanged.CurrentCount == 0) taskChanged.Release();
     }
     private void Add(int index, Delegate callback)
     {
@@ -142,6 +149,7 @@ internal sealed class MaaControllerBridge : IDisposable
         lock (gate)
         {
             if (!closed || active != 0) throw new IOException("maa_callback_drain_unproven");
+            taskChanged.Dispose();
             var value = Interlocked.Exchange(ref table, 0); if (value != 0) Marshal.FreeHGlobal(value); roots.Clear();
         }
     }
