@@ -7,8 +7,9 @@ internal sealed class PersistencePorts : IExtensionDocuments, IExtensionSecretPo
     private readonly Dictionary<(Guid, string), Field> fields = [];
     private readonly Dictionary<Guid, DocumentCommit> commits = [];
     internal ExtensionDocument? Document;
+    internal int TaskReads;
     public ValueTask<ExtensionDocument?> ReadAsync(string name, CancellationToken cancellationToken)
-    { return ValueTask.FromResult(name == "tasks" ? Document : null); }
+    { if (name == "tasks") TaskReads++; return ValueTask.FromResult(name == "tasks" ? Document : null); }
     public ValueTask<DocumentCommit> WriteAsync(Guid operationId, string name, long expectedRevision, ReadOnlyMemory<byte> json, CancellationToken cancellationToken)
     { throw new InvalidOperationException("ordinary_document_write_unexpected"); }
     public ValueTask<DocumentCommit?> ReadCommitAsync(Guid operationId, CancellationToken cancellationToken)

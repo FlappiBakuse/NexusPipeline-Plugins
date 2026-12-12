@@ -16,6 +16,9 @@ internal static class FrontendCases
             Assert(state.Tasks.Single().IsRunning && state.Platforms.Sum(platform => platform.Games.Length) == 14 && state.ConfigurationRevision == 0);
             Assert(!json.Contains("protocol", StringComparison.OrdinalIgnoreCase) && !json.Contains(task.Protocol.CnDeviceId.ToString("D"), StringComparison.Ordinal));
             Assert(state.NotificationTasks.Single().Id == "target-one" && !state.Platforms.Any(platform => platform.BrowserLogin.Ready));
+            Assert(((CheckInState)fixture.Invoke("read-state", "{}")).Revision == state.Revision);
+            fixture.Runtime.Running = false;
+            Assert(((CheckInState)fixture.Invoke("read-state", "{}")).Revision > state.Revision);
             File.WriteAllBytes(viewModel, CheckInJson.Bytes(initial));
         });
         run("frontend-new-editor-save-reorder-delete-use-real-application-cas", () =>
