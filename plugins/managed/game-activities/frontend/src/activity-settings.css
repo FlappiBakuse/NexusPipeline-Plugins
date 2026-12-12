@@ -1,6 +1,6 @@
 .activity-panel .activity-settings h3 {
-  font-size: 14px;
-  line-height: 1.35;
+  font-size: 15px;
+  line-height: 22px;
   margin: 0 0 12px;
 }
 .activity-game-list {
@@ -13,8 +13,8 @@
 .activity-game-row {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 12px 8px;
+  gap: 12px;
+  padding: 8px 12px;
 }
 .activity-game-row + .activity-game-row {
   border-top: 1px solid var(--nx-color-border);
@@ -25,7 +25,8 @@
   flex: 1;
   min-width: 0;
   min-height: 40px;
-  font-size: 13px;
+  font-size: 14px;
+  font-weight: 600;
 }
 .activity-game-row > nexus-select {
   width: 180px;
@@ -38,7 +39,6 @@
   font-size: 12px;
   font-weight: 600;
 }
-.activity-frequency > nexus-number-input {
-  display: block;
-  width: 100%;
+@media (max-width: 719px) {
+  .activity-game-row { padding: 6px 14px; gap: 8px; }
 }

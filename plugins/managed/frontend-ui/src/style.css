@@ -6,16 +6,16 @@
 .plugin-field { display:grid; align-content:start; gap:var(--nx-form-label-gap) .3rem; min-width:0; }
 .plugin-field select,.plugin-field input,.plugin-field textarea { box-sizing:border-box; width:100%; min-height:40px; color:inherit; background:var(--content-embedded-fill,var(--nx-color-surface,transparent)); border:1px solid var(--nx-color-border,#888); border-radius:var(--nx-radius-sm); padding:.4rem .6rem; box-shadow: var(--nx-surface-shadow); }
 .plugin-panel textarea { min-height:90px; resize:none; appearance:none; font:inherit; color:inherit; background:var(--content-embedded-fill,var(--nx-color-surface-secondary,var(--nx-color-surface,#1a2940))); border:1px solid var(--nx-color-border,#394152); border-radius:var(--nx-radius-sm); padding:8px 12px; box-shadow: var(--nx-surface-shadow); }
-.plugin-field nexus-select,.plugin-field nexus-number-input { display:block; width:100%; }
+.plugin-field nexus-select { display:block; width:100%; }
 .plugin-panel dialog { padding:24px; color:var(--nx-color-text); background:var(--nx-color-surface); border:1px solid var(--nx-color-border); border-radius:var(--nx-radius-lg); max-width:calc(100vw - 32px); max-height:calc(100vh - 48px); overflow:auto; box-shadow: var(--nx-surface-shadow); }
 .plugin-panel dialog::backdrop { background:#030711b8; }
 .plugin-field nexus-text-input { display:block; }
 .plugin-toggle { display:flex; align-items:center; justify-content:space-between; }
 .plugin-range { grid-template-columns:minmax(9rem,1fr) minmax(8rem,2fr) 3rem; align-items:center; }
 .plugin-range output { text-align:right; }
-[slot=footer].plugin-actions { justify-content:flex-end; gap:12px; }
+[slot=footer].plugin-actions { justify-content:flex-end; }
 [slot=footer].plugin-actions > button,[slot=footer].plugin-actions > nexus-button { min-width:80px; }
-.plugin-actions { display:flex; flex-wrap:wrap; gap:.5rem; }
+.plugin-actions { display:flex; flex-wrap:wrap; gap:var(--nx-action-gap); }
 .plugin-error { color:var(--nx-color-danger,#c23); }
 .plugin-panel [hidden] { display:none !important; }
 @media (max-width:480px) { .plugin-panel { padding:.7rem; } }

@@ -8,16 +8,17 @@
 }
 .wallpaper-content {
   display: grid;
-  gap: var(--nx-form-group-gap);
-}.wallpaper-intro {
+  gap: 16px;
+}
+.wallpaper-intro {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   min-width: 0;
-  margin-bottom: 12px;
   color: var(--nx-color-muted);
-  font-size: 12px;
+  font-size: 13px;
+  line-height: 20px;
 }
 .wallpaper-rotation {
   display: grid;
@@ -146,9 +147,6 @@
   .wallpaper-rotation,
   .wallpaper-effects {
     grid-template-columns: minmax(0, 1fr);
-  }
-  .wallpaper-content {
-    padding: 24px;
   }
   .wallpaper-intro {
     align-items: start;
