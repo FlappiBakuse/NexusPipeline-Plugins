@@ -19,18 +19,18 @@ const BAAH_NORMAL_TEXTS = {
   InExchange: ['今天轮次中无学院交流会关卡，跳过', "No exchange level in today's round, skip", '设置为没有活动不进行，跳过', 'event is not open, skip']
 };
 
-function baahResult(state, taskId, outcome, reason, generation, recovered) {
-  const prior = state.results.find(item => item.taskId === taskId);
+function baahResult(results, taskId, outcome, reason, generation, recovered) {
+  const prior = results.get(taskId);
   if (prior?.state === 'partial' || prior?.state === 'failed' && !recovered && outcome !== 'partial') return;
   const result = { taskId, state: outcome, reasonCode: reason, generation };
   if (prior) Object.assign(prior, result);
-  else state.results.push(result);
+  else results.append(result);
 }
 
-function baahFail(state, root, reason) {
+function baahFail(state, results, root, reason) {
   if (!root?.taskId) return;
   root.failed = true;
-  baahResult(state, root.taskId, root.claimed ? 'partial' : 'failed', reason, state.generation, false);
+  baahResult(results, root.taskId, root.claimed ? 'partial' : 'failed', reason, state.generation, false);
   if (state.incidents.length >= 128) throw new Error('baah_incident_limit');
   state.incidents.push({ taskId: root.taskId, generation: state.generation, reasonCode: reason });
 }
@@ -46,6 +46,7 @@ function baahObserve(input, config, tasks) {
       !Array.isArray(state.stack) || !Array.isArray(state.results) || !Array.isArray(state.incidents) || JSON.stringify(state.selection) !== JSON.stringify(selection))
     throw new Error('baah_observation_checkpoint_unbound');
   if (!Array.isArray(input.logEvents) || input.logEvents.length > 256) throw new Error('baah_structured_logs_required');
+  const results = indexObservationResults(state.results);
   for (const event of input.logEvents) {
     if (event.sourceId !== 'file:0') continue;
     if (!Number.isSafeInteger(event.epoch) || !Number.isSafeInteger(event.sequence) || event.sequence < 1 || typeof event.text !== 'string')
@@ -63,11 +64,11 @@ function baahObserve(input, config, tasks) {
     }
     const root = state.stack[0], top = state.stack[state.stack.length - 1];
     if (/^(运行出错: |Error occurred: )/.test(text)) {
-      baahFail(state, root, 'baah_unhandled_exception'); state.stack = []; state.ordered = false; state.pendingAbort = true; continue;
+      baahFail(state, results, root, 'baah_unhandled_exception'); state.stack = []; state.ordered = false; state.pendingAbort = true; continue;
     }
     if (state.pendingAbort && ['10秒后自动关闭', 'Auto close in 10 seconds'].includes(text)) {
-      for (const task of pool.slice(state.next)) if (!state.results.some(item => item.taskId === task.taskId))
-        baahResult(state, task.taskId, 'unknown', 'baah_not_executed_after_error_close', state.generation, false);
+      for (const task of pool.slice(state.next)) if (!results.get(task.taskId))
+        baahResult(results, task.taskId, 'unknown', 'baah_not_executed_after_error_close', state.generation, false);
       continue;
     }
     if (!state.ordered) continue;
@@ -96,19 +97,19 @@ function baahObserve(input, config, tasks) {
     if (root === top && top.name === 'InBattlePass' && top.stage === 'run' &&
         ['领取战斗通行证奖励成功', 'Successfully collected Battle Pass reward'].includes(text)) {
       root.claimed = true;
-      if (root.failed) baahResult(state, root.taskId, 'partial', 'baah_business_failed', state.generation, false);
+      if (root.failed) baahResult(results, root.taskId, 'partial', 'baah_business_failed', state.generation, false);
       continue;
     }
     if (level === 'ERROR' || BAAH_FAILURE_TEXTS[top.name]?.includes(text) ||
         top.name === 'InFreeAward' && /^(免费奖励领取失败\(|Free award collection failed \()/.test(text))
-      baahFail(state, root, 'baah_business_failed');
+      baahFail(state, results, root, 'baah_business_failed');
     if (state.stack.length === 1 && top.stage === 'run' && BAAH_NORMAL_TEXTS[top.name]?.includes(text)) root.normal = true;
     const skipped = text.match(/^(?:任务([^\s]+)执行前条件不成立或超时，跳过此任务|The condition before the task ([^\s]+) is not met or timed out, skip this task)$/);
     if (skipped && (skipped[1] || skipped[2]) === top.name) {
       const optional = state.stack.length === 2 && root.name === 'EnterGame' && top.name === 'CloseInform';
-      if (!optional && !root.normal) baahFail(state, root, 'baah_precondition_failed');
+      if (!optional && !root.normal) baahFail(state, results, root, 'baah_precondition_failed');
       if (state.stack.length === 1 && root.normal && !root.failed)
-        baahResult(state, root.taskId, 'succeeded', 'baah_condition_inapplicable', state.generation, false);
+        baahResult(results, root.taskId, 'succeeded', 'baah_condition_inapplicable', state.generation, false);
       state.stack.pop(); continue;
     }
     const running = text.match(/^(?:执行任务([^\s]+)|Run task ([^\s]+))$/);
@@ -117,7 +118,7 @@ function baahObserve(input, config, tasks) {
     if (post && (post[1] || post[2]) === top.name && top.stage === 'run') { top.stage = 'post'; continue; }
     const postFail = text.match(/^(?:任务([^\s]+)执行后条件不成立或超时|The condition after the task ([^\s]+) is not met or timed out)$/);
     if (postFail && (postFail[1] || postFail[2]) === top.name) {
-      baahFail(state, root, 'baah_postcondition_failed'); top.stage = 'post-failed'; continue;
+      baahFail(state, results, root, 'baah_postcondition_failed'); top.stage = 'post-failed'; continue;
     }
     if (['返回主页成功', 'Successfully returned to the home page'].includes(text) && top.stage === 'post-failed') {
       state.stack.pop(); continue;
@@ -125,18 +126,18 @@ function baahObserve(input, config, tasks) {
     const end = text.match(/^(?:任务([^\s]+)执行结束|Task ([^\s]+) execution completed)$/);
     if (end && (end[1] || end[2]) === top.name) {
       if (state.stack.length === 1 && top.stage === 'post' && !root.failed && (root.name !== 'InBattlePass' || root.claimed)) {
-        const prior = state.results.find(item => item.taskId === root.taskId);
+        const prior = results.get(root.taskId);
         const recovered = prior?.state === 'failed' && state.generation > prior.generation;
         let reason = 'baah_outer_scope_completed';
         if (recovered) reason = 'baah_recovered_after_pipeline_restart';
         else if (root.normal) reason = 'baah_condition_inapplicable';
-        baahResult(state, root.taskId, 'succeeded', reason, state.generation, recovered);
+        baahResult(results, root.taskId, 'succeeded', reason, state.generation, recovered);
       }
       state.stack.pop();
     }
   }
   const observations = pool.map(task => {
-    const result = state.results.find(item => item.taskId === task.taskId);
+    const result = results.get(task.taskId);
     if (!result) return { taskId: task.taskId, state: 'unknown', reasonCode: 'baah_terminal_missing' };
     const outcome = result.state === 'succeeded' && !input.logComplete ? 'unknown' : result.state;
     const completionKind = result.reasonCode === 'baah_not_executed_after_error_close' ? 'notExecuted' : outcome !== 'succeeded' ? undefined :

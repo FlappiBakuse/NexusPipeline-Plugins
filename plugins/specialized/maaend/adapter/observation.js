@@ -13,6 +13,7 @@ function maaendObserve(input, config, tasks) {
       typeof state.ordered !== 'boolean' || ![0, 1, 2].includes(state.stop) || !Array.isArray(state.native?.tasks) ||
       !Array.isArray(state.active) || !Array.isArray(state.results) || !Array.isArray(state.repeated)) throw new Error('maaend_checkpoint_unbound');
   if (!Array.isArray(input.logEvents) || input.logEvents.length > 256) throw new Error('maaend_structured_logs_required');
+  const results = indexObservationResults(state.results);
   const rows = new Map(config.rows.map(row => [row.taskId, row]));
   const stopNames = new Set(['Stop Task', '停止任务', '停止任務', 'タスクを停止', '작업 중지']);
   const patterns = [[/^(?:任务开始|Task started|任務開始|タスクを開始|작업 시작): (.+)$/, 'start', false],
@@ -47,7 +48,7 @@ function maaendObserve(input, config, tasks) {
         break;
       }
       if (candidates.length !== 1) { if (outcome === 'start') state.ordered = false; break; }
-      const task = candidates[0], previous = state.results.find(item => item.taskId === task.taskId);
+      const task = candidates[0], previous = results.get(task.taskId);
       if (outcome === 'start') {
         if (state.stop === 0 && selected[state.prefix]?.taskId === task.taskId) state.prefix++;
         else state.ordered = false;
@@ -56,7 +57,7 @@ function maaendObserve(input, config, tasks) {
         if (!state.active.includes(task.taskId)) state.active.push(task.taskId);
       } else if (state.active.includes(task.taskId) || outcome === 'failed' && previous?.epoch === event.epoch) {
         const result = { taskId: task.taskId, state: outcome, reasonCode: 'maaend_paired_outer_' + outcome, epoch: event.epoch };
-        if (!previous) state.results.push(result);
+        if (!previous) results.append(result);
         else if (previous.state !== 'failed') Object.assign(previous, result);
         state.active = state.active.filter(id => id !== task.taskId);
       }
@@ -64,7 +65,7 @@ function maaendObserve(input, config, tasks) {
     }
   }
   const seen = selected.slice(0, state.prefix);
-  const reached = seen.map(task => [rows.get(task.taskId).definition?.entry, state.results.find(item => item.taskId === task.taskId)?.state])
+  const reached = seen.map(task => [rows.get(task.taskId).definition?.entry, results.get(task.taskId)?.state])
     .filter(([entry]) => entry && !entry.startsWith('MXU_'));
   const stopped = input.logComplete === true && state.ordered && state.stop === 2 && state.active.length === 0 &&
     state.repeated.length === 0 && state.native.stopped && !state.native.invalid &&
@@ -73,7 +74,7 @@ function maaendObserve(input, config, tasks) {
     seen.every(task => state.results.some(item => item.taskId === task.taskId && item.epoch === state.epoch));
   const observations = selected.map((task, index) => {
     if (state.epoch > 0) return { taskId: task.taskId, state: 'unknown', reasonCode: 'maaend_scope_or_stream_incomplete' };
-    const result = state.results.find(item => item.taskId === task.taskId);
+    const result = results.get(task.taskId);
     if (!result && stopped && index >= state.prefix && task.workflowRole === 'business')
       return { taskId: task.taskId, state: 'unknown', reasonCode: 'maaend_native_stop_before_task', completionKind: 'notExecuted' };
     if (!result) return { taskId: task.taskId, state: 'unknown', reasonCode: 'maaend_paired_terminal_missing' };

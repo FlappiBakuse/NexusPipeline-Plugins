@@ -185,9 +185,20 @@ function selectedObservationTasks(input, tasks, id) {
   const selected = tasks.filter(task => task.isSelected && task.isEnabled);
   const ids = input.selectedTaskIds;
   if (ids === undefined) return selected;
-  if (!Array.isArray(ids) || new Set(ids).size !== ids.length ||
-      ids.some(key => !selected.some(task => task.taskId === key))) throw new Error(id + '_observation_selection_unbound');
-  return selected.filter(task => ids.includes(task.taskId));
+  if (!Array.isArray(ids)) throw new Error(id + '_observation_selection_unbound');
+  const requested = new Set(ids);
+  const available = new Set(selected.map(task => task.taskId));
+  if (requested.size !== ids.length || ids.some(key => !available.has(key))) throw new Error(id + '_observation_selection_unbound');
+  return selected.filter(task => requested.has(task.taskId));
+}
+
+function indexObservationResults(results) {
+  const first = new Map();
+  for (const item of results) if (!first.has(item.taskId)) first.set(item.taskId, item);
+  return {
+    get: taskId => first.get(taskId),
+    append(item) { results.push(item); first.set(item.taskId, item); }
+  };
 }
 
 function advanceObservation(state, event, reset) {

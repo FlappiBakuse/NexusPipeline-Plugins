@@ -14,28 +14,28 @@ function bgiReadObservation(input, text, tasks) {
       !Array.isArray(state.streams) || state.streams.length > 16 || !Array.isArray(state.scopes) || state.scopes.length > 16 ||
       !Array.isArray(state.seen) || !Array.isArray(state.results) || !Array.isArray(state.ambiguous))
     throw new Error('bettergi_observation_checkpoint_unbound');
-  const selected = tasks.filter(task => task.isEnabled && task.isSelected).map(task => task.taskId);
-  if ([...state.seen, ...state.ambiguous].some(id => !selected.includes(id)) || state.results.length > selected.length ||
+  const selected = new Set(tasks.filter(task => task.isEnabled && task.isSelected).map(task => task.taskId));
+  if ([...state.seen, ...state.ambiguous].some(id => !selected.has(id)) || state.results.length > selected.size ||
       new Set(state.results.map(item => item.taskId)).size !== state.results.length ||
-      state.results.some(item => !selected.includes(item.taskId) || !['succeeded', 'failed', 'unknown'].includes(item.state)))
+      state.results.some(item => !selected.has(item.taskId) || !['succeeded', 'failed', 'unknown'].includes(item.state)))
     throw new Error('bettergi_observation_checkpoint_tasks_changed');
   return state;
 }
 
-function bgiSetObservation(state, taskId, outcome, reasonCode) {
-  const previous = state.results.find(item => item.taskId === taskId);
+function bgiSetObservation(results, taskId, outcome, reasonCode) {
+  const previous = results.get(taskId);
   if (previous && previous.state === 'failed') return;
   const observation = { taskId, state: outcome, reasonCode };
   if (previous) Object.assign(previous, observation);
-  else state.results.push(observation);
+  else results.append(observation);
 }
 
-function bgiAmbiguousScope(state, scope, reason) {
+function bgiAmbiguousScope(results, scope, reason) {
   scope.ambiguous = true;
-  if (scope.active) bgiSetObservation(state, scope.active, 'unknown', reason);
+  if (scope.active) bgiSetObservation(results, scope.active, 'unknown', reason);
 }
 
-function bgiEnvelope(event, state) {
+function bgiEnvelope(event, state, results) {
   let stream = state.streams.find(item => item.sourceId === event.sourceId);
   if (stream && event.epoch < stream.epoch) return null;
   if (stream && event.epoch === stream.epoch && event.sequence <= stream.sequence) return null;
@@ -46,7 +46,7 @@ function bgiEnvelope(event, state) {
   }
   if (event.epoch !== stream.epoch || event.sequence !== stream.sequence + 1) {
     for (const scope of state.scopes.filter(item => item.sourceId === event.sourceId && !item.closed))
-      bgiAmbiguousScope(state, scope, 'bettergi_log_sequence_discontinuous');
+      bgiAmbiguousScope(results, scope, 'bettergi_log_sequence_discontinuous');
     stream.header = null;
   }
   stream.epoch = event.epoch; stream.sequence = event.sequence;
@@ -69,7 +69,7 @@ function bgiGroupName(value) {
   catch { return null; }
 }
 
-function bgiScopeMessage(message, tasks, state) {
+function bgiScopeMessage(message, tasks, state, results) {
   let scope = state.scopes.find(item => item.sourceId === message.sourceId && item.context === message.context);
   if (!scope) {
     if (state.scopes.length >= 16) throw new Error('bettergi_log_scope_limit');
@@ -82,7 +82,7 @@ function bgiScopeMessage(message, tasks, state) {
   const service = message.logger === 'BetterGenshinImpact.Service.ScriptService';
   const marker = outer && message.text.match(/^(一条龙|配置组)任务执行: (\d+)\/(\d+)$/);
   if (marker) {
-    if (scope.active && !scope.closed) bgiAmbiguousScope(state, scope, 'bettergi_scope_terminal_missing');
+    if (scope.active && !scope.closed) bgiAmbiguousScope(results, scope, 'bettergi_scope_terminal_missing');
     const builtin = marker[1] === '一条龙', pool = tasks.filter(task => BGI_BUILTINS.includes(task.title) === builtin);
     const task = pool[Number(marker[2]) - 1];
     if (!task || Number(marker[3]) !== (!solo && builtin ? tasks.length : pool.length)) {
@@ -92,7 +92,7 @@ function bgiScopeMessage(message, tasks, state) {
     const repeated = state.seen.includes(task.taskId);
     if (repeated) {
       if (!state.ambiguous.includes(task.taskId)) state.ambiguous.push(task.taskId);
-      bgiSetObservation(state, task.taskId, 'unknown', 'bettergi_scope_repeated');
+      bgiSetObservation(results, task.taskId, 'unknown', 'bettergi_scope_repeated');
     } else state.seen.push(task.taskId);
     Object.assign(scope, { active: task.taskId, builtin, solo, closed: false, depth: 0,
       failed: false, ambiguous: repeated, groupStarted: false });
@@ -104,13 +104,13 @@ function bgiScopeMessage(message, tasks, state) {
     const soloFailure = scope.solo === true && message.level === 'ERR' &&
       (message.text.startsWith(task.title + '失败：') || task.title === '领取每日奖励' &&
         /^(领取纪行奖励失败：|领取纪行奖励执行异常：)/.test(message.text));
-    if (soloFailure) bgiSetObservation(state, task.taskId, 'failed', 'bettergi_scope_failed');
+    if (soloFailure) bgiSetObservation(results, task.taskId, 'failed', 'bettergi_scope_failed');
     else if (['ERR', 'FTL'].includes(message.level))
-      bgiSetObservation(state, task.taskId, 'unknown', 'bettergi_late_error_scope_unbound');
+      bgiSetObservation(results, task.taskId, 'unknown', 'bettergi_late_error_scope_unbound');
     return;
   }
   if (outer && message.text === '一条龙和配置组任务结束') {
-    bgiAmbiguousScope(state, scope, 'bettergi_outer_end_without_task_terminal');
+    bgiAmbiguousScope(results, scope, 'bettergi_outer_end_without_task_terminal');
     scope.closed = true;
     return;
   }
@@ -118,10 +118,10 @@ function bgiScopeMessage(message, tasks, state) {
     runner && message.text === '任务中断:任务被取消' || service && message.text.startsWith('取消执行配置组: ');
   if (['ERR', 'FTL'].includes(message.level) || outer && message.text === '执行配置组任务时失败' || cancelled) {
     scope.failed = true;
-    bgiSetObservation(state, task.taskId, 'failed', cancelled ? 'bettergi_scope_cancelled' : 'bettergi_scope_failed');
+    bgiSetObservation(results, task.taskId, 'failed', cancelled ? 'bettergi_scope_cancelled' : 'bettergi_scope_failed');
   }
   if (runner && message.text.startsWith('任务中断:') && !cancelled)
-    bgiAmbiguousScope(state, scope, 'bettergi_interruption_not_proven_normal');
+    bgiAmbiguousScope(results, scope, 'bettergi_interruption_not_proven_normal');
   if (scope.builtin && runner && /^→ (?:"任务启动！"|任务启动！)$/.test(message.text)) {
     if (++scope.depth > 16) throw new Error('bettergi_runner_nesting_limit');
   }
@@ -135,7 +135,7 @@ function bgiScopeMessage(message, tasks, state) {
     ended = !!end && scope.groupStarted && bgiGroupName(end[1]) === task.title;
   }
   if (ended) {
-    bgiSetObservation(state, task.taskId, scope.failed ? 'failed' : scope.ambiguous ? 'unknown' : 'succeeded',
+    bgiSetObservation(results, task.taskId, scope.failed ? 'failed' : scope.ambiguous ? 'unknown' : 'succeeded',
       scope.failed ? 'bettergi_scope_failed' : scope.ambiguous ? 'bettergi_scope_ambiguous' : 'bettergi_outer_scope_completed');
     scope.closed = true;
   }
@@ -144,16 +144,17 @@ function bgiScopeMessage(message, tasks, state) {
 function bgiObserveRecords(input, tasks, events, checkpoint) {
   const selected = tasks.filter(task => task.isSelected && task.isEnabled);
   const state = bgiReadObservation(input, checkpoint, tasks);
+  const results = indexObservationResults(state.results);
   if (!Array.isArray(events) || events.length > 256) throw new Error('bettergi_log_event_limit');
   for (const event of events) {
     if (!bgiText(event.sourceId, 120) || !Number.isSafeInteger(event.epoch) || event.epoch < 0 ||
         !Number.isSafeInteger(event.sequence) || event.sequence < 1 || typeof event.text !== 'string' || event.text.length > 65536)
       throw new Error('bettergi_log_event_invalid');
     if (event.sourceId !== 'file:0') continue;
-    const envelope = bgiEnvelope({ ...event, producerProcessId: input.upstreamProcessId }, state);
-    if (envelope) bgiScopeMessage(envelope, selected, state);
+    const envelope = bgiEnvelope({ ...event, producerProcessId: input.upstreamProcessId }, state, results);
+    if (envelope) bgiScopeMessage(envelope, selected, state, results);
   }
-  const observations = selected.map(task => state.results.find(item => item.taskId === task.taskId) ||
+  const observations = selected.map(task => results.get(task.taskId) ||
     { taskId: task.taskId, state: 'unknown', reasonCode: state.seen.includes(task.taskId)
       ? 'adapter_task_missing_terminal' : 'bettergi_task_terminal_missing' });
   const next = JSON.stringify(state);
