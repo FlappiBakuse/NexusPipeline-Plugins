@@ -7,6 +7,24 @@ namespace NexusPipeline.Extensions.GameCheckIn;
 internal sealed class CheckInWorkHandler(ICheckInPersistence persistence, CheckInRunner runner,
     SdkCheckInWork context, SdkCheckInNotifications notifications, SdkCheckInSubmission submissions) : IManualWorkHandler, IScheduledWorkPlanningHandler
 {
+    // The Host calls back into this handler for each ID and then for the plans during ReadAsync.
+    // Share only metadata within that async call, never with execution or an independent plan scan.
+    private sealed record Projection(CheckInTaskSnapshot Snapshot, string Zone, CheckInNotificationTarget[] Targets,
+        Dictionary<Guid, CheckInTask> Tasks);
+    private readonly AsyncLocal<Projection?> reading = new();
+
+    internal async ValueTask<WorkTaskSnapshot> ReadBatchAsync(IWorkTasks tasks, Guid[] ids, CancellationToken cancellation)
+    {
+        var snapshot = await persistence.ReadTasksAsync(cancellation);
+        var zone = await context.ReadTimeZoneAsync(cancellation);
+        _ = TimeZoneInfo.FindSystemTimeZoneById(zone);
+        var targets = await notifications.ReadAsync(cancellation);
+        var previous = reading.Value;
+        reading.Value = new(snapshot, zone, targets, snapshot.Store.Tasks.ToDictionary(task => task.Id));
+        try { return await tasks.ReadAsync(SdkCheckInWork.ProviderId, ids, cancellation); }
+        finally { reading.Value = previous; }
+    }
+
     public string IdentityVersion => "v1";
     public NexusPipeline.Extensibility.Secrets.SecretDraft ProjectIdentity(string field, NexusPipeline.Extensibility.Secrets.SecretDraft actualStoredMaterial) =>
         SdkCheckInIdentity.Project(field, actualStoredMaterial);
@@ -14,9 +32,10 @@ internal sealed class CheckInWorkHandler(ICheckInPersistence persistence, CheckI
         SdkCheckInIdentity.CanRotate(field, before, after);
     public async ValueTask<ScheduledWorkPlans> ReadPlansAsync(CancellationToken cancellationToken)
     {
-        var snapshot = await persistence.ReadTasksAsync(cancellationToken);
-        var timeZone = await context.ReadTimeZoneAsync(cancellationToken);
-        var targets = await notifications.ReadAsync(cancellationToken);
+        var batch = reading.Value;
+        var snapshot = batch?.Snapshot ?? await persistence.ReadTasksAsync(cancellationToken);
+        var timeZone = batch?.Zone ?? await context.ReadTimeZoneAsync(cancellationToken);
+        var targets = batch?.Targets ?? await notifications.ReadAsync(cancellationToken);
         var plans = CheckInPlans.Project(snapshot.Store, timeZone);
         var notificationsByTask = snapshot.Store.Tasks.ToDictionary(task => task.Id,
             task => SdkCheckInNotifications.Selected(task.Notification, targets));
@@ -31,12 +50,15 @@ internal sealed class CheckInWorkHandler(ICheckInPersistence persistence, CheckI
 
     public async ValueTask<ManualWorkTask?> ReadTaskAsync(Guid taskId, CancellationToken cancellationToken)
     {
-        var snapshot = await persistence.ReadTasksAsync(cancellationToken);
-        var task = snapshot.Store.Tasks.SingleOrDefault(task => task.Id == taskId);
+        cancellationToken.ThrowIfCancellationRequested();
+        var batch = reading.Value;
+        var task = batch is null
+            ? (await persistence.ReadTasksAsync(cancellationToken)).Store.Tasks.SingleOrDefault(task => task.Id == taskId)
+            : batch.Tasks.GetValueOrDefault(taskId);
         if (task is null) return null;
-        var timeZone = await context.ReadTimeZoneAsync(cancellationToken);
-        _ = TimeZoneInfo.FindSystemTimeZoneById(timeZone);
-        var targets = await notifications.ReadAsync(cancellationToken);
+        var timeZone = batch?.Zone ?? await context.ReadTimeZoneAsync(cancellationToken);
+        if (batch is null) _ = TimeZoneInfo.FindSystemTimeZoneById(timeZone);
+        var targets = batch?.Targets ?? await notifications.ReadAsync(cancellationToken);
         return new() { Format = "nexus.manual.work-task", Version = 1, TaskId = task.Id.ToString("D"), Revision = task.Revision,
             IsEnabled = true, TimeZoneId = timeZone, TimeoutSeconds = 1800,
             NotificationTaskIds = SdkCheckInNotifications.Selected(task.Notification, targets),

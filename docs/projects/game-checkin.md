@@ -33,3 +33,7 @@
 登录可用性与登录授权分离：`read-state` 调用 `IExtensionDesktop.ReadClientAsync` 查询 `IsBound`/`CanCapture`（headless 缺 Desktop 端口仅显手填、不影响后台任务）；塔吉多要求原生绑定，五平台网页登录另要求捕获能力可用，实际登录动作在 Host Desktop 门禁复核。正式前端声明 19 个操作（`Read` 不带 `operationId`，`Write`/`RevealSecret`/`Desktop` 必带），在 `WaitReady` 后初始化并抑制调用方 `AsyncLocal` 流。编辑器显式代理 `ExtensionSurface` 各属性与方法，任务草稿归任务作用域，塔吉多表单与冷却归当次登录窗口；同一弹窗内支持主表单与「游戏自动签到」下钻（离开详情清空明文并取消进行中登录，返回恢复焦点与滚动位置，原生登录窗口遮盖主窗口不中断登录）；保存按钮分阶段展示保存、确认与列表刷新，丢回执自动校对。
 
 验证入口 `tests/game-checkin/verify.py` 覆盖平台签到、浏览器登录和按任务隔离的凭据。`tests/frontend/fixture.mjs --extension game-checkin` 覆盖编辑器、徽章、窄屏卡片和最近三次运行记录。
+
+## 只读状态的批次范围
+
+读取状态时，任务列表沿用 Host 每批最多 128 项的限制。批内手动任务与计划回调共享一次任务文档、时区和通知目录读取，逐任务核对修订。独立计划扫描和实际执行重新取值。客户端状态修订按配置修订、运行记录、下次执行时间、时区、通知目录和登录能力判等。

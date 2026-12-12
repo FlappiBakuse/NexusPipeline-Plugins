@@ -37,9 +37,10 @@ internal sealed class CheckInServices : IAsyncDisposable
         devices = new(network, clock); var verifier = new CheckInIdentity(network, devices, clock);
         browser = new(editors, native, capture, verifier.VerifyAsync); tajiduo = new(editors, new(network, clock), native, clock);
         var control = new SdkCheckInWork(work); var targets = new SdkCheckInNotifications(targetPort);
-        var runtime = new SdkCheckInRuntime(work, persistence, control, targets); var execution = new SdkCheckInExecution(work, effects);
+        var execution = new SdkCheckInExecution(work, effects);
         var protocols = new CheckInProtocols(network, execution, devices, clock); var runner = new CheckInRunner(persistence, protocols, execution, clock);
         Work = new(persistence, runner, control, targets, new(context.Notifications, targets));
+        var runtime = new SdkCheckInRuntime(work, persistence, control, targets, Work);
         var simulation = new SdkCheckInSimulation(documents, persistence, work);
         var application = new CheckInFrontend(new(persistence, editors, runtime), new(persistence, runtime, native, simulation.RunAsync), editors,
             new(persistence, editors, grants), browser, tajiduo);
@@ -86,14 +87,15 @@ public sealed class CheckInExtension(ExtensionActivationContext context) : IExte
 }
 
 internal sealed class SdkCheckInRuntime(IWorkTasks tasks, ICheckInPersistence persistence,
-    SdkCheckInWork control, SdkCheckInNotifications notifications) : ICheckInRuntime
+    SdkCheckInWork control, SdkCheckInNotifications notifications, CheckInWorkHandler handler) : ICheckInRuntime
 {
     public async ValueTask<CheckInRuntimeSnapshot> ReadAsync(CheckInTaskStore store, CancellationToken cancellationToken)
     {
         var facts = new List<CheckInTaskFact>(); string? zone = null;
         foreach (var batch in store.Tasks.Chunk(128))
         {
-            var ids = batch.Select(task => task.Id).ToArray(); var snapshot = await tasks.ReadAsync(SdkCheckInWork.ProviderId, ids, cancellationToken);
+            var ids = batch.Select(task => task.Id).ToArray();
+            var snapshot = await handler.ReadBatchAsync(tasks, ids, cancellationToken);
             var byId = new Dictionary<Guid, WorkTaskInfo>(snapshot.Tasks.Count);
             foreach (var task in snapshot.Tasks)
                 if (!byId.TryAdd(task.TaskId, task)) throw new CheckInFailure("checkin_runtime_snapshot_invalid");

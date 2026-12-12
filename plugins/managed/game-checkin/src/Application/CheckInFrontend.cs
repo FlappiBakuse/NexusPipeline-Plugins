@@ -268,7 +268,29 @@ internal sealed class CheckInViews(ICheckInPersistence persistence, ICheckInRunt
     Func<Guid, CheckInTask, CancellationToken, ValueTask>? simulateManualRun = null)
 {
     private long revision;
-    private readonly Dictionary<CheckInClient, (string Json, long Revision)> states = [];
+    private sealed record Published(long Revision, long Configuration, CheckInNativeAvailability Availability, CheckInRuntimeSnapshot Facts);
+    private readonly Dictionary<CheckInClient, Published> states = [];
+
+    // Configuration revision covers the stored task fields. Runtime facts and client capabilities vary independently.
+    private static bool SameFacts(CheckInRuntimeSnapshot left, CheckInRuntimeSnapshot right)
+    {
+        if (left.TimeZoneId != right.TimeZoneId || !left.NotificationTasks.AsSpan().SequenceEqual(right.NotificationTasks) ||
+            left.Tasks.Length != right.Tasks.Length) return false;
+        for (var i = 0; i < left.Tasks.Length; i++)
+        {
+            var a = left.Tasks[i]; var b = right.Tasks[i];
+            if (a.TaskId != b.TaskId || a.IsRunning != b.IsRunning || a.NextRunAt != b.NextRunAt ||
+                a.Runs.Length != b.Runs.Length || !SameRun(a.RecentRun, b.RecentRun)) return false;
+            for (var j = 0; j < a.Runs.Length; j++)
+                if (!SameRun(a.Runs[j], b.Runs[j])) return false;
+        }
+        return true;
+    }
+
+    private static bool SameRun(CheckInRun? a, CheckInRun? b) => ReferenceEquals(a, b) ||
+        a is not null && b is not null && a.Id == b.Id && a.Trigger == b.Trigger && a.Status == b.Status &&
+        a.StartedAt.EqualsExact(b.StartedAt) && a.CompletedAt == b.CompletedAt && a.AttemptId == b.AttemptId &&
+        a.TaskRevision == b.TaskRevision && a.Results.AsSpan().SequenceEqual(b.Results);
     internal async ValueTask<CheckInState> StateAsync(CheckInClient client, CancellationToken cancellationToken)
     {
         client.Require(); var snapshot = await persistence.ReadTasksAsync(cancellationToken);
@@ -283,13 +305,13 @@ internal sealed class CheckInViews(ICheckInPersistence persistence, ICheckInRunt
         client.Require();
         var state = new CheckInState(0, snapshot.Revision, facts.TimeZoneId,
             snapshot.Store.Tasks.Select(task => View(task, byId[task.Id])).ToArray(), platforms, facts.NotificationTasks);
-        var json = System.Text.Json.JsonSerializer.Serialize(state);
         lock (states)
         {
             foreach (var expired in states.Keys.Where(owner => owner.Lifetime.IsCancellationRequested).ToArray()) states.Remove(expired);
-            if (states.TryGetValue(client, out var prior) && prior.Json == json) return state with { Revision = prior.Revision };
+            if (states.TryGetValue(client, out var prior) && prior.Configuration == snapshot.Revision &&
+                prior.Availability == availability && SameFacts(prior.Facts, facts)) return state with { Revision = prior.Revision };
             if (!states.ContainsKey(client) && states.Count == 16) states.Remove(states.Keys.First());
-            var current = checked(++revision); states[client] = (json, current);
+            var current = checked(++revision); states[client] = new(current, snapshot.Revision, availability, facts);
             return state with { Revision = current };
         }
     }
