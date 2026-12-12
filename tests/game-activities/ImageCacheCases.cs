@@ -15,7 +15,20 @@ internal static class ImageCacheCases
             {
                 await service.InitializeAsync(default);
                 await service.SaveAsync(Guid.NewGuid(), 0, TestActivity.Select("blue-archive"), default); await TestActivity.Idle(service);
-                Check.That((await service.CoverAsync(id, default)).Bytes.Span.SequenceEqual(bytes));
+                var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                net.Handler = async (_, token) => { entered.TrySetResult(); await release.Task.WaitAsync(token); return TestNetwork.Image(bytes); };
+                using var first = new CancellationTokenSource();
+                var cancelled = service.CoverAsync(id, first.Token);
+                await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                var other = service.CoverAsync(id, default);
+                first.Cancel();
+                try { await cancelled; throw new InvalidOperationException(); }
+                catch (OperationCanceledException) { }
+                await Check.Reject(() => service.CachedCoverAsync(id, default), "not_cached");
+                release.SetResult();
+                Check.That((await other).Bytes.Span.SequenceEqual(bytes));
+                Check.That(net.Calls.Count(uri => uri.Host == "i0.hdslb.com") == 1);
             }
             var offline = new TestNetwork { Handler = (_, _) => throw new IOException("offline") };
             clock.Advance(TimeSpan.FromDays(1));
