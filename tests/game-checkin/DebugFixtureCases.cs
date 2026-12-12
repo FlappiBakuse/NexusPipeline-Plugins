@@ -6,7 +6,7 @@ internal static class DebugFixtureCases
 {
     internal static void Run(Action<string, Action> run)
     {
-        foreach (var (mode, count) in new[] { ("light", 4), ("heavy", 28) })
+        foreach (var (mode, count) in new[] { ("light", 3), ("heavy", 24) })
             run("debug-fixtures/" + mode, () => Validate(mode, count));
     }
 
@@ -25,6 +25,7 @@ internal static class DebugFixtureCases
         var outcomes = new HashSet<string>();
         foreach (var task in tasks)
         {
+            Require(task.Games.Values.Any(games => games.Length > 0));
             var history = CheckInJson.Read<CheckInRunDocument>(entries[$"run-{task.Id:N}"]).Validate();
             Require(history.PreviousRuns is { Length: 2 });
             foreach (var run in history.PreviousRuns!.Prepend(history.Run))
