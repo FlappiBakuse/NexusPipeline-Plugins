@@ -93,6 +93,35 @@ export async function previewSave(page, mode = '') {
 }
 
 export async function maaProjectCases({ page, test }) {
+  await test('Maa script and project actions share spacing and reflow without clipping', async () => {
+    const initial = page.viewportSize();
+    try {
+      await mountProject(page, 'automation.script.editor', true);
+      for (const width of [1280, 402, 360, 320]) {
+        await page.setViewportSize({ width, height: 874 });
+        const groups = await page.locator('.maa-actions').evaluateAll(nodes => nodes.map(group => ({
+          gap: getComputedStyle(group).gap,
+          boxes: [...group.querySelectorAll('nexus-button')].map(item => {
+            const { left, right, top, bottom, height } = item.getBoundingClientRect();
+            return { left, right, top, bottom, height };
+          })
+        })));
+        const gap = width === 1280 ? 12 : 10;
+        const [script, project] = groups;
+        if (groups.length !== 2 || groups.some(group => group.gap !== gap + 'px') ||
+            project.boxes[0].top - script.boxes.at(-1).bottom !== gap)
+          throw Error('Inconsistent action spacing at ' + width);
+        const buttons = groups.flatMap(group => group.boxes);
+        if (buttons.some(box => box.left < 0 || box.right > width || (width < 720 && box.height < 46)) ||
+            (width <= 360 && buttons.some(box => box.left !== buttons[0].left)) ||
+            (width === 402 && (buttons[1].left - buttons[0].right !== gap ||
+              buttons.at(-1).left !== buttons[0].left || buttons.at(-1).right !== buttons[1].right)))
+          throw Error('Incorrect action layout at ' + width);
+      }
+    } finally {
+      await page.setViewportSize(initial);
+    }
+  });
   await test('Maa validation opens invalid runtime fields and blocks incomplete project actions', async () => {
     await mountProject(page, bindingSurface, false);
     const button = name => page.getByRole('button', { name, exact: true });
