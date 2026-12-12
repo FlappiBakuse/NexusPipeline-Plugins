@@ -17,6 +17,12 @@
 
 `plugins/managed/frontend-ui` 已封装控件、模态弹窗、多语言订阅与可见图片等公共辅助，优先复用 SDK 的 `nexus-` 元素与 `frontend-ui`，避免在单个插件内重复实现 `busy`/`disabled`、确认归属、语言监听或资源释放。
 
+修改前先查 [公共封装](../../plugins/managed/frontend-ui/src)、[Host 元素清单](https://github.com/FlappiBakuse/NexusPipeline/blob/next/contracts/ui-elements.json) 和一个已有插件调用方。能组合现有控件时直接组合。确需自绘时，记录缺少的能力、归属和回归场景。轮播图、签到结果图形等专用内容可由插件绘制，输入、菜单、确认、排序与键盘行为仍交给公共控件。
+
+- 数值字段共用 `nexus-number-input`，只约束外层宽度。避免插件覆盖它的 display 或另做加减按钮。触屏上左右各留 48 px 给步进，中间保留直接编辑区。壁纸设置复用折叠卡正文内距，活动订阅在行内分配控件宽度。
+- 同级动作与相邻操作组使用 `--nx-action-gap`，桌面 12 px，窄屏或粗指针 10 px。Maa 脚本与项目操作间距相同，首组距来源字段 16 px。窄屏保存独占一行，编辑器内宽不超过 358 px 时其余动作也切为单列。长译文允许换行。
+- 签到任务卡与宿主管理卡同轴，桌面内距 16 px、手机 14 px。通过 `--size` 给图标按钮设定 34 或 44 px 的实际尺寸，避免用缩放改变命中区域。
+
 集合与排版约定：
 
 - 成组开关使用 `nexus-switch-list`，由组件统一绘制外框与可见项间分隔线。
@@ -50,5 +56,5 @@
 ## 错误反馈、首屏准备与构建入口
 
 - **错误反馈**：发起提交的按钮或任务行展示当前进度，错误以 Toast 呈现并保留草稿。签到与 Maa 遇待确认回执时沿原操作短间隔自动核验，超时转静态提示并在可见且在线时低频补读（Maa 恢复与重试须在原编辑区显式授权）；活动轮询失败可保留旧缓存并在帮助中展示最近成功时间。新增错误码须有真实界面或日志消费者，共享 `frontend-ui` 在展示层按当前语言翻译（切换语言同步刷新现有 Toast，原错误与操作 ID 不变）。
-- **首屏与隐藏窗口准备**：Host 展示主界面前等待异步 `activate`，随后等待当前页与全局外观 `mount`（总预算 30 秒，超时取消并提供重试）。插件在 `activate` 内预读默认只读状态与本地缓存（活动直接用总览与 `read-cached-cover` 渲染轮播，轮播可见后再读 `read-feed` 与首图缓存，悬停/聚焦详情入口可提前预取首图；壁纸预读当前本地图，签到预读任务列表），不等待外部网络图片或触发业务动作。图片采用与页面可见性无关的独立原始 Blob 解码，禁止依赖隐藏页面的 `HTMLImageElement.decode` 或绘制帧。活动卡片缩放时视口与幻灯片共享高度动画（中断从当前高度接续，减少动态效果直接切换）。
+- **首屏与隐藏窗口准备**：Host 展示主界面前等待异步 `activate`，随后等待当前页与全局外观 `mount`（总预算 30 秒，超时取消并提供重试）。插件在 `activate` 内预读默认只读状态与本地缓存（活动直接用总览与 `read-cached-cover` 渲染轮播，轮播可见后再读 `read-feed` 与首图缓存，悬停/聚焦详情入口可提前预取首图；壁纸预读当前本地图，签到预读任务列表），不等待外部网络图片或触发业务动作。图片采用与页面可见性无关的独立原始 Blob 解码，禁止依赖隐藏页面的 `HTMLImageElement.decode` 或绘制帧。活动卡片使用 Host 下发的 `--nx-dashboard-height`、`--nx-dashboard-aspect` 和 `--nx-dashboard-min-height`，裁剪视口随卡片变化。尺寸、排序与偏好均由 Host 布局编辑器管理。
 - **构建与验证**：前端构建命令见[浏览器模块](building.md#浏览器模块)，浏览器夹具场景见[前端单模块](validation.md#前端单模块)。相关源码：[build_frontend.mjs](../../tooling/build_frontend.mjs)、[fixture.mjs](../../tests/frontend/fixture.mjs)、[CheckInBrowserLogins.cs](../../plugins/managed/game-checkin/src/Application/CheckInBrowserLogins.cs)。

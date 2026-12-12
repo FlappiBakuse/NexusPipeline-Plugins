@@ -10,7 +10,7 @@
 | 游戏活动并发、缓存与状态 | [活动项目](../projects/game-activities.md) | `game-activities` Domain/Application/Host | 并发上限、代次取消、逐源发布与离线缓存 |
 | 游戏签到、凭据与计划 | [签到项目](../projects/game-checkin.md) | `game-checkin` Domain/Application/Host | 账号隔离、Unknown 只读核对、原操作与通知 |
 | 登录窗口与白屏排查 | [前端诊断](../development/frontend.md#登录失败与白屏的最小诊断) | [CheckInBrowserLogins.cs](../../plugins/managed/game-checkin/src/Application/CheckInBrowserLogins.cs)、Host Desktop | 失败阶段、刷新重试、取消与迟到结果归属 |
-| 壁纸与公共 UI | [前端开发](../development/frontend.md) | `custom-wallpaper`、`frontend-ui`、Host 公共控件 | 即时设置、分类展开、图片引用与实际调用方 |
+| 插件前端与公共 UI | [公共控件与样式统一](../development/frontend.md#公共控件与样式统一) | `frontend-ui`、各插件的 `frontend`、Host 公共控件 | 即时设置、分类展开、图片引用与实际调用方 |
 | 模拟器选择与控制 | [模拟器项目](../projects/emulator-support.md) | `emulator-support` Domain/Host、Host emulation | 厂商实例与自有目标，真实程序资格另记 |
 | Maa 编译与 worker | [Maa 项目](../projects/maa-framework.md)、[覆盖归属](../reference/maa-coverage.md) | [MaaProjectCompiler.cs](../../plugins/managed/maa-framework/src/Application/MaaProjectCompiler.cs)、[worker/Program.cs](../../plugins/managed/maa-framework/worker/Program.cs) | 冻结输入、目标能力、回调排空与进程族停止 |
 | SDK 与插件产物 | [构建指南](../development/building.md)、Host SDK 参考 | Host producer → `import_sdk` → 实际消费者 | 来源核验、公开 API 编译与必要原包闭包 |
