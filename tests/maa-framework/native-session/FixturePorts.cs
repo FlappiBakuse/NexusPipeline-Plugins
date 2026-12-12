@@ -24,6 +24,7 @@ internal sealed class FixtureInputs : IMaaSessionInputs
 
 internal sealed class NoInputController(byte[] image) : IMaaController
 {
+    internal bool SliceImage;
     internal int Captures, Actions;
     internal bool Disposed;
     internal string? LastIntent, LastCommand;
@@ -36,7 +37,10 @@ internal sealed class NoInputController(byte[] image) : IMaaController
     {
         Interlocked.Increment(ref Captures); CaptureEntered?.Set(); CaptureRelease?.Wait(cancellation);
         cancellation.ThrowIfCancellationRequested();
-        return image;
+        if (!SliceImage) return image;
+        var padded = new byte[image.Length + 2];
+        image.CopyTo(padded, 1);
+        return padded.AsMemory(1, image.Length);
     }
     private bool Deny() { Interlocked.Increment(ref Actions); return false; }
     public bool Click(int x, int y, CancellationToken cancellation) => Deny();

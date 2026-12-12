@@ -100,8 +100,13 @@ internal sealed class NativeCases(string root)
     }
     private async Task Capture()
     {
-        var f = Create(); await using var session = f.Session; await session.InitializeAsync(default);
-        Check((await session.RunAsync([TaskRow("image", "Capture")], default)).Single().Status == 3000 && f.Controller.Captures > 0);
+        foreach (var slice in new[] { false, true })
+        {
+            var f = Create(); await using var session = f.Session;
+            f.Controller.SliceImage = slice;
+            await session.InitializeAsync(default);
+            Check((await session.RunAsync([TaskRow("image", "Capture")], default)).Single().Status == 3000 && f.Controller.Captures > 0);
+        }
     }
     private static MaaSessionTask WaitRow(string entry, string parameters) => TaskRow("wait", entry, pipeline:
         "{\"" + entry + "\":{\"action\":\"Custom\",\"custom_action\":\"" + entry + "\",\"custom_action_param\":" + parameters + "}}");
