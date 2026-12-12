@@ -291,33 +291,66 @@ internal sealed class ActivityCoordinator(IActivityDocuments documents, IActivit
         return DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var date) ? date : null;
     }
 
-    private IEnumerable<string> CoverUrls(IEnumerable<ActivitySource> sources) => sources
-        .Select(source => feeds[source.Id].Cache.Content).OfType<ActivityContent>()
-        .SelectMany(content => content.Events.Select(item => item.CoverUrl).Prepend(content.Overview.CoverUrl)).OfType<string>();
+    private readonly SemaphoreSlim imageWrites = new(1, 1);
+    private readonly Dictionary<(CancellationToken, string, bool), Task<ActivityImage>> pendingImages = [];
+
+    private string SelectedCover(string id)
+    {
+        foreach (var source in Selected())
+            if (feeds[source.Id].CoverUrls.TryGetValue(id, out var url)) return url;
+        throw new ActivityFailure("activity_cover_unknown", retryAfter: null);
+    }
 
     internal Task<ActivityImage> CachedCoverAsync(string id, CancellationToken token) => ReadCoverAsync(id, false, token);
     internal Task<ActivityImage> CoverAsync(string id, CancellationToken token) => ReadCoverAsync(id, true, token);
     private async Task<ActivityImage> ReadCoverAsync(string id, bool allowNetwork, CancellationToken token)
     {
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, lifetime.Token);
-        token = linked.Token;
-        await downloads.WaitAsync(token);
+        Task<ActivityImage> pending;
+        await gate.WaitAsync(token);
         try
         {
-            var (url, cached, owner) = await Locked(async () => {
-                var url = CoverUrls(Selected()).FirstOrDefault(url => ActivityCovers.Identity(url) == id)
-                    ?? throw new ActivityFailure("activity_cover_unknown", retryAfter: null);
-                if (covers.TryGetValue(id, out var item) && item.Expires > clock.GetUtcNow()
-                    && (item.Image is not null || allowNetwork))
-                    return (url, item.Image ?? throw new ActivityFailure("activity_cover_unavailable", retryAfter: null), selection.Token);
-                var image = imageStore is null ? null : await imageStore.ReadAsync(id, token);
-                if (image is not null) Remember(id, image);
-                return (url, image, selection.Token);
-            }, token);
-            if (cached is not null) return cached;
+            lifetime.Token.ThrowIfCancellationRequested();
+            var url = SelectedCover(id);
+            if (covers.TryGetValue(id, out var item) && item.Expires > clock.GetUtcNow() && (item.Image is not null || allowNetwork))
+                return item.Image ?? throw new ActivityFailure("activity_cover_unavailable", retryAfter: null);
+            var owner = selection.Token;
+            var key = (owner, id, allowNetwork);
+            if (!pendingImages.TryGetValue(key, out pending!))
+            {
+                var result = new TaskCompletionSource<ActivityImage>(TaskCreationOptions.RunContinuationsAsynchronously);
+                pendingImages.Add(key, pending = result.Task);
+                workers.RemoveAll(task => task.IsCompleted);
+                workers.Add(Background(async () => {
+                    try { result.SetResult(await LoadImageAsync(id, url, allowNetwork, owner)); }
+                    catch (OperationCanceledException) when (owner.IsCancellationRequested) { result.SetCanceled(owner); }
+                    catch (Exception error) { result.SetException(error); }
+                    finally
+                    {
+                        await gate.WaitAsync();
+                        try { pendingImages.Remove(key); }
+                        finally { gate.Release(); }
+                    }
+                }));
+            }
+        }
+        finally { gate.Release(); }
+        return await pending.WaitAsync(token);
+    }
+
+    private async Task<ActivityImage> LoadImageAsync(string id, string url, bool allowNetwork, CancellationToken active)
+    {
+        await downloads.WaitAsync(active);
+        try
+        {
+            if (imageStore is not null)
+            {
+                await imageWrites.WaitAsync(active);
+                ActivityImage? saved;
+                try { saved = await imageStore.ReadAsync(id, active); }
+                finally { imageWrites.Release(); }
+                if (saved is not null) return await PublishAsync(saved);
+            }
             if (!allowNetwork || offlineSimulation) throw new ActivityFailure("activity_cover_not_cached", retryAfter: null);
-            using var selected = CancellationTokenSource.CreateLinkedTokenSource(token, owner);
-            var active = selected.Token;
             try
             {
                 var response = await network.GetAsync(new Uri(url), 8388608, active);
@@ -325,19 +358,25 @@ internal sealed class ActivityCoordinator(IActivityDocuments documents, IActivit
                 if (response.StatusCode != 200 || response.Content.Length is < 1 or > 8388608 || ActivityCovers.MediaType(response.Content.Span, type) is null)
                     throw new ActivityFailure("activity_cover_content_invalid", retryAfter: null);
                 var image = new ActivityImage(type, response.Content.ToArray());
-                await Locked(async () => {
-                    if (imageStore is not null)
+                if (imageStore is not null)
+                {
+                    await imageWrites.WaitAsync(active);
+                    try
                     {
-                        var ids = CoverUrls(ActivitySources.All).Select(ActivityCovers.Identity).OfType<string>().ToHashSet(StringComparer.Ordinal);
-                        await Background(async () => await imageStore.SaveAsync(id, image, ids, active));
+                        var ids = await Locked(() => {
+                            SelectedCover(id);
+                            return Task.FromResult(feeds.Values.SelectMany(feed => feed.CoverUrls.Keys).ToHashSet(StringComparer.Ordinal));
+                        }, active);
+                        await imageStore.SaveAsync(id, image, ids, active);
                     }
-                    Remember(id, image);
-                }, active);
-                return image;
+                    finally { imageWrites.Release(); }
+                }
+                return await PublishAsync(image);
             }
             catch (Exception error) when (!active.IsCancellationRequested && error is not OutOfMemoryException)
             {
                 await Locked(() => {
+                    SelectedCover(id);
                     Remember(id, null);
                     imageFailures++;
                     revision++;
@@ -348,6 +387,12 @@ internal sealed class ActivityCoordinator(IActivityDocuments documents, IActivit
             }
         }
         finally { downloads.Release(); }
+
+        Task<ActivityImage> PublishAsync(ActivityImage image) => Locked(() => {
+            SelectedCover(id);
+            Remember(id, image);
+            return Task.FromResult(image);
+        }, active);
     }
 
     private void Remember(string id, ActivityImage? image)
@@ -384,10 +429,10 @@ internal sealed class ActivityCoordinator(IActivityDocuments documents, IActivit
         var overview = content?.Overview;
         var enabled = Selected().Any(item => item.Id == source.Id);
         return new { id = source.Id, game = source.GameId, source.Server, source.ProgressionId, contentLocale = source.Locale, enabled,
-            overview = new { title = overview?.Title ?? "", number = overview?.Number, coverId = ActivityCovers.Identity(overview?.CoverUrl),
+            overview = new { title = overview?.Title ?? "", number = overview?.Number, coverId = entry.CoverId(overview?.CoverUrl),
                 start = overview?.Start, end = overview?.End },
             events = includeEvents && enabled ? content?.Events.Select(item => new { item.Id, item.Title, item.Summary, item.Kind,
-                item.Start, item.PlayEnd, coverId = ActivityCovers.Identity(item.CoverUrl) }).ToArray() : null,
+                item.Start, item.PlayEnd, coverId = entry.CoverId(item.CoverUrl) }).ToArray() : null,
             cacheState = entry.Unsupported ? "failed" : content is null ? (cache.FailureCount > 0 ? "failed" : "missing") :
                 cache.FailureCount > 0 || cache.NextCheckAt <= clock.GetUtcNow() ? "stale" : "fresh",
             cache.LastGoodAt, cache.LastCheckedAt, cache.NextCheckAt, diagnostics = entry.Unsupported ? ["activity_cache_format_unsupported"] : cache.Diagnostics };
@@ -423,11 +468,13 @@ internal sealed class ActivityCoordinator(IActivityDocuments documents, IActivit
         try { if (initialization is not null) await initialization; }
         catch (OperationCanceledException) { }
         if (scheduler is not null) await scheduler;
-        await Task.WhenAll(workers);
+        var active = await Locked(() => Task.FromResult(workers.ToArray()), CancellationToken.None);
+        await Task.WhenAll(active);
         for (var index = 0; index < 4; index++) await downloads.WaitAsync();
         activationCancellation.Dispose();
         selection.Dispose();
         lifetime.Dispose();
+        imageWrites.Dispose();
         downloads.Dispose();
         gate.Dispose();
     }

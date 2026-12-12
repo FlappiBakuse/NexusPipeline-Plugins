@@ -37,7 +37,29 @@ internal sealed class ActivityCachedSource(ActivitySource source)
 {
     internal ActivitySource Source { get; } = source;
     internal long Revision { get; set; }
-    internal ActivityCache Cache { get; set; } = new() { FeedId = source.Id };
+    private readonly Dictionary<string, string> ids = new(StringComparer.Ordinal);
+    internal Dictionary<string, string> CoverUrls { get; } = new(StringComparer.Ordinal);
+    internal string? CoverId(string? url) => url is null ? null : ids.GetValueOrDefault(url);
+    private ActivityCache cache = new() { FeedId = source.Id };
+    internal ActivityCache Cache
+    {
+        get => cache;
+        set
+        {
+            var previous = cache.Content;
+            cache = value;
+            if (ReferenceEquals(previous, value.Content)) return;
+            ids.Clear();
+            CoverUrls.Clear();
+            if (value.Content is not { } content) return;
+            foreach (var url in content.Events.Select(item => item.CoverUrl).Prepend(content.Overview.CoverUrl))
+                if (url is not null && !ids.ContainsKey(url) && ActivityCovers.Identity(url) is { } id)
+                {
+                    ids.Add(url, id);
+                    CoverUrls[id] = url;
+                }
+        }
+    }
     internal bool Loaded { get; set; }
     internal bool Unsupported { get; set; }
     internal DateTimeOffset RetryAt { get; set; }
